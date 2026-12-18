@@ -1,0 +1,2581 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenTransit — Layout Editor</title>
+    <link rel="icon" type="image/svg+xml" href="logo.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #121212;
+            --card: #1e1e1e;
+            --surface: #2a2a2a;
+            --surface-hover: #333333;
+            --border: #323232;
+            --text: #ffffff;
+            --text-sec: rgba(255, 255, 255, 0.72);
+            --text-muted: rgba(255, 255, 255, 0.45);
+            --accent: #0099ff;
+            --accent-dim: rgba(0, 153, 255, 0.16);
+            --accent-border: rgba(0, 153, 255, 0.45);
+            --amber: #f59e0b;
+            --amber-dim: rgba(245, 158, 11, 0.18);
+            --green: #22c55e;
+            --green-dim: rgba(34, 197, 94, 0.18);
+            --danger: #ef4444;
+            --danger-dim: rgba(239, 68, 68, 0.15);
+            --purple: #a855f7;
+            --purple-dim: rgba(168, 85, 247, 0.16);
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-size: 14px;
+            line-height: 1.45;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .icon {
+            width: 18px;
+            height: 18px;
+            display: inline-block;
+            flex-shrink: 0;
+            vertical-align: middle;
+        }
+
+        .hidden { display: none !important; }
+
+        /* Top Bar */
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 40;
+            background: var(--card);
+            border-bottom: 1px solid var(--border);
+            padding: 12px 20px;
+        }
+
+        .topbar-inner {
+            max-width: 1440px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 14px;
+            justify-content: space-between;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 700;
+            font-size: 16px;
+        }
+
+        .brand img {
+            width: 26px;
+            height: 26px;
+        }
+
+        .brand-badge {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--accent);
+            background: var(--accent-dim);
+            border: 1px solid var(--accent-border);
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+
+        .loader-form {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex: 1;
+            max-width: 460px;
+        }
+
+        .input, .select {
+            background: var(--surface);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-family: inherit;
+            font-size: 13.5px;
+            outline: none;
+            transition: border-color 0.15s;
+        }
+
+        .input:focus, .select:focus {
+            border-color: var(--accent);
+        }
+
+        .loader-form .input {
+            flex: 1;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 13px;
+            letter-spacing: 0.02em;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+            white-space: nowrap;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: var(--surface-hover);
+            border-color: #444;
+        }
+
+        .btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #fff;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: #1aa3ff;
+            border-color: #1aa3ff;
+        }
+
+        .btn-danger {
+            background: var(--danger-dim);
+            border-color: rgba(239, 68, 68, 0.35);
+            color: #fca5a5;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background: rgba(239, 68, 68, 0.25);
+            border-color: var(--danger);
+        }
+
+        .btn-sm {
+            padding: 5px 10px;
+            font-size: 12px;
+            border-radius: 6px;
+        }
+
+        /* Connection Banner */
+        .conn-banner-wrap {
+            max-width: 1440px;
+            margin: 14px auto 0;
+            padding: 0 20px;
+        }
+
+        .conn-banner {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .conn-banner.error {
+            border-color: rgba(239, 68, 68, 0.45);
+            background: rgba(239, 68, 68, 0.08);
+            color: #fca5a5;
+        }
+
+        .conn-main {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .line-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: var(--accent);
+            color: #fff;
+            font-weight: 700;
+            font-size: 13px;
+            padding: 3px 10px;
+            border-radius: 7px;
+        }
+
+        .code-pill {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 12px;
+            color: var(--accent);
+            background: var(--accent-dim);
+            border: 1px solid var(--accent-border);
+            padding: 2px 8px;
+            border-radius: 6px;
+        }
+
+        .conn-meta {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+            color: var(--text-sec);
+            font-size: 13px;
+        }
+
+        .conn-meta strong { color: var(--text); }
+
+        .existing-pill {
+            font-size: 12px;
+            font-weight: 600;
+            color: #86efac;
+            background: var(--green-dim);
+            border: 1px solid rgba(34, 197, 94, 0.4);
+            padding: 3px 10px;
+            border-radius: 999px;
+        }
+
+        /* Main 3-column workspace */
+        .workspace {
+            max-width: 1440px;
+            margin: 16px auto 32px;
+            padding: 0 20px;
+            display: grid;
+            grid-template-columns: 270px minmax(360px, 1fr) 360px;
+            gap: 16px;
+            align-items: start;
+        }
+
+        @media (max-width: 1120px) {
+            .workspace {
+                grid-template-columns: 260px 1fr;
+            }
+            .right-col {
+                grid-column: 1 / -1;
+            }
+        }
+
+        @media (max-width: 760px) {
+            .workspace {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px;
+        }
+
+        .card-title {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-sec);
+            margin: 0 0 12px;
+        }
+
+        .card-title .left {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .card-title .icon {
+            width: 16px;
+            height: 16px;
+            color: var(--accent);
+        }
+
+        /* Left Palette Column */
+        .left-col {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .tools-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+
+        .tool-btn {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 8px 9px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text-sec);
+            font-family: inherit;
+            font-size: 12.5px;
+            font-weight: 500;
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.12s;
+        }
+
+        .tool-btn:hover {
+            background: var(--surface-hover);
+            color: var(--text);
+        }
+
+        .tool-btn.active {
+            background: var(--accent-dim);
+            border-color: var(--accent);
+            color: #fff;
+            font-weight: 600;
+        }
+
+        .tool-btn.eraser.active {
+            background: var(--danger-dim);
+            border-color: var(--danger);
+            color: #fca5a5;
+        }
+
+        .tool-swatch {
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            background: rgba(255,255,255,0.06);
+        }
+
+        .tool-swatch .icon {
+            width: 14px;
+            height: 14px;
+        }
+
+        .tool-btn[data-tool="seat"] .tool-swatch { color: #7dd3fc; background: rgba(56, 189, 248, 0.15); }
+        .tool-btn[data-tool="priority_seat"] .tool-swatch { color: #fbbf24; background: var(--amber-dim); }
+        .tool-btn[data-tool="fold_seat"] .tool-swatch { color: #4ade80; background: var(--green-dim); }
+        .tool-btn[data-tool="door"] .tool-swatch { color: var(--accent); background: var(--accent-dim); }
+        .tool-btn[data-tool="driver"] .tool-swatch { color: #e2e8f0; background: rgba(226,232,240,0.14); }
+        .tool-btn[data-tool="wheelchair"] .tool-swatch { color: #38bdf8; background: rgba(56,189,248,0.15); }
+        .tool-btn[data-tool="stroller"] .tool-swatch { color: #f472b6; background: rgba(244,114,182,0.15); }
+        .tool-btn[data-tool="bike"] .tool-swatch { color: #34d399; background: rgba(52,211,153,0.15); }
+        .tool-btn[data-tool="wc"] .tool-swatch { color: #c084fc; background: var(--purple-dim); }
+        .tool-btn[data-tool="table"] .tool-swatch { color: #d4a373; background: rgba(212,163,115,0.18); }
+        .tool-btn[data-tool="luggage"] .tool-swatch { color: #fb923c; background: rgba(251,146,60,0.16); }
+        .tool-btn[data-tool="wall"] .tool-swatch { color: #94a3b8; background: rgba(148,163,184,0.2); }
+        .tool-btn[data-tool="eraser"] .tool-swatch { color: #f87171; background: var(--danger-dim); }
+
+        .rotation-row {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 6px;
+        }
+
+        .rot-btn {
+            padding: 7px 4px;
+            border-radius: 7px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text-sec);
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: center;
+        }
+
+        .rot-btn:hover { background: var(--surface-hover); color: #fff; }
+        .rot-btn.active {
+            background: var(--accent-dim);
+            border-color: var(--accent);
+            color: #fff;
+        }
+
+        .field-row {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            margin-bottom: 10px;
+        }
+
+        .field-row:last-child { margin-bottom: 0; }
+
+        .field-label {
+            font-size: 12px;
+            color: var(--text-sec);
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .dims-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .checkbox-line {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12.5px;
+            color: var(--text-sec);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .checkbox-line input {
+            accent-color: var(--accent);
+            width: 15px;
+            height: 15px;
+        }
+
+        .presets-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+
+        .hint-box {
+            font-size: 12px;
+            color: var(--text-muted);
+            line-height: 1.5;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 9px 10px;
+        }
+
+        .hint-box kbd {
+            background: var(--surface);
+            border: 1px solid #444;
+            border-radius: 4px;
+            padding: 1px 5px;
+            font-size: 11px;
+            color: var(--text);
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
+        /* Center Grid Canvas Column */
+        .center-col {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .canvas-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .canvas-stats {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 12.5px;
+            color: var(--text-sec);
+        }
+
+        .stat-chip {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        .hull-stage {
+            display: flex;
+            justify-content: center;
+            overflow-x: auto;
+            padding: 10px 8px 16px;
+        }
+
+        .bus-sections-stack {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            user-select: none;
+        }
+
+        .bus-section-wrap {
+            display: flex;
+            align-items: stretch;
+            position: relative;
+        }
+
+        .bus-section-hull {
+            background: #171a21;
+            border-top: 2px solid #475063;
+            border-bottom: 2px solid #475063;
+            border-radius: 12px;
+            padding: 0;
+            display: inline-flex;
+            flex-direction: column;
+            align-items: stretch;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+            position: relative;
+        }
+
+        .bus-section-hull.is-front {
+            border-top-left-radius: 24px;
+            border-top-right-radius: 24px;
+        }
+
+        .bus-section-hull.is-rear {
+            border-bottom-left-radius: 14px;
+            border-bottom-right-radius: 14px;
+        }
+
+        .hull-front {
+            text-align: center;
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--accent);
+            padding: 7px 14px 6px;
+            border-bottom: 1px dashed #2e3545;
+            border-left: 2px solid #475063;
+            border-right: 2px solid #475063;
+            border-top-left-radius: 22px;
+            border-top-right-radius: 22px;
+        }
+
+        .hull-rear {
+            text-align: center;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            padding: 5px 14px 6px;
+            border-top: 1px dashed #2b3140;
+            border-left: 2px solid #475063;
+            border-right: 2px solid #475063;
+            border-bottom-left-radius: 12px;
+            border-bottom-right-radius: 12px;
+        }
+
+        .bus-row-band {
+            display: flex;
+            align-items: stretch;
+            position: relative;
+        }
+
+        /* Clickable outer hull wall / edge-door slot */
+        .edge-door-slot {
+            width: 16px;
+            position: relative;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            border: none;
+            background: transparent;
+            flex-shrink: 0;
+        }
+
+        .edge-door-slot::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #475063;
+            transition: background 0.12s;
+        }
+
+        .edge-door-slot.side-left::before { right: 0; }
+        .edge-door-slot.side-right::before { left: 0; }
+
+        .edge-door-slot:hover::before {
+            background: rgba(0, 153, 255, 0.75);
+        }
+
+        .edge-door-slot.has-door::before {
+            background: repeating-linear-gradient(
+                to bottom,
+                #0099ff 0px,
+                #0099ff 5px,
+                transparent 5px,
+                transparent 8px
+            );
+            width: 2.5px;
+        }
+
+        .edge-door-arrow {
+            font-size: 11px;
+            font-weight: 800;
+            color: #0099ff;
+            line-height: 1;
+            opacity: 0;
+            transition: opacity 0.12s;
+            pointer-events: none;
+        }
+
+        .edge-door-slot.has-door .edge-door-arrow {
+            opacity: 1;
+        }
+
+        .edge-door-slot:hover .edge-door-arrow {
+            opacity: 0.45;
+        }
+
+        .edge-door-slot.has-door:hover .edge-door-arrow {
+            opacity: 1;
+        }
+
+        .bus-row-cells {
+            display: flex;
+            gap: 4px;
+            padding: 2px 8px;
+            background: #171a21;
+            position: relative;
+        }
+
+        .bus-row-band.has-door-tint .bus-row-cells {
+            background: linear-gradient(90deg, rgba(0, 153, 255, 0.045), rgba(0, 153, 255, 0.045)), #171a21;
+        }
+
+        /* Subtle joint insertion seam between rows inside a section */
+        .row-joint-seam {
+            height: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            cursor: pointer;
+            border-left: 2px solid #475063;
+            border-right: 2px solid #475063;
+            margin: 0 16px;
+            background: #171a21;
+        }
+
+        .row-joint-seam:hover {
+            background: rgba(0, 153, 255, 0.12);
+        }
+
+        .row-joint-seam .seam-pill {
+            opacity: 0;
+            font-size: 9.5px;
+            font-weight: 700;
+            color: var(--accent);
+            background: #12151b;
+            border: 1px solid var(--accent-border);
+            border-radius: 999px;
+            padding: 0 7px;
+            line-height: 15px;
+            z-index: 5;
+            pointer-events: none;
+            transition: opacity 0.12s;
+        }
+
+        .row-joint-seam:hover .seam-pill {
+            opacity: 1;
+        }
+
+        /* Real articulated gangway bellows connecting two bus sections (same as train bellows!) */
+        .bus-bellows-connector {
+            width: 58%;
+            height: 22px;
+            background: repeating-linear-gradient(
+                to bottom,
+                #252932 0px,
+                #252932 4px,
+                #1b1f27 4px,
+                #1b1f27 6px
+            );
+            border-left: 1.5px solid #3f4554;
+            border-right: 1.5px solid #3f4554;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            position: relative;
+            transition: border-color 0.15s, filter 0.15s;
+        }
+
+        .bus-bellows-connector:hover {
+            border-color: #ef4444;
+            filter: brightness(1.15);
+        }
+
+        .bus-bellows-label {
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #94a3b8;
+            background: rgba(18, 21, 27, 0.85);
+            padding: 1px 7px;
+            border-radius: 4px;
+            border: 1px solid #3f4554;
+        }
+
+        .bus-bellows-connector:hover .bus-bellows-label {
+            color: #fca5a5;
+            border-color: rgba(239, 68, 68, 0.5);
+        }
+
+        .grid-cell {
+            width: 40px;
+            height: 40px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid #262c38;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: crosshair;
+            transition: border-color 0.1s, background 0.1s;
+        }
+
+        .grid-cell:hover {
+            border-color: var(--accent);
+            background: #232b38;
+        }
+
+        /* Cell Types inside Editor Grid */
+        .cell-seat-visual {
+            width: 34px;
+            height: 34px;
+            border-radius: 6px;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: #fff;
+            background: #2b3545;
+            border: 1px solid #475569;
+        }
+
+        .cell-seat-visual .backrest {
+            position: absolute;
+            background: #38bdf8;
+            border-radius: 2px;
+        }
+
+        /* 0° = facing UP -> backrest at BOTTOM */
+        .cell-seat-visual[data-rot="0"] .backrest {
+            bottom: 2px; left: 4px; right: 4px; height: 4px;
+        }
+        /* 90° = facing RIGHT -> backrest at LEFT */
+        .cell-seat-visual[data-rot="90"] .backrest {
+            left: 2px; top: 4px; bottom: 4px; width: 4px;
+        }
+        /* 180° = facing DOWN -> backrest at TOP */
+        .cell-seat-visual[data-rot="180"] .backrest {
+            top: 2px; left: 4px; right: 4px; height: 4px;
+        }
+        /* 270° = facing LEFT -> backrest at RIGHT */
+        .cell-seat-visual[data-rot="270"] .backrest {
+            right: 2px; top: 4px; bottom: 4px; width: 4px;
+        }
+
+        .cell-seat-visual.priority {
+            background: #3b2f17;
+            border-color: #d97706;
+            color: #fde68a;
+        }
+        .cell-seat-visual.priority .backrest {
+            background: #f59e0b;
+        }
+
+        .cell-seat-visual.fold {
+            background: #173326;
+            border-color: #16a34a;
+            color: #bbf7d0;
+        }
+        .cell-seat-visual.fold .backrest {
+            background: #22c55e;
+        }
+
+        .cell-door-visual {
+            width: 36px;
+            height: 36px;
+            border-radius: 6px;
+            background: rgba(0, 153, 255, 0.14);
+            border: 1px dashed var(--accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--accent);
+        }
+
+        .cell-door-visual svg {
+            width: 20px;
+            height: 20px;
+            transition: transform 0.12s;
+        }
+
+        .cell-feature-visual {
+            width: 34px;
+            height: 34px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #3d3d3d;
+            background: #262626;
+        }
+
+        .cell-feature-visual .icon {
+            width: 18px;
+            height: 18px;
+        }
+
+        .cell-feature-visual.driver { color: #f8fafc; background: #334155; border-color: #64748b; }
+        .cell-feature-visual.wheelchair { color: #38bdf8; background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); }
+        .cell-feature-visual.stroller { color: #f472b6; background: rgba(244, 114, 182, 0.15); border-color: rgba(244, 114, 182, 0.45); }
+        .cell-feature-visual.bike { color: #34d399; background: rgba(52, 211, 153, 0.15); border-color: rgba(52, 211, 153, 0.45); }
+        .cell-feature-visual.wc { color: #c084fc; background: rgba(192, 132, 252, 0.15); border-color: rgba(192, 132, 252, 0.45); }
+        .cell-feature-visual.table { color: #e2b887; background: rgba(212, 163, 115, 0.18); border-color: rgba(212, 163, 115, 0.48); }
+        .cell-feature-visual.luggage { color: #fb923c; background: rgba(251, 146, 60, 0.16); border-color: rgba(251, 146, 60, 0.45); }
+        .cell-feature-visual.wall {
+            width: 38px;
+            height: 38px;
+            background: repeating-linear-gradient(45deg, #323232, #323232 4px, #262626 4px, #262626 8px);
+            border-color: #4b5563;
+        }
+        .cell-feature-visual.stairs {
+            background: rgba(255, 85, 20, 0.22);
+            border-color: #ff5514;
+            color: #ff7a45;
+        }
+        .cell-feature-visual.bistro {
+            background: rgba(255, 208, 0, 0.2);
+            border-color: #ffd000;
+            color: #ffd000;
+        }
+        .deck-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 12px;
+            padding: 8px 10px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+        .deck-tabs {
+            display: inline-flex;
+            gap: 4px;
+            background: var(--surface-1);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 3px;
+        }
+        .deck-tab {
+            background: transparent;
+            border: 0;
+            color: var(--text-muted);
+            font-size: 12px;
+            font-weight: 600;
+            padding: 5px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .deck-tab.active {
+            background: #0044ff;
+            color: #ffffff;
+        }
+        .deck-toggle-line {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        /* Right Column: Scope, Save & Library */
+        .right-col {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .scope-options {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .scope-option {
+            display: flex;
+            align-items: flex-start;
+            gap: 9px;
+            padding: 9px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            cursor: pointer;
+            transition: border-color 0.12s, background 0.12s;
+        }
+
+        .scope-option:hover {
+            border-color: #444;
+        }
+
+        .scope-option.active {
+            border-color: var(--accent);
+            background: var(--accent-dim);
+        }
+
+        .scope-option input[type="radio"] {
+            margin-top: 2px;
+            accent-color: var(--accent);
+        }
+
+        .scope-option-title {
+            font-weight: 600;
+            font-size: 13px;
+            color: var(--text);
+        }
+
+        .scope-option-desc {
+            font-size: 12px;
+            color: var(--text-sec);
+            margin-top: 2px;
+        }
+
+        /* Sibling trips checklist */
+        .siblings-panel {
+            margin-top: 10px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #171717;
+            padding: 10px;
+        }
+
+        .siblings-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            margin-bottom: 8px;
+        }
+
+        .siblings-quick-btns {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .siblings-list {
+            max-height: 240px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding-right: 2px;
+        }
+
+        .sibling-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            padding: 6px 8px;
+            border-radius: 6px;
+            background: var(--card);
+            border: 1px solid transparent;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .sibling-item:hover {
+            border-color: #3a3a3a;
+        }
+
+        .sibling-item input {
+            margin-top: 2px;
+            accent-color: var(--accent);
+        }
+
+        .sibling-top {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .sibling-time {
+            font-weight: 700;
+            color: var(--text);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .sibling-days {
+            font-size: 11px;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: var(--surface);
+            color: var(--accent);
+            font-weight: 600;
+        }
+
+        .sibling-route {
+            color: var(--text-sec);
+            font-size: 11.5px;
+            margin-top: 2px;
+        }
+
+        /* Save bar */
+        .save-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .save-actions .btn-primary {
+            flex: 1;
+        }
+
+        .toast {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            font-size: 12.5px;
+            font-weight: 500;
+        }
+
+        .toast.ok {
+            background: var(--green-dim);
+            border: 1px solid rgba(34, 197, 94, 0.4);
+            color: #86efac;
+        }
+
+        .toast.err {
+            background: var(--danger-dim);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: #fca5a5;
+        }
+
+        /* Saved Layouts Library */
+        .library-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 360px;
+            overflow-y: auto;
+        }
+
+        .lib-item {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .lib-item.editing {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 1px var(--accent-border);
+        }
+
+        .lib-item-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .lib-item-name {
+            font-weight: 600;
+            font-size: 13.5px;
+            color: var(--text);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .lib-item-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            font-size: 11.5px;
+            color: var(--text-sec);
+        }
+
+        .lib-chip {
+            background: var(--card);
+            border: 1px solid var(--border);
+            padding: 1px 6px;
+            border-radius: 5px;
+        }
+
+        .lib-item-actions {
+            display: flex;
+            gap: 6px;
+            margin-top: 2px;
+        }
+
+        .empty-note {
+            font-size: 12.5px;
+            color: var(--text-muted);
+            text-align: center;
+            padding: 16px 8px;
+        }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="brand">
+                <img src="logo.svg" alt="OpenTransit">
+                <span>OpenTransit</span>
+                <span class="brand-badge">Layout Editor</span>
+            </div>
+            <form id="code-loader-form" class="loader-form" autocomplete="off">
+                <input id="code-input" class="input" type="text" placeholder="OT-CZ-191370 nebo tripId…" required>
+                <button type="submit" id="load-code-btn" class="btn btn-primary">
+                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-search"></use></svg>
+                    <span>Load</span>
+                </button>
+            </form>
+        </div>
+    </header>
+
+    <div id="conn-banner-wrap" class="conn-banner-wrap hidden">
+        <div id="conn-banner" class="conn-banner"></div>
+    </div>
+
+    <main class="workspace">
+        <!-- LEFT COLUMN: Tools, Rotation, Dimensions, Presets -->
+        <aside class="left-col">
+            <section class="card">
+                <h2 class="card-title">
+                    <span class="left">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-layers"></use></svg>
+                        <span>Nástroje / Tools</span>
+                    </span>
+                </h2>
+                <div class="tools-grid" id="tools-palette">
+                    <button type="button" class="tool-btn active" data-tool="seat">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-armchair"></use></svg></span>
+                        <span>Sedadlo</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="priority_seat">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-wheelchair"></use></svg></span>
+                        <span>Prioritní</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="fold_seat">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-armchair"></use></svg></span>
+                        <span>Sklopné</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="driver">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-gauge"></use></svg></span>
+                        <span>Řidič</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="wheelchair">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-wheelchair"></use></svg></span>
+                        <span>Vozík</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="stroller">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-baby"></use></svg></span>
+                        <span>Kočárek</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="bike">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-bike"></use></svg></span>
+                        <span>Kolo</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="wc">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-toilet"></use></svg></span>
+                        <span>WC</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="table">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-utensils"></use></svg></span>
+                        <span>Stolek</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="luggage">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-briefcase"></use></svg></span>
+                        <span>Zavazadla</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="stairs">
+                        <span class="tool-swatch">
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4v-4h4v-4h4V8h4"/><path d="M5 11l6-6m0 0h-4m4 0v4"/></svg>
+                        </span>
+                        <span>Schody</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="bistro">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-utensils"></use></svg></span>
+                        <span>Bistro</span>
+                    </button>
+                    <button type="button" class="tool-btn" data-tool="wall">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-hexagon"></use></svg></span>
+                        <span>Stěna</span>
+                    </button>
+                    <button type="button" class="tool-btn eraser" data-tool="eraser" style="grid-column: 1 / -1;">
+                        <span class="tool-swatch"><svg class="icon"><use href="coolicons.svg#ci-trash"></use></svg></span>
+                        <span>Guma / Vymazat buňku</span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="card">
+                <h2 class="card-title">
+                    <span class="left">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-rotate_right"></use></svg>
+                        <span>Otočení / Rotation</span>
+                    </span>
+                    <button type="button" id="rotate-btn" class="btn btn-sm" title="Shortcut: R">
+                        <svg class="icon" style="width:14px;height:14px"><use href="coolicons.svg#ci-rotate_right"></use></svg>
+                        <span>+90° (R)</span>
+                    </button>
+                </h2>
+                <div class="rotation-row" id="rotation-picker">
+                    <button type="button" class="rot-btn active" data-rot="0">↑ 0°</button>
+                    <button type="button" class="rot-btn" data-rot="90">→ 90°</button>
+                    <button type="button" class="rot-btn" data-rot="180">↓ 180°</button>
+                    <button type="button" class="rot-btn" data-rot="270">← 270°</button>
+                </div>
+                <div style="margin-top:12px; display:flex; flex-direction:column; gap:8px;">
+                    <label class="checkbox-line">
+                        <input type="checkbox" id="auto-number-toggle" checked>
+                        <span>Automaticky číslovat sedadla (1, 2, 3…)</span>
+                    </label>
+                    <div id="custom-label-wrap" class="field-row hidden">
+                        <label class="field-label" for="custom-label-input">Vlastní popisek sedadla</label>
+                        <input id="custom-label-input" class="input" type="text" maxlength="6" placeholder="např. 1A">
+                    </div>
+                    <button type="button" id="renumber-btn" class="btn btn-sm">Přečíslovat sedadla (1…N)</button>
+                </div>
+            </section>
+
+            <section class="card">
+                <h2 class="card-title">
+                    <span class="left">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-settings"></use></svg>
+                        <span>Rozměry &amp; Šablony</span>
+                    </span>
+                </h2>
+                <div class="field-row">
+                    <label class="field-label" for="layout-name-input">Název plánku / Layout name</label>
+                    <input id="layout-name-input" class="input" type="text" placeholder="SOR CN 12 • Bus 522">
+                </div>
+                <div class="dims-row" style="margin-bottom: 10px;">
+                    <div class="field-row" style="margin-bottom:0;">
+                        <label class="field-label" for="cols-input">Sloupce (3–10)</label>
+                        <input id="cols-input" class="input" type="number" min="3" max="10" value="5">
+                    </div>
+                    <div class="field-row" style="margin-bottom:0;">
+                        <label class="field-label" for="rows-input">Řady (4–24)</label>
+                        <input id="rows-input" class="input" type="number" min="4" max="24" value="12">
+                    </div>
+                </div>
+                <div class="presets-grid">
+                    <button type="button" class="btn btn-sm" data-preset="bus12">Bus 12m (5×12)</button>
+                    <button type="button" class="btn btn-sm" data-preset="bus18">Kloubový 18m (5×18)</button>
+                    <button type="button" class="btn btn-sm" data-preset="bus_dd">Patrový 14m (2 patra)</button>
+                    <button type="button" class="btn btn-sm" data-preset="minibus">Minibus (4×8)</button>
+                    <button type="button" class="btn btn-sm btn-danger" data-preset="clear" style="grid-column: 1 / -1;">Vymazat</button>
+                </div>
+            </section>
+
+            <div class="hint-box">
+                <strong>Tipy:</strong> Kliknutím nebo tažením umísťujte prvky do gridu. <strong>Dveře</strong> přepínejte kliknutím přímo na levý/pravý okraj karoserie. <strong>Kloub (spojení)</strong> přidáte kliknutím mezi řadami. Pravý klik maže buňku, <kbd>R</kbd> otáčí.
+            </div>
+        </aside>
+
+        <!-- CENTER COLUMN: Interactive Grid Canvas -->
+        <section class="center-col">
+            <div class="card">
+                <div class="canvas-toolbar">
+                    <div class="canvas-stats">
+                        <span class="stat-chip" id="stat-grid">5 × 12</span>
+                        <span class="stat-chip" id="stat-seats">0 sedadel</span>
+                        <span id="stat-mode" style="color:var(--text-muted)">Nový plánek</span>
+                    </div>
+                    <button type="button" id="new-layout-btn" class="btn btn-sm">
+                        <svg class="icon" style="width:14px;height:14px"><use href="coolicons.svg#ci-plus"></use></svg>
+                        <span>Nový plánek</span>
+                    </button>
+                </div>
+
+                <div class="deck-bar">
+                    <label class="deck-toggle-line">
+                        <input type="checkbox" id="double-decker-toggle">
+                        <span>Patrový autobus (2 patra)</span>
+                    </label>
+                    <div id="deck-controls" class="hidden" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <div class="deck-tabs" id="deck-tabs">
+                            <button type="button" class="deck-tab active" data-deck="0">1. patro (Dolní)</button>
+                            <button type="button" class="deck-tab" data-deck="1">2. patro (Horní)</button>
+                        </div>
+                        <button type="button" id="sync-stairs-btn" class="btn btn-sm" title="Zkopíruje všechny schody z tohoto patra do druhého">Sync schody</button>
+                    </div>
+                </div>
+
+                <div class="hull-stage">
+                    <div id="editor-grid" class="bus-sections-stack"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT COLUMN: Assignment Scope, Save, Saved Library -->
+        <aside class="right-col">
+            <section class="card">
+                <h2 class="card-title">
+                    <span class="left">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-route"></use></svg>
+                        <span>Přiřazení / Scope</span>
+                    </span>
+                </h2>
+                <div class="scope-options" id="scope-options">
+                    <label class="scope-option active" data-scope="trip_only">
+                        <input type="radio" name="scopeMode" value="trip_only" checked>
+                        <div>
+                            <div class="scope-option-title">Pouze tento spoj (trip_only)</div>
+                            <div class="scope-option-desc" id="scope-desc-trip">Načtěte spoj pomocí kódu nahoře.</div>
+                        </div>
+                    </label>
+                    <label class="scope-option" data-scope="same_time_daily">
+                        <input type="radio" name="scopeMode" value="same_time_daily">
+                        <div>
+                            <div class="scope-option-title">Stejný čas každý den (same_time_daily)</div>
+                            <div class="scope-option-desc" id="scope-desc-daily">Opakovat tento čas odjezdu každý den na lince.</div>
+                        </div>
+                    </label>
+                    <label class="scope-option" data-scope="selected_trips">
+                        <input type="radio" name="scopeMode" value="selected_trips">
+                        <div>
+                            <div class="scope-option-title">Vybrané spoje na lince (selected_trips)</div>
+                            <div class="scope-option-desc" id="scope-desc-selected">Vyberte konkrétní spoje na stejné lince.</div>
+                        </div>
+                    </label>
+                    <label class="scope-option" data-scope="whole_line">
+                        <input type="radio" name="scopeMode" value="whole_line">
+                        <div>
+                            <div class="scope-option-title">Celá linka (whole_line)</div>
+                            <div class="scope-option-desc" id="scope-desc-line">Všechny spoje na této lince.</div>
+                        </div>
+                    </label>
+                </div>
+
+                <div id="siblings-panel" class="siblings-panel hidden">
+                    <div class="siblings-controls">
+                        <input id="siblings-search" class="input" type="text" placeholder="Hledat čas, směr, zastávku, dny…">
+                        <div class="siblings-quick-btns">
+                            <button type="button" id="btn-select-same-dir" class="btn btn-sm">Stejný směr</button>
+                            <button type="button" id="btn-select-all-sibs" class="btn btn-sm">Vybrat vše</button>
+                            <button type="button" id="btn-clear-sibs" class="btn btn-sm">Zrušit výběr</button>
+                        </div>
+                    </div>
+                    <div id="siblings-list" class="siblings-list"></div>
+                </div>
+
+                <div class="save-actions">
+                    <button type="button" id="save-layout-btn" class="btn btn-primary">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-check"></use></svg>
+                        <span>Uložit plánek / Save layout</span>
+                    </button>
+                </div>
+                <div id="save-toast" class="toast hidden"></div>
+            </section>
+
+            <section class="card">
+                <h2 class="card-title">
+                    <span class="left">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-bus"></use></svg>
+                        <span>Uložené plánky (<span id="library-count">0</span>)</span>
+                    </span>
+                    <button type="button" id="refresh-lib-btn" class="btn btn-sm" title="Obnovit seznam">
+                        <svg class="icon" style="width:14px;height:14px"><use href="coolicons.svg#ci-repeat"></use></svg>
+                    </button>
+                </h2>
+                <div id="library-list" class="library-list">
+                    <div class="empty-note">Načítám uložené plánky…</div>
+                </div>
+            </section>
+        </aside>
+    </main>
+
+    <script>
+        // ===== State =====
+        let cols = 5;
+        let rows = 12;
+        let decks = 1; // 1 = single deck, 2 = double-decker
+        let activeDeck = 0; // 0 = lower, 1 = upper
+        let cellsMap = new Map(); // "deck:x,y" -> { x, y, deck, type, rotation, label, zone }
+        let edgeDoorsSet = new Set(); // "left:row" | "right:row"
+        let jointsSet = new Set(); // row indices (0..rows-2) after which a gangway bellows splits sections
+        let activeTool = 'seat';
+        let activeRotation = 0; // 0, 90, 180, 270
+        let currentLayoutId = '';
+        let loadedTrip = null; // response from /api/custom-layouts/resolve
+        let selectedTargetTripIds = new Set();
+        let savedLayouts = [];
+
+        // Drag state
+        let isPointerDown = false;
+        let pointerMode = 'paint'; // 'paint' | 'erase'
+        let draggedMultiple = false;
+        let pointerStartKey = null;
+
+        const SEAT_TYPES = new Set(['seat', 'priority_seat', 'fold_seat']);
+
+        // ===== DOM Refs =====
+        const codeForm = document.getElementById('code-loader-form');
+        const codeInput = document.getElementById('code-input');
+        const loadCodeBtn = document.getElementById('load-code-btn');
+        const connBannerWrap = document.getElementById('conn-banner-wrap');
+        const connBanner = document.getElementById('conn-banner');
+
+        const toolsPalette = document.getElementById('tools-palette');
+        const rotationPicker = document.getElementById('rotation-picker');
+        const rotateBtn = document.getElementById('rotate-btn');
+        const autoNumberToggle = document.getElementById('auto-number-toggle');
+        const customLabelWrap = document.getElementById('custom-label-wrap');
+        const customLabelInput = document.getElementById('custom-label-input');
+        const renumberBtn = document.getElementById('renumber-btn');
+
+        const layoutNameInput = document.getElementById('layout-name-input');
+        const colsInput = document.getElementById('cols-input');
+        const rowsInput = document.getElementById('rows-input');
+        const editorGrid = document.getElementById('editor-grid');
+        const statGrid = document.getElementById('stat-grid');
+        const statSeats = document.getElementById('stat-seats');
+        const statMode = document.getElementById('stat-mode');
+        const newLayoutBtn = document.getElementById('new-layout-btn');
+        const doubleDeckerToggle = document.getElementById('double-decker-toggle');
+        const deckControls = document.getElementById('deck-controls');
+        const deckTabs = document.getElementById('deck-tabs');
+        const syncStairsBtn = document.getElementById('sync-stairs-btn');
+
+        const scopeOptions = document.getElementById('scope-options');
+        const scopeDescTrip = document.getElementById('scope-desc-trip');
+        const scopeDescDaily = document.getElementById('scope-desc-daily');
+        const scopeDescSelected = document.getElementById('scope-desc-selected');
+        const scopeDescLine = document.getElementById('scope-desc-line');
+
+        const siblingsPanel = document.getElementById('siblings-panel');
+        const siblingsSearch = document.getElementById('siblings-search');
+        const siblingsList = document.getElementById('siblings-list');
+        const btnSelectSameDir = document.getElementById('btn-select-same-dir');
+        const btnSelectAllSibs = document.getElementById('btn-select-all-sibs');
+        const btnClearSibs = document.getElementById('btn-clear-sibs');
+
+        const saveLayoutBtn = document.getElementById('save-layout-btn');
+        const saveToast = document.getElementById('save-toast');
+        const libraryList = document.getElementById('library-list');
+        const libraryCount = document.getElementById('library-count');
+        const refreshLibBtn = document.getElementById('refresh-lib-btn');
+
+        function escapeHtml(s) {
+            return String(s ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function cellKey(x, y, deck = activeDeck) { return `${deck}:${x},${y}`; }
+
+        function updateDeckUi() {
+            doubleDeckerToggle.checked = decks === 2;
+            deckControls.classList.toggle('hidden', decks < 2);
+            deckTabs.querySelectorAll('.deck-tab').forEach(btn => {
+                btn.classList.toggle('active', Number(btn.dataset.deck) === activeDeck);
+            });
+        }
+
+        doubleDeckerToggle.addEventListener('change', () => {
+            decks = doubleDeckerToggle.checked ? 2 : 1;
+            if (decks === 1) activeDeck = 0;
+            updateDeckUi();
+            renderGrid();
+        });
+
+        deckTabs.addEventListener('click', e => {
+            const btn = e.target.closest('.deck-tab');
+            if (!btn) return;
+            activeDeck = Number(btn.dataset.deck) === 1 ? 1 : 0;
+            updateDeckUi();
+            renderGrid();
+        });
+
+        syncStairsBtn.addEventListener('click', () => {
+            if (decks < 2) return;
+            const otherDeck = activeDeck === 0 ? 1 : 0;
+            let copied = 0;
+            for (const c of cellsMap.values()) {
+                if ((c.deck || 0) === activeDeck && c.type === 'stairs') {
+                    cellsMap.set(cellKey(c.x, c.y, otherDeck), {
+                        x: c.x,
+                        y: c.y,
+                        deck: otherDeck,
+                        type: 'stairs',
+                        rotation: c.rotation || 0,
+                        label: null,
+                        zone: null
+                    });
+                    copied++;
+                }
+            }
+            showToast(copied > 0 ? `Zkopírováno ${copied} buněk schodů do ${otherDeck === 1 ? '2.' : '1.'} patra.` : 'Na tomto patře nejsou žádné schody.');
+        });
+
+        function getScopeMode() {
+            const checked = scopeOptions.querySelector('input[name="scopeMode"]:checked');
+            return checked ? checked.value : 'trip_only';
+        }
+
+        function setScopeMode(mode) {
+            const target = mode || 'trip_only';
+            scopeOptions.querySelectorAll('.scope-option').forEach(opt => {
+                const radio = opt.querySelector('input[type="radio"]');
+                const match = radio.value === target;
+                radio.checked = match;
+                opt.classList.toggle('active', match);
+            });
+            siblingsPanel.classList.toggle('hidden', target !== 'selected_trips');
+            if (target === 'selected_trips') renderSiblingsList();
+        }
+
+        function showToast(msg, isError = false) {
+            saveToast.textContent = msg;
+            saveToast.className = `toast ${isError ? 'err' : 'ok'}`;
+            clearTimeout(showToast._t);
+            showToast._t = setTimeout(() => saveToast.classList.add('hidden'), 4500);
+        }
+
+        // ===== Seat Numbering =====
+        function getNextSeatNumber() {
+            const used = new Set();
+            for (const c of cellsMap.values()) {
+                if (SEAT_TYPES.has(c.type) && c.label && /^\d+$/.test(c.label)) {
+                    used.add(Number(c.label));
+                }
+            }
+            let n = 1;
+            while (used.has(n)) n++;
+            return String(n);
+        }
+
+        function renumberAllSeats() {
+            let n = 1;
+            for (let d = 0; d < decks; d++) {
+                for (let y = 0; y < rows; y++) {
+                    for (let x = 0; x < cols; x++) {
+                        const c = cellsMap.get(cellKey(x, y, d));
+                        if (c && SEAT_TYPES.has(c.type)) {
+                            c.label = String(n++);
+                        }
+                    }
+                }
+            }
+            renderGrid();
+        }
+
+        // ===== Cell Visual Rendering =====
+        function renderCellContent(cell) {
+            if (!cell) return '';
+            const rot = ((cell.rotation || 0) % 360 + 360) % 360;
+            if (cell.type === 'seat' || cell.type === 'priority_seat' || cell.type === 'fold_seat') {
+                const mod = cell.type === 'priority_seat' ? ' priority' : (cell.type === 'fold_seat' ? ' fold' : '');
+                return `
+                    <div class="cell-seat-visual${mod}" data-rot="${rot}" title="${escapeHtml(cell.type)} (${rot}°)">
+                        <span class="backrest"></span>
+                        <span>${escapeHtml(cell.label || '')}</span>
+                    </div>
+                `;
+            }
+            if (cell.type === 'door') {
+                return `
+                    <div class="cell-door-visual" title="Dveře (${rot}°)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="transform: rotate(${rot}deg)">
+                            <path d="M12 19V5"></path>
+                            <path d="M6 11l6-6 6 6"></path>
+                            <line x1="4" y1="21" x2="20" y2="21" stroke-width="2.6"></line>
+                        </svg>
+                    </div>
+                `;
+            }
+            if (cell.type === 'wall') {
+                return `<div class="cell-feature-visual wall" title="Stěna"></div>`;
+            }
+            if (cell.type === 'stairs') {
+                return `
+                    <div class="cell-feature-visual stairs" title="Schody (${rot}°)">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="transform: rotate(${rot}deg)">
+                            <path d="M4 20h4v-4h4v-4h4V8h4"></path>
+                            <path d="M5 11l6-6m0 0h-4m4 0v4"></path>
+                        </svg>
+                    </div>
+                `;
+            }
+            if (cell.type === 'bistro') {
+                return `
+                    <div class="cell-feature-visual bistro" title="Bistro / Bar">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-utensils"></use></svg>
+                    </div>
+                `;
+            }
+            if (cell.type === 'driver') {
+                return `
+                    <div class="cell-feature-visual driver" title="Řidič">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="8"></circle>
+                            <circle cx="12" cy="12" r="2"></circle>
+                            <path d="M4.5 10.5h15M12 14v6"></path>
+                        </svg>
+                    </div>
+                `;
+            }
+            const iconMap = {
+                wheelchair: 'ci-wheelchair',
+                stroller: 'ci-baby',
+                bike: 'ci-bike',
+                wc: 'ci-toilet',
+                table: 'ci-utensils',
+                luggage: 'ci-briefcase'
+            };
+            const ico = iconMap[cell.type] || 'ci-hexagon';
+            return `
+                <div class="cell-feature-visual ${escapeHtml(cell.type)}" title="${escapeHtml(cell.type)}">
+                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#${ico}"></use></svg>
+                </div>
+            `;
+        }
+
+        function updateStats() {
+            statGrid.textContent = decks === 2 ? `${cols} × ${rows} | 2 patra` : `${cols} × ${rows}`;
+            let seats = 0;
+            let deckSeats = 0;
+            for (const c of cellsMap.values()) {
+                if ((c.deck || 0) >= decks) continue;
+                if (SEAT_TYPES.has(c.type)) {
+                    seats++;
+                    if ((c.deck || 0) === activeDeck) deckSeats++;
+                }
+            }
+            statSeats.textContent = decks === 2 ? `${deckSeats} / ${seats} sedadel` : `${seats} sedadel`;
+            statMode.textContent = currentLayoutId ? `Úprava (${currentLayoutId})` : 'Nový plánek';
+        }
+
+        function serializeEdgeDoors() {
+            const out = [];
+            for (const side of ['left', 'right']) {
+                const rowNums = [];
+                for (let y = 0; y < rows; y++) {
+                    if (edgeDoorsSet.has(`${side}:${y}`)) rowNums.push(y);
+                }
+                let i = 0;
+                while (i < rowNums.length) {
+                    const start = rowNums[i];
+                    let span = 1;
+                    while (i + span < rowNums.length && rowNums[i + span] === start + span && !jointsSet.has(start + span - 1)) {
+                        span++;
+                    }
+                    out.push({ side, row: start, span });
+                    i += span;
+                }
+            }
+            return out;
+        }
+
+        function renderGrid() {
+            // Split rows into articulated sections based on jointsSet
+            const sections = [];
+            let curStart = 0;
+            for (let y = 0; y < rows; y++) {
+                if (y < rows - 1 && jointsSet.has(y)) {
+                    sections.push({ start: curStart, end: y });
+                    curStart = y + 1;
+                }
+            }
+            sections.push({ start: curStart, end: rows - 1 });
+
+            const frag = document.createDocumentFragment();
+            sections.forEach((sec, sIdx) => {
+                const isFront = sIdx === 0;
+                const isRear = sIdx === sections.length - 1;
+
+                const hull = document.createElement('div');
+                hull.className = `bus-section-hull${isFront ? ' is-front' : ''}${isRear ? ' is-rear' : ''}`;
+
+                if (isFront) {
+                    const frontEl = document.createElement('div');
+                    frontEl.className = 'hull-front';
+                    frontEl.textContent = '↑ PŘEDEK / FRONT (0°) ↑';
+                    hull.appendChild(frontEl);
+                }
+
+                for (let y = sec.start; y <= sec.end; y++) {
+                    const hasLeftDoor = edgeDoorsSet.has(`left:${y}`);
+                    const hasRightDoor = edgeDoorsSet.has(`right:${y}`);
+
+                    const band = document.createElement('div');
+                    band.className = `bus-row-band${(hasLeftDoor || hasRightDoor) ? ' has-door-tint' : ''}`;
+
+                    // Left edge door slot
+                    const leftSlot = document.createElement('button');
+                    leftSlot.type = 'button';
+                    leftSlot.className = `edge-door-slot side-left${hasLeftDoor ? ' has-door' : ''}`;
+                    leftSlot.dataset.doorSide = 'left';
+                    leftSlot.dataset.doorRow = String(y);
+                    leftSlot.title = hasLeftDoor ? 'Odebrat dveře (levá hrana)' : 'Přidat dveře na levou hranu';
+                    leftSlot.innerHTML = '<span class="edge-door-arrow">▸</span>';
+                    band.appendChild(leftSlot);
+
+                    // Interior grid cells for row y
+                    const rowCells = document.createElement('div');
+                    rowCells.className = 'bus-row-cells';
+                    for (let x = 0; x < cols; x++) {
+                        const div = document.createElement('div');
+                        div.className = 'grid-cell';
+                        div.dataset.x = x;
+                        div.dataset.y = y;
+                        const cell = cellsMap.get(cellKey(x, y));
+                        if (cell) div.innerHTML = renderCellContent(cell);
+                        rowCells.appendChild(div);
+                    }
+                    band.appendChild(rowCells);
+
+                    // Right edge door slot
+                    const rightSlot = document.createElement('button');
+                    rightSlot.type = 'button';
+                    rightSlot.className = `edge-door-slot side-right${hasRightDoor ? ' has-door' : ''}`;
+                    rightSlot.dataset.doorSide = 'right';
+                    rightSlot.dataset.doorRow = String(y);
+                    rightSlot.title = hasRightDoor ? 'Odebrat dveře (pravá hrana)' : 'Přidat dveře na pravou hranu';
+                    rightSlot.innerHTML = '<span class="edge-door-arrow">◂</span>';
+                    band.appendChild(rightSlot);
+
+                    hull.appendChild(band);
+
+                    // Seam between rows inside section to insert an articulation joint
+                    if (y < sec.end) {
+                        const seam = document.createElement('div');
+                        seam.className = 'row-joint-seam';
+                        seam.dataset.jointRow = String(y);
+                        seam.title = 'Kliknutím přidáte kloubové spojení mezi těmito řadami';
+                        seam.innerHTML = '<span class="seam-pill">+ kloub</span>';
+                        hull.appendChild(seam);
+                    }
+                }
+
+                if (isRear) {
+                    const rearEl = document.createElement('div');
+                    rearEl.className = 'hull-rear';
+                    rearEl.textContent = 'ZADEK / REAR';
+                    hull.appendChild(rearEl);
+                }
+
+                frag.appendChild(hull);
+
+                // Articulated gangway bellows after this section
+                if (!isRear) {
+                    const bellows = document.createElement('div');
+                    bellows.className = 'bus-bellows-connector';
+                    bellows.dataset.jointRow = String(sec.end);
+                    bellows.title = 'Kliknutím odstraníte kloubové spojení';
+                    bellows.innerHTML = '<span class="bus-bellows-label">KLOUB ×</span>';
+                    frag.appendChild(bellows);
+                }
+            });
+
+            editorGrid.innerHTML = '';
+            editorGrid.appendChild(frag);
+            updateStats();
+        }
+
+        function updateSingleCellDom(x, y) {
+            const el = editorGrid.querySelector(`.grid-cell[data-x="${x}"][data-y="${y}"]`);
+            if (!el) return;
+            const cell = cellsMap.get(cellKey(x, y));
+            el.innerHTML = cell ? renderCellContent(cell) : '';
+            updateStats();
+        }
+
+        function applyToolToCell(x, y, isDragMove, forceErase = false) {
+            const key = cellKey(x, y);
+            if (forceErase || activeTool === 'eraser') {
+                if (cellsMap.has(key)) {
+                    cellsMap.delete(key);
+                    updateSingleCellDom(x, y);
+                }
+                return;
+            }
+
+            const existing = cellsMap.get(key);
+            if (existing && existing.type === activeTool) {
+                if (!isDragMove) {
+                    // Clicking an already-placed cell with the same tool rotates it by +90°
+                    existing.rotation = ((existing.rotation || 0) + 90) % 360;
+                    updateSingleCellDom(x, y);
+                } else {
+                    existing.rotation = activeRotation;
+                    updateSingleCellDom(x, y);
+                }
+                return;
+            }
+
+            let label = null;
+            if (SEAT_TYPES.has(activeTool)) {
+                if (autoNumberToggle.checked) {
+                    label = (existing && SEAT_TYPES.has(existing.type) && existing.label)
+                        ? existing.label
+                        : getNextSeatNumber();
+                } else {
+                    label = customLabelInput.value.trim() || null;
+                }
+            }
+
+            cellsMap.set(key, {
+                x,
+                y,
+                deck: activeDeck,
+                type: activeTool,
+                rotation: activeRotation,
+                label,
+                zone: null
+            });
+            updateSingleCellDom(x, y);
+        }
+
+        // ===== Grid Pointer Events =====
+        editorGrid.addEventListener('contextmenu', e => e.preventDefault());
+
+        editorGrid.addEventListener('click', e => {
+            const doorBtn = e.target.closest('.edge-door-slot');
+            if (doorBtn) {
+                const key = `${doorBtn.dataset.doorSide}:${doorBtn.dataset.doorRow}`;
+                if (edgeDoorsSet.has(key)) edgeDoorsSet.delete(key);
+                else edgeDoorsSet.add(key);
+                renderGrid();
+                return;
+            }
+            const seam = e.target.closest('.row-joint-seam');
+            if (seam) {
+                jointsSet.add(Number(seam.dataset.jointRow));
+                renderGrid();
+                return;
+            }
+            const bellows = e.target.closest('.bus-bellows-connector');
+            if (bellows) {
+                jointsSet.delete(Number(bellows.dataset.jointRow));
+                renderGrid();
+                return;
+            }
+        });
+
+        editorGrid.addEventListener('pointerdown', e => {
+            const cellEl = e.target.closest('.grid-cell');
+            if (!cellEl) return;
+            e.preventDefault();
+            const x = Number(cellEl.dataset.x);
+            const y = Number(cellEl.dataset.y);
+            isPointerDown = true;
+            draggedMultiple = false;
+            pointerStartKey = cellKey(x, y);
+            pointerMode = (e.button === 2 || activeTool === 'eraser') ? 'erase' : 'paint';
+            applyToolToCell(x, y, false, pointerMode === 'erase');
+        });
+
+        editorGrid.addEventListener('pointerover', e => {
+            if (!isPointerDown) return;
+            const cellEl = e.target.closest('.grid-cell');
+            if (!cellEl) return;
+            const x = Number(cellEl.dataset.x);
+            const y = Number(cellEl.dataset.y);
+            const k = cellKey(x, y);
+            if (k !== pointerStartKey) draggedMultiple = true;
+            applyToolToCell(x, y, true, pointerMode === 'erase');
+        });
+
+        window.addEventListener('pointerup', () => {
+            isPointerDown = false;
+            pointerStartKey = null;
+        });
+
+        // ===== Tools & Rotation =====
+        toolsPalette.addEventListener('click', e => {
+            const btn = e.target.closest('.tool-btn');
+            if (!btn) return;
+            activeTool = btn.dataset.tool;
+            toolsPalette.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b === btn));
+        });
+
+        function setRotation(rot) {
+            activeRotation = ((rot % 360) + 360) % 360;
+            rotationPicker.querySelectorAll('.rot-btn').forEach(b => {
+                b.classList.toggle('active', Number(b.dataset.rot) === activeRotation);
+            });
+        }
+
+        rotationPicker.addEventListener('click', e => {
+            const btn = e.target.closest('.rot-btn');
+            if (!btn) return;
+            setRotation(Number(btn.dataset.rot));
+        });
+
+        rotateBtn.addEventListener('click', () => setRotation(activeRotation + 90));
+
+        window.addEventListener('keydown', e => {
+            const tag = (e.target && e.target.tagName) || '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            if (e.key === 'r' || e.key === 'R') {
+                e.preventDefault();
+                setRotation(activeRotation + 90);
+            }
+        });
+
+        autoNumberToggle.addEventListener('change', () => {
+            customLabelWrap.classList.toggle('hidden', autoNumberToggle.checked);
+        });
+
+        renumberBtn.addEventListener('click', renumberAllSeats);
+
+        // ===== Grid Dimensions =====
+        function resizeGrid(newCols, newRows) {
+            cols = Math.max(3, Math.min(10, Number(newCols) || 5));
+            rows = Math.max(4, Math.min(24, Number(newRows) || 12));
+            colsInput.value = cols;
+            rowsInput.value = rows;
+            for (const [k, c] of Array.from(cellsMap.entries())) {
+                if (c.x >= cols || c.y >= rows) cellsMap.delete(k);
+            }
+            for (const dk of Array.from(edgeDoorsSet)) {
+                const r = Number(dk.split(':')[1]);
+                if (r >= rows) edgeDoorsSet.delete(dk);
+            }
+            for (const jr of Array.from(jointsSet)) {
+                if (jr >= rows - 1) jointsSet.delete(jr);
+            }
+            renderGrid();
+        }
+
+        colsInput.addEventListener('change', () => resizeGrid(colsInput.value, rowsInput.value));
+        rowsInput.addEventListener('change', () => resizeGrid(colsInput.value, rowsInput.value));
+
+        // ===== Starter Presets =====
+        function applyPreset(name) {
+            cellsMap.clear();
+            edgeDoorsSet.clear();
+            jointsSet.clear();
+            decks = 1;
+            activeDeck = 0;
+            const put = (x, y, type, rotation = 0, label = null, deck = 0) => {
+                cellsMap.set(cellKey(x, y, deck), { x, y, deck, type, rotation, label, zone: null });
+            };
+            const putDoor = (side, row, span = 1) => {
+                for (let i = 0; i < span; i++) edgeDoorsSet.add(`${side}:${row + i}`);
+            };
+
+            if (name === 'clear') {
+                renderGrid();
+                return;
+            }
+
+            if (name === 'bus12') {
+                cols = 5; rows = 12;
+                put(0, 0, 'driver', 0);
+                put(1, 0, 'wall', 0);
+                putDoor('right', 0, 1);
+                // Front rows 1..4 (2+2)
+                for (let y = 1; y <= 4; y++) {
+                    put(0, y, y === 1 ? 'priority_seat' : 'seat', 0);
+                    put(1, y, y === 1 ? 'priority_seat' : 'seat', 0);
+                    put(3, y, y === 1 ? 'priority_seat' : 'seat', 0);
+                    put(4, y, 'seat', 0);
+                }
+                // Middle edge double door + wheelchair/stroller bay (rows 5..6)
+                put(0, 5, 'wheelchair', 0);
+                put(0, 6, 'stroller', 0);
+                putDoor('right', 5, 2);
+                // Rear rows 7..10 (2+2)
+                for (let y = 7; y <= 10; y++) {
+                    put(0, y, 'seat', 0);
+                    put(1, y, 'seat', 0);
+                    put(3, y, 'seat', 0);
+                    put(4, y, 'seat', 0);
+                }
+                // Back 5-seat bench
+                for (let x = 0; x < 5; x++) put(x, 11, 'seat', 0);
+            } else if (name === 'bus18') {
+                cols = 5; rows = 18;
+                put(0, 0, 'driver', 0);
+                put(1, 0, 'wall', 0);
+                putDoor('right', 0, 1);
+                for (let y = 1; y <= 4; y++) {
+                    put(0, y, y === 1 ? 'priority_seat' : 'seat', 0);
+                    put(1, y, y === 1 ? 'priority_seat' : 'seat', 0);
+                    put(3, y, 'seat', 0);
+                    put(4, y, 'seat', 0);
+                }
+                // Door 2 + bay (rows 5..6)
+                put(0, 5, 'wheelchair', 0);
+                put(0, 6, 'stroller', 0);
+                putDoor('right', 5, 2);
+                for (let y = 7; y <= 8; y++) {
+                    put(0, y, 'seat', 0);
+                    put(1, y, 'seat', 0);
+                    put(3, y, 'seat', 0);
+                    put(4, y, 'seat', 0);
+                }
+                // Real articulation joint (bellows) after row 8!
+                jointsSet.add(8);
+                for (let y = 9; y <= 11; y++) {
+                    put(0, y, 'seat', 0);
+                    put(1, y, 'seat', 0);
+                    put(3, y, 'seat', 0);
+                    put(4, y, 'seat', 0);
+                }
+                // Door 3 + fold seats (rows 12..13)
+                put(0, 12, 'fold_seat', 90);
+                put(0, 13, 'fold_seat', 90);
+                putDoor('right', 12, 2);
+                for (let y = 14; y <= 16; y++) {
+                    put(0, y, 'seat', 0);
+                    put(1, y, 'seat', 0);
+                    put(3, y, 'seat', 0);
+                    put(4, y, 'seat', 0);
+                }
+                for (let x = 0; x < 5; x++) put(x, 17, 'seat', 0);
+            } else if (name === 'bus_dd') {
+                // Double-decker coach (Setra S 531 DT / FlixBus style, 5x14, 2 decks)
+                cols = 5; rows = 14; decks = 2; activeDeck = 0;
+                // LOWER DECK (Deck 0)
+                put(0, 0, 'driver', 0, null, 0);
+                put(1, 0, 'wall', 0, null, 0);
+                putDoor('right', 0, 1);
+                put(3, 1, 'stairs', 0, null, 0);
+                put(4, 1, 'stairs', 0, null, 0);
+                put(0, 1, 'luggage', 0, null, 0);
+                put(1, 1, 'luggage', 0, null, 0);
+                // Facing table groups (rows 2..4)
+                put(0, 2, 'seat', 180, null, 0); put(1, 2, 'seat', 180, null, 0);
+                put(0, 3, 'table', 0, null, 0);  put(1, 3, 'table', 0, null, 0);
+                put(0, 4, 'seat', 0, null, 0);   put(1, 4, 'seat', 0, null, 0);
+                put(3, 2, 'seat', 180, null, 0); put(4, 2, 'seat', 180, null, 0);
+                put(3, 3, 'table', 0, null, 0);  put(4, 3, 'table', 0, null, 0);
+                put(3, 4, 'seat', 0, null, 0);   put(4, 4, 'seat', 0, null, 0);
+                // Middle door + wheelchair + WC + bistro + rear stairs (rows 6..9)
+                putDoor('right', 6, 2);
+                put(0, 6, 'wheelchair', 0, null, 0); put(1, 6, 'wheelchair', 0, null, 0);
+                put(0, 7, 'wc', 0, null, 0);         put(1, 7, 'wc', 0, null, 0);
+                put(0, 8, 'bistro', 0, null, 0);     put(1, 8, 'bistro', 0, null, 0);
+                put(3, 8, 'stairs', 180, null, 0);   put(4, 8, 'stairs', 180, null, 0);
+                // Rear luggage & engine bay (rows 10..12)
+                for (let y = 10; y <= 11; y++) {
+                    put(0, y, 'luggage', 0, null, 0); put(1, y, 'luggage', 0, null, 0);
+                    put(3, y, 'luggage', 0, null, 0); put(4, y, 'luggage', 0, null, 0);
+                }
+                for (let x = 0; x < 5; x++) put(x, 12, 'wall', 0, null, 0);
+
+                // UPPER DECK (Deck 1)
+                put(0, 0, 'seat', 0, null, 1); put(1, 0, 'seat', 0, null, 1);
+                put(3, 0, 'seat', 0, null, 1); put(4, 0, 'seat', 0, null, 1);
+                put(0, 1, 'seat', 0, null, 1); put(1, 1, 'seat', 0, null, 1);
+                put(3, 1, 'stairs', 0, null, 1); put(4, 1, 'stairs', 0, null, 1);
+                for (let y = 2; y <= 7; y++) {
+                    put(0, y, 'seat', 0, null, 1); put(1, y, 'seat', 0, null, 1);
+                    put(3, y, 'seat', 0, null, 1); put(4, y, 'seat', 0, null, 1);
+                }
+                put(0, 8, 'seat', 0, null, 1); put(1, 8, 'seat', 0, null, 1);
+                put(3, 8, 'stairs', 180, null, 1); put(4, 8, 'stairs', 180, null, 1);
+                for (let y = 9; y <= 12; y++) {
+                    put(0, y, 'seat', 0, null, 1); put(1, y, 'seat', 0, null, 1);
+                    put(3, y, 'seat', 0, null, 1); put(4, y, 'seat', 0, null, 1);
+                }
+                for (let x = 0; x < 5; x++) put(x, 13, 'seat', 0, null, 1);
+            } else if (name === 'minibus') {
+                cols = 4; rows = 8;
+                put(0, 0, 'driver', 0);
+                putDoor('right', 0, 1);
+                for (let y = 1; y <= 6; y++) {
+                    put(0, y, y === 1 ? 'priority_seat' : 'seat', 0);
+                    put(1, y, 'seat', 0);
+                    put(3, y, 'seat', 0);
+                }
+                for (let x = 0; x < 4; x++) put(x, 7, 'seat', 0);
+            }
+
+            colsInput.value = cols;
+            rowsInput.value = rows;
+            updateDeckUi();
+            renumberAllSeats();
+        }
+
+        document.querySelectorAll('[data-preset]').forEach(btn => {
+            btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+        });
+
+        // ===== Connection Code Loader =====
+        function renderConnectionBanner(data, errMsg = null) {
+            if (errMsg) {
+                connBannerWrap.classList.remove('hidden');
+                connBanner.className = 'conn-banner error';
+                connBanner.innerHTML = `<span>${escapeHtml(errMsg)}</span>`;
+                return;
+            }
+            if (!data) {
+                connBannerWrap.classList.add('hidden');
+                return;
+            }
+            connBannerWrap.classList.remove('hidden');
+            connBanner.className = 'conn-banner';
+            const lineLabel = data.routeShortName || data.shortName || 'Spoj';
+            const existingBadge = data.existingLayout
+                ? `<span class="existing-pill">Načten existující plánek: ${escapeHtml(data.existingLayout.name || data.existingLayout.id)}</span>`
+                : '';
+            connBanner.innerHTML = `
+                <div class="conn-main">
+                    <span class="line-pill">${escapeHtml(lineLabel)}</span>
+                    <span class="code-pill">${escapeHtml(data.code)}</span>
+                    <strong>${escapeHtml(data.departureTime || '--:--')}</strong>
+                    <span>${escapeHtml(data.headsign || '')}</span>
+                </div>
+                <div class="conn-meta">
+                    <span>${escapeHtml(data.firstStop || '')} → ${escapeHtml(data.lastStop || '')}</span>
+                    ${data.agencyName ? `<span>• <strong>${escapeHtml(data.agencyName)}</strong></span>` : ''}
+                    ${existingBadge}
+                </div>
+            `;
+        }
+
+        function updateScopeDescriptions() {
+            if (!loadedTrip) {
+                scopeDescTrip.textContent = 'Načtěte spoj pomocí kódu nahoře.';
+                scopeDescDaily.textContent = 'Opakovat tento čas odjezdu každý den na lince.';
+                scopeDescSelected.textContent = 'Vyberte konkrétní spoje na stejné lince.';
+                scopeDescLine.textContent = 'Všechny spoje na této lince.';
+                return;
+            }
+            const line = loadedTrip.routeShortName || loadedTrip.shortName || '?';
+            scopeDescTrip.textContent = `Jen spoj ${loadedTrip.code} (${loadedTrip.departureTime || '--:--'} → ${loadedTrip.headsign || loadedTrip.lastStop})`;
+            scopeDescDaily.textContent = `Každý den v ${loadedTrip.departureTime || '--:--'} na lince ${line}`;
+            scopeDescSelected.textContent = `Vybrané spoje na lince ${line} (${selectedTargetTripIds.size} vybráno)`;
+            scopeDescLine.textContent = `Všechny spoje na lince ${line}`;
+        }
+
+        function loadLayoutIntoGrid(layout) {
+            if (!layout) return;
+            currentLayoutId = layout.id || '';
+            layoutNameInput.value = layout.name || '';
+            cols = Math.max(3, Math.min(10, Number(layout.cols) || 5));
+            rows = Math.max(4, Math.min(24, Number(layout.rows) || 12));
+            decks = Number(layout.decks) === 2 || (layout.cells || []).some(c => Number(c.deck) === 1) ? 2 : 1;
+            activeDeck = 0;
+            colsInput.value = cols;
+            rowsInput.value = rows;
+            updateDeckUi();
+            cellsMap.clear();
+            edgeDoorsSet.clear();
+            jointsSet.clear();
+            for (const d of (layout.doors || [])) {
+                const side = d.side === 'left' ? 'left' : 'right';
+                const span = Math.max(1, Number(d.span) || 1);
+                for (let i = 0; i < span; i++) {
+                    const r = Number(d.row) + i;
+                    if (r >= 0 && r < rows) edgeDoorsSet.add(`${side}:${r}`);
+                }
+            }
+            for (const jr of (layout.joints || [])) {
+                const r = Number(jr);
+                if (r >= 0 && r < rows - 1) jointsSet.add(r);
+            }
+            for (const c of (layout.cells || [])) {
+                if (c.x >= 0 && c.x < cols && c.y >= 0 && c.y < rows) {
+                    // Auto-migrate legacy grid door cells onto the nearest outer wall
+                    if (c.type === 'door') {
+                        const side = c.x === 0 ? 'left' : 'right';
+                        edgeDoorsSet.add(`${side}:${c.y}`);
+                        continue;
+                    }
+                    const cDeck = Number(c.deck) === 1 ? 1 : 0;
+                    cellsMap.set(cellKey(c.x, c.y, cDeck), {
+                        x: c.x,
+                        y: c.y,
+                        deck: cDeck,
+                        type: c.type,
+                        rotation: c.rotation || 0,
+                        label: c.label || null,
+                        zone: c.zone || null
+                    });
+                }
+            }
+            selectedTargetTripIds = new Set((layout.targetTripIds || []).map(Number));
+            if (loadedTrip && loadedTrip.tripId != null) {
+                selectedTargetTripIds.add(Number(loadedTrip.tripId));
+            }
+            setScopeMode(layout.scopeMode || 'trip_only');
+            renderGrid();
+            updateScopeDescriptions();
+            renderLibrary();
+        }
+
+        async function resolveCode(code, preserveExistingGrid = false) {
+            const trimmed = (code || '').trim();
+            if (!trimmed) return;
+            loadCodeBtn.disabled = true;
+            try {
+                const res = await fetch(`/api/custom-layouts/resolve?code=${encodeURIComponent(trimmed)}`);
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    renderConnectionBanner(null, data.error || 'Nepodařilo se načíst spoj.');
+                    return;
+                }
+                loadedTrip = data;
+                codeInput.value = data.code || trimmed;
+                renderConnectionBanner(data);
+
+                if (!preserveExistingGrid) {
+                    if (data.existingLayout) {
+                        loadLayoutIntoGrid(data.existingLayout);
+                    } else {
+                        currentLayoutId = '';
+                        const line = data.routeShortName || data.shortName || '';
+                        if (!layoutNameInput.value.trim()) {
+                            layoutNameInput.value = line ? `Bus ${line}` : `Spoj ${data.tripId}`;
+                        }
+                        selectedTargetTripIds = new Set([Number(data.tripId)]);
+                        setScopeMode('trip_only');
+                        updateStats();
+                    }
+                }
+                updateScopeDescriptions();
+                renderSiblingsList();
+            } catch (err) {
+                renderConnectionBanner(null, 'Chyba komunikace se serverem.');
+            } finally {
+                loadCodeBtn.disabled = false;
+            }
+        }
+
+        codeForm.addEventListener('submit', e => {
+            e.preventDefault();
+            resolveCode(codeInput.value, false);
+        });
+
+        // ===== Scope & Sibling Trips Checklist =====
+        scopeOptions.addEventListener('change', e => {
+            if (e.target.name === 'scopeMode') {
+                setScopeMode(e.target.value);
+            }
+        });
+
+        function getFilteredSiblings() {
+            const sibs = loadedTrip?.siblingTrips || [];
+            const q = siblingsSearch.value.trim().toLowerCase();
+            if (!q) return sibs;
+            return sibs.filter(s => {
+                const hay = `${s.departureTime} ${s.arrivalTime} ${s.days} ${s.headsign} ${s.firstStop} ${s.lastStop} ${s.tripId}`.toLowerCase();
+                return hay.includes(q);
+            });
+        }
+
+        function renderSiblingsList() {
+            const sibs = getFilteredSiblings();
+            if (!loadedTrip) {
+                siblingsList.innerHTML = `<div class="empty-note">Nejprve načtěte spoj pomocí kódu nahoře.</div>`;
+                return;
+            }
+            if (sibs.length === 0) {
+                siblingsList.innerHTML = `<div class="empty-note">Žádné odpovídající spoje na této lince.</div>`;
+                return;
+            }
+            siblingsList.innerHTML = sibs.map(s => {
+                const tid = Number(s.tripId);
+                const checked = selectedTargetTripIds.has(tid) ? 'checked' : '';
+                return `
+                    <label class="sibling-item">
+                        <input type="checkbox" data-tid="${tid}" ${checked}>
+                        <div style="min-width:0; flex:1;">
+                            <div class="sibling-top">
+                                <span class="sibling-time">${escapeHtml(s.departureTime)}</span>
+                                <span class="sibling-days">${escapeHtml(s.days || '')}</span>
+                                <span style="color:var(--text); font-weight:500;">${escapeHtml(s.headsign || '')}</span>
+                            </div>
+                            <div class="sibling-route">${escapeHtml(s.firstStop || '')} → ${escapeHtml(s.lastStop || '')}</div>
+                        </div>
+                    </label>
+                `;
+            }).join('');
+        }
+
+        siblingsList.addEventListener('change', e => {
+            const cb = e.target.closest('input[type="checkbox"][data-tid]');
+            if (!cb) return;
+            const tid = Number(cb.dataset.tid);
+            if (cb.checked) selectedTargetTripIds.add(tid);
+            else selectedTargetTripIds.delete(tid);
+            updateScopeDescriptions();
+        });
+
+        siblingsSearch.addEventListener('input', renderSiblingsList);
+
+        btnSelectSameDir.addEventListener('click', () => {
+            if (!loadedTrip) return;
+            const targetHeadsign = (loadedTrip.headsign || '').trim().toLowerCase();
+            const targetLast = (loadedTrip.lastStop || '').trim().toLowerCase();
+            for (const s of getFilteredSiblings()) {
+                const h = (s.headsign || '').trim().toLowerCase();
+                const l = (s.lastStop || '').trim().toLowerCase();
+                if ((targetHeadsign && h === targetHeadsign) || (targetLast && l === targetLast)) {
+                    selectedTargetTripIds.add(Number(s.tripId));
+                }
+            }
+            renderSiblingsList();
+            updateScopeDescriptions();
+        });
+
+        btnSelectAllSibs.addEventListener('click', () => {
+            for (const s of getFilteredSiblings()) {
+                selectedTargetTripIds.add(Number(s.tripId));
+            }
+            renderSiblingsList();
+            updateScopeDescriptions();
+        });
+
+        btnClearSibs.addEventListener('click', () => {
+            selectedTargetTripIds.clear();
+            if (loadedTrip && loadedTrip.tripId != null) {
+                selectedTargetTripIds.add(Number(loadedTrip.tripId));
+            }
+            renderSiblingsList();
+            updateScopeDescriptions();
+        });
+
+        // ===== New Layout =====
+        newLayoutBtn.addEventListener('click', () => {
+            currentLayoutId = '';
+            cellsMap.clear();
+            edgeDoorsSet.clear();
+            jointsSet.clear();
+            layoutNameInput.value = loadedTrip?.routeShortName ? `Bus ${loadedTrip.routeShortName}` : '';
+            renderGrid();
+            renderLibrary();
+        });
+
+        // ===== Save Layout =====
+        saveLayoutBtn.addEventListener('click', async () => {
+            const name = layoutNameInput.value.trim() || (loadedTrip?.routeShortName ? `Bus ${loadedTrip.routeShortName}` : 'Custom Layout');
+            const scopeMode = getScopeMode();
+            const cells = Array.from(cellsMap.values())
+                .filter(c => (c.deck || 0) < decks)
+                .sort((a, b) => ((a.deck || 0) - (b.deck || 0)) || (a.y - b.y) || (a.x - b.x));
+
+            if (cells.length === 0) {
+                showToast('Plánek je prázdný — přidejte alespoň jeden prvek.', true);
+                return;
+            }
+
+            let targetTripIds = null;
+            let targetDepartureTimes = null;
+            if (scopeMode === 'selected_trips') {
+                if (loadedTrip && loadedTrip.tripId != null) {
+                    selectedTargetTripIds.add(Number(loadedTrip.tripId));
+                }
+                targetTripIds = Array.from(selectedTargetTripIds);
+                const sibsById = new Map((loadedTrip?.siblingTrips || []).map(s => [Number(s.tripId), s]));
+                const depTimes = new Set();
+                for (const tid of targetTripIds) {
+                    const s = sibsById.get(tid);
+                    if (s && s.departureTime) depTimes.add(s.departureTime);
+                }
+                targetDepartureTimes = depTimes.size > 0 ? Array.from(depTimes) : null;
+            }
+
+            const existingSaved = currentLayoutId ? savedLayouts.find(l => l.id === currentLayoutId) : null;
+            const doors = serializeEdgeDoors();
+            const joints = Array.from(jointsSet).filter(r => r >= 0 && r < rows - 1).sort((a, b) => a - b);
+            const payload = {
+                id: currentLayoutId || '',
+                name,
+                country: loadedTrip?.country || existingSaved?.country || 'cz',
+                cols,
+                rows,
+                decks,
+                cells,
+                doors: doors.length > 0 ? doors : null,
+                joints: joints.length > 0 ? joints : null,
+                scopeMode,
+                sourceTripId: loadedTrip?.tripId ?? existingSaved?.sourceTripId ?? null,
+                routeShortName: loadedTrip?.routeShortName || loadedTrip?.shortName || existingSaved?.routeShortName || null,
+                headsign: loadedTrip?.headsign || existingSaved?.headsign || null,
+                departureTime: loadedTrip?.departureTime || existingSaved?.departureTime || null,
+                targetTripIds,
+                targetDepartureTimes,
+                updatedAtUtc: new Date().toISOString()
+            };
+
+            saveLayoutBtn.disabled = true;
+            try {
+                const res = await fetch('/api/custom-layouts', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) {
+                    showToast('Uložení se nezdařilo.', true);
+                    return;
+                }
+                const saved = await res.json();
+                currentLayoutId = saved.id || currentLayoutId;
+                updateStats();
+                showToast(`Plánek „${saved.name}“ byl uložen!`);
+                await fetchLibrary();
+            } catch (err) {
+                showToast('Chyba komunikace při ukládání.', true);
+            } finally {
+                saveLayoutBtn.disabled = false;
+            }
+        });
+
+        // ===== Saved Layouts Library =====
+        const SCOPE_LABELS = {
+            trip_only: 'Jen spoj',
+            same_time_daily: 'Denně v čas',
+            selected_trips: 'Vybrané spoje',
+            whole_line: 'Celá linka'
+        };
+
+        function renderLibrary() {
+            libraryCount.textContent = String(savedLayouts.length);
+            if (savedLayouts.length === 0) {
+                libraryList.innerHTML = `<div class="empty-note">Zatím nejsou uloženy žádné plánky.</div>`;
+                return;
+            }
+            libraryList.innerHTML = savedLayouts.map(l => {
+                const seats = (l.cells || []).filter(c => SEAT_TYPES.has(c.type)).length;
+                const isEditing = currentLayoutId && l.id === currentLayoutId;
+                const scopeLabel = SCOPE_LABELS[l.scopeMode] || l.scopeMode;
+                return `
+                    <div class="lib-item${isEditing ? ' editing' : ''}" data-id="${escapeHtml(l.id)}">
+                        <div class="lib-item-head">
+                            <span class="lib-item-name" title="${escapeHtml(l.name)}">${escapeHtml(l.name || l.id)}</span>
+                            <span class="lib-chip">${escapeHtml(l.cols)}×${escapeHtml(l.rows)}</span>
+                        </div>
+                        <div class="lib-item-meta">
+                            ${l.routeShortName ? `<span class="lib-chip">Linka ${escapeHtml(l.routeShortName)}</span>` : ''}
+                            <span class="lib-chip">${escapeHtml(scopeLabel)}</span>
+                            ${l.departureTime ? `<span class="lib-chip">${escapeHtml(l.departureTime)}</span>` : ''}
+                            <span class="lib-chip">${seats} sedadel</span>
+                        </div>
+                        <div class="lib-item-actions">
+                            <button type="button" class="btn btn-sm lib-edit-btn" data-id="${escapeHtml(l.id)}">Upravit / Edit</button>
+                            <button type="button" class="btn btn-sm btn-danger lib-del-btn" data-id="${escapeHtml(l.id)}">Smazat</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function fetchLibrary() {
+            try {
+                const res = await fetch('/api/custom-layouts');
+                if (!res.ok) return;
+                savedLayouts = await res.json();
+                renderLibrary();
+            } catch {
+                libraryList.innerHTML = `<div class="empty-note">Nepodařilo se načíst uložené plánky.</div>`;
+            }
+        }
+
+        libraryList.addEventListener('click', async e => {
+            const editBtn = e.target.closest('.lib-edit-btn');
+            if (editBtn) {
+                const id = editBtn.dataset.id;
+                const found = savedLayouts.find(l => l.id === id);
+                if (!found) return;
+                loadLayoutIntoGrid(found);
+                if (found.sourceTripId != null) {
+                    const c = (found.country || 'cz').toUpperCase();
+                    const code = `OT-${c}-${found.sourceTripId}`;
+                    codeInput.value = code;
+                    await resolveCode(code, true);
+                    // Re-apply layout's scope & targetTripIds after resolve
+                    selectedTargetTripIds = new Set((found.targetTripIds || []).map(Number));
+                    if (found.sourceTripId != null) selectedTargetTripIds.add(Number(found.sourceTripId));
+                    setScopeMode(found.scopeMode || 'trip_only');
+                    updateScopeDescriptions();
+                } else {
+                    loadedTrip = null;
+                    renderConnectionBanner(null);
+                    updateScopeDescriptions();
+                }
+                showToast(`Načten plánek „${found.name}“.`);
+                return;
+            }
+
+            const delBtn = e.target.closest('.lib-del-btn');
+            if (delBtn) {
+                const id = delBtn.dataset.id;
+                const found = savedLayouts.find(l => l.id === id);
+                if (!confirm(`Opravdu smazat plánek „${found?.name || id}“?`)) return;
+                try {
+                    const res = await fetch(`/api/custom-layouts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                    if (res.ok) {
+                        if (currentLayoutId === id) currentLayoutId = '';
+                        await fetchLibrary();
+                        updateStats();
+                        showToast('Plánek byl smazán.');
+                    }
+                } catch {
+                    showToast('Smazání se nezdařilo.', true);
+                }
+            }
+        });
+
+        refreshLibBtn.addEventListener('click', fetchLibrary);
+
+        // ===== Init =====
+        renderGrid();
+        fetchLibrary();
+        const urlCode = new URLSearchParams(window.location.search).get('code');
+        if (urlCode) {
+            codeInput.value = urlCode;
+            resolveCode(urlCode, false);
+        }
+    </script>
+</body>
+</html>

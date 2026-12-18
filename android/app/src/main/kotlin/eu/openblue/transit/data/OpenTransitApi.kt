@@ -1,0 +1,902 @@
+package eu.openblue.transit.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class OpenTransitApi(
+    private val baseUrl: String = "https://opentransit.tadeasnosek.cz"
+) {
+    @Volatile
+    var countryCode: String = "cz"
+
+    val shareBaseUrl: String
+        get() = baseUrl.trimEnd('/')
+
+    private fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    suspend fun createSharedTrip(jsonBody: String): String? = withContext(Dispatchers.IO) {
+        val url = URL("$baseUrl/api/shared-trips")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 10000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            conn.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(jsonBody) }
+            val code = conn.responseCode
+            if (code !in 200..299) return@withContext null
+            val body = conn.inputStream?.bufferedReader()?.use { it.readText() } ?: return@withContext null
+            JSONObject(body).optString("id", "").ifBlank { null }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun fetchSharedTrip(id: String): String? = withContext(Dispatchers.IO) {
+        try {
+            getString("/api/shared-trips/${encode(id.trim())}")
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun getString(pathAndQuery: String): String = withContext(Dispatchers.IO) {
+        val url = URL("$baseUrl$pathAndQuery")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 15000
+        }
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                throw IllegalStateException("HTTP $code")
+            }
+            body
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun postLiveDelay(
+        tripId: Long,
+        date: String,
+        lineLabel: String,
+        stopIndex: Long,
+        stopName: String,
+        delaySeconds: Int,
+        latitude: Double?,
+        longitude: Double?,
+        eventType: String = "exit"
+    ): Boolean = withContext(Dispatchers.IO) {
+        val url = URL("$baseUrl/api/live-delay")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 10000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            val body = JSONObject().apply {
+                put("tripId", tripId)
+                put("date", date)
+                put("lineLabel", lineLabel)
+                put("stopIndex", stopIndex)
+                put("stopName", stopName)
+                put("delaySeconds", delaySeconds)
+                put("eventType", eventType)
+                if (latitude != null) put("latitude", latitude)
+                if (longitude != null) put("longitude", longitude)
+            }.toString()
+            conn.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body) }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun getHealth(): HealthInfo {
+        val obj = JSONObject(getString("/api/health"))
+        return HealthInfo(
+            baseDate = obj.optString("baseDate", ""),
+            connections = obj.optLong("connections", 0L)
+        )
+    }
+
+    suspend fun getAppVersion(): AppVersionInfo {
+        val obj = JSONObject(getString("/api/app/version"))
+        return AppVersionInfo(
+            versionCode = obj.optInt("versionCode", 1),
+            versionName = obj.optString("versionName", "1.0"),
+            releaseNotes = obj.optString("releaseNotes", ""),
+            apkSizeBytes = obj.optLong("apkSizeBytes", 0L),
+            downloadUrl = obj.optString("downloadUrl", "/download/OpenTransit.apk")
+        )
+    }
+
+    suspend fun searchStops(query: String): List<StopItem> {
+        if (query.trim().length < 2) return emptyList()
+        val arr = JSONArray(getString("/api/stops?q=${encode(query.trim())}&limit=8&country=${encode(countryCode)}"))
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            StopItem(
+                index = o.getLong("index"),
+                name = o.getString("name"),
+                latitude = o.optDouble("latitude", 0.0),
+                longitude = o.optDouble("longitude", 0.0),
+                zoneId = o.optString("zoneId", ""),
+                platformCode = o.optString("platformCode", ""),
+                stopType = o.optString("stopType", "bus"),
+                stopCount = o.optInt("stopCount", 0)
+            )
+        }
+    }
+
+    suspend fun getNearbyStops(lat: Double, lon: Double, limit: Int = 8): List<NearbyStopItem> {
+        val arr = JSONArray(getString("/api/stops/nearby?lat=$lat&lon=$lon&limit=$limit&country=${encode(countryCode)}"))
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            NearbyStopItem(
+                index = o.getLong("index"),
+                name = o.getString("name"),
+                latitude = o.optDouble("latitude", 0.0),
+                longitude = o.optDouble("longitude", 0.0),
+                zoneId = o.optString("zoneId", ""),
+                distanceMeters = o.optInt("distanceMeters", 0)
+            )
+        }
+    }
+
+    suspend fun getStopDepartures(stopIndex: Long, timeIso: String? = null, limit: Int = 18): DepartureBoardResponse {
+        val q = buildString {
+            append("/api/stops/$stopIndex/departures?limit=$limit&country=${encode(countryCode)}")
+            if (!timeIso.isNullOrBlank()) append("&time=${encode(timeIso)}")
+        }
+        val root = JSONObject(getString(q))
+        val arr = root.optJSONArray("departures") ?: JSONArray()
+        val items = List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            DepartureBoardItem(
+                tripId = o.optLong("tripId", -1L),
+                date = o.optString("date", ""),
+                line = o.optString("line", ""),
+                routeShortName = o.optString("routeShortName", ""),
+                shortName = o.optString("shortName", ""),
+                routeType = o.optInt("routeType", 3),
+                headsign = o.optString("headsign", ""),
+                agencyName = o.optString("agencyName", ""),
+                platformCode = o.optString("platformCode", ""),
+                departureStopIndex = o.optLong("departureStopIndex", stopIndex),
+                departureTime = o.optString("departureTime", ""),
+                inMinutes = o.optInt("inMinutes", 0),
+                wheelchairAccessible = o.optBoolean("wheelchairAccessible", false),
+                liveDelaySeconds = if (o.isNull("liveDelaySeconds")) null else o.optInt("liveDelaySeconds"),
+                liveDelayStopName = o.optString("liveDelayStopName", "").ifBlank { null },
+                liveLatitude = if (o.has("liveLatitude") && !o.isNull("liveLatitude")) o.getDouble("liveLatitude") else null,
+                liveLongitude = if (o.has("liveLongitude") && !o.isNull("liveLongitude")) o.getDouble("liveLongitude") else null,
+                attributes = o.optInt("attributes", if (o.optBoolean("wheelchairAccessible", false)) 1 else 0),
+                firstDepartureTime = o.optString("firstDepartureTime", ""),
+                lastArrivalTime = o.optString("lastArrivalTime", ""),
+                durationMinutes = o.optInt("durationMinutes", 0),
+                firstStop = o.optJSONObject("firstStop")?.let { s ->
+                    StopItem(
+                        index = s.getLong("index"),
+                        name = s.getString("name"),
+                        latitude = s.optDouble("latitude", 0.0),
+                        longitude = s.optDouble("longitude", 0.0),
+                        zoneId = s.optString("zoneId", ""),
+                        platformCode = s.optString("platformCode", "")
+                    )
+                },
+                lastStop = o.optJSONObject("lastStop")?.let { s ->
+                    StopItem(
+                        index = s.getLong("index"),
+                        name = s.getString("name"),
+                        latitude = s.optDouble("latitude", 0.0),
+                        longitude = s.optDouble("longitude", 0.0),
+                        zoneId = s.optString("zoneId", ""),
+                        platformCode = s.optString("platformCode", "")
+                    )
+                },
+                disruptions = o.optJSONArray("disruptions")?.let { arr ->
+                    List(arr.length()) { di ->
+                        val d = arr.getJSONObject(di)
+                        DisruptionItem(
+                            id = d.optString("id", ""),
+                            title = d.optString("title", ""),
+                            description = d.optString("description", ""),
+                            severity = d.optString("severity", "warning"),
+                            source = d.optString("source", "PID"),
+                            url = d.optString("url", "").takeIf { s -> s.isNotEmpty() && s != "null" }
+                        )
+                    }
+                } ?: emptyList()
+            )
+        }
+        return DepartureBoardResponse(
+            stopIndex = root.optLong("stopIndex", stopIndex),
+            stopName = root.optString("stopName", ""),
+            zoneId = root.optString("zoneId", ""),
+            queryTime = root.optString("queryTime", ""),
+            departures = items
+        )
+    }
+
+    suspend fun getLiveDelays(date: String): Map<Long, LiveDelaySummary> {
+        val root = JSONObject(getString("/api/live-delays?date=${encode(date)}"))
+        val arr = root.optJSONArray("delays") ?: JSONArray()
+        val map = mutableMapOf<Long, LiveDelaySummary>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val tripId = o.optLong("tripId", -1L)
+            if (tripId < 0) continue
+            map[tripId] = LiveDelaySummary(
+                tripId = tripId,
+                date = o.optString("date", date),
+                stopName = o.optString("stopName", ""),
+                delaySeconds = o.optInt("delaySeconds", 0),
+                latitude = if (o.isNull("latitude")) null else o.optDouble("latitude"),
+                longitude = if (o.isNull("longitude")) null else o.optDouble("longitude")
+            )
+        }
+        return map
+    }
+
+    suspend fun matchTrip(
+        currentLat: Double,
+        currentLon: Double,
+        boardingLat: Double?,
+        boardingLon: Double?,
+        speedMps: Double?,
+        bearingDeg: Double?
+    ): List<TripMatchCandidate> = withContext(Dispatchers.IO) {
+        val url = URL("$baseUrl/api/trips/match")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 10000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            val body = JSONObject().apply {
+                put("currentLat", currentLat)
+                put("currentLon", currentLon)
+                if (boardingLat != null) put("boardingLat", boardingLat)
+                if (boardingLon != null) put("boardingLon", boardingLon)
+                if (speedMps != null) put("speedMps", speedMps)
+                if (bearingDeg != null) put("bearingDeg", bearingDeg)
+            }.toString()
+            conn.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body) }
+            val code = conn.responseCode
+            if (code !in 200..299) return@withContext emptyList()
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            val root = JSONObject(text)
+            val arr = root.optJSONArray("candidates") ?: return@withContext emptyList()
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                val stopsArr = o.optJSONArray("stops") ?: JSONArray()
+                val stops = List(stopsArr.length()) { j ->
+                    val s = stopsArr.getJSONObject(j)
+                    TripStopItem(
+                        index = s.optLong("index", 0L),
+                        name = s.optString("name", ""),
+                        time = s.optString("time", ""),
+                        latitude = s.optDouble("latitude", 0.0),
+                        longitude = s.optDouble("longitude", 0.0),
+                        zoneId = s.optString("zoneId", ""),
+                        platformCode = s.optString("platformCode", "")
+                    )
+                }
+                TripMatchCandidate(
+                    tripId = o.optLong("tripId", -1L),
+                    date = o.optString("date", ""),
+                    line = o.optString("line", ""),
+                    routeType = o.optInt("routeType", 3),
+                    headsign = o.optString("headsign", ""),
+                    agencyName = o.optString("agencyName", ""),
+                    boardingStopIndex = o.optLong("boardingStopIndex", 0L),
+                    boardingStopName = o.optString("boardingStopName", ""),
+                    boardingTime = o.optString("boardingTime", ""),
+                    nextStopName = o.optString("nextStopName", ""),
+                    nextStopTime = o.optString("nextStopTime", ""),
+                    confidence = o.optInt("confidence", 0),
+                    liveDelaySeconds = if (o.isNull("liveDelaySeconds")) null else o.optInt("liveDelaySeconds"),
+                    stops = stops
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun searchRoutes(
+        fromIndex: Long,
+        toIndex: Long,
+        departureIso: String,
+        mode: String,
+        count: Int,
+        maxWalk: Int,
+        minTransfer: Int,
+        wheelchair: Boolean,
+        vias: List<StopItem>
+    ): RoutesResponse {
+        val sb = StringBuilder("/api/routes?from=$fromIndex&to=$toIndex&country=${encode(countryCode)}")
+        sb.append("&departure=${encode(departureIso)}")
+        sb.append("&mode=${encode(mode)}")
+        sb.append("&count=$count")
+        sb.append("&maxWalk=$maxWalk")
+        sb.append("&minTransfer=$minTransfer")
+        sb.append("&wheelchair=$wheelchair")
+        if (vias.isNotEmpty()) {
+            sb.append("&via=${encode(vias.joinToString(",") { it.index.toString() })}")
+        }
+
+        val root = JSONObject(getString(sb.toString()))
+        val originObj = root.getJSONObject("origin")
+        val targetObj = root.getJSONObject("target")
+        val journeysArr = root.getJSONArray("journeys")
+
+        val journeys = List(journeysArr.length()) { i -> parseJourney(journeysArr.getJSONObject(i)) }
+        return RoutesResponse(
+            origin = StopItem(originObj.getLong("index"), originObj.getString("name")),
+            target = StopItem(targetObj.getLong("index"), targetObj.getString("name")),
+            queryMs = root.optDouble("queryMs", 0.0),
+            baseDateStr = departureIso.take(10),
+            journeys = journeys
+        )
+    }
+
+    suspend fun getTripStops(tripId: Long): List<TripStopItem> {
+        val obj = JSONObject(getString("/api/trips/$tripId/stops?country=${encode(countryCode)}"))
+        val arr = obj.getJSONArray("stops")
+        return List(arr.length()) { i ->
+            val s = arr.getJSONObject(i)
+            TripStopItem(
+                index = s.getLong("index"),
+                name = s.getString("name"),
+                time = s.getString("time"),
+                latitude = s.optDouble("latitude", 0.0),
+                longitude = s.optDouble("longitude", 0.0),
+                zoneId = s.optString("zoneId", ""),
+                platformCode = s.optString("platformCode", ""),
+                stopFlags = s.optInt("stopFlags", 0)
+            )
+        }
+    }
+
+    suspend fun getTripInfo(tripId: Long): TripExtraInfo {
+        val obj = JSONObject(getString("/api/trip-info?tripId=$tripId&country=${encode(countryCode)}"))
+        val amArr = obj.optJSONArray("amenities")
+        val amenities = if (amArr != null) {
+            List(amArr.length()) { i ->
+                val a = amArr.getJSONObject(i)
+                TripAmenityItem(
+                    icon = a.optString("icon", "train"),
+                    text = a.optString("text", ""),
+                    isRestriction = a.optBoolean("isRestriction", false)
+                )
+            }.filter { it.text.isNotBlank() }
+        } else emptyList()
+        val dArr = obj.optJSONArray("disruptions")
+        val disruptions = if (dArr != null) {
+            List(dArr.length()) { i ->
+                val d = dArr.getJSONObject(i)
+                DisruptionItem(
+                    id = d.optString("id", ""),
+                    title = d.optString("title", ""),
+                    description = d.optString("description", ""),
+                    severity = d.optString("severity", "warning"),
+                    source = d.optString("source", "PID"),
+                    url = d.optString("url", "").takeIf { s -> s.isNotEmpty() && s != "null" }
+                )
+            }.filter { it.title.isNotBlank() }
+        } else emptyList()
+        val compObj = obj.optJSONObject("composition")
+        val composition = if (compObj != null) {
+            val carsArr = compObj.optJSONArray("cars")
+            val cars = if (carsArr != null) {
+                List(carsArr.length()) { i ->
+                    val c = carsArr.getJSONObject(i)
+                    val cAmArr = c.optJSONArray("amenities")
+                    val cAm = if (cAmArr != null) {
+                        List(cAmArr.length()) { j -> cAmArr.optString(j, "") }.filter { it.isNotBlank() }
+                    } else emptyList()
+                    TrainCarriageInfo(
+                        number = c.optString("number", "${i + 1}"),
+                        series = c.optString("series", ""),
+                        classLabel = c.optString("classLabel", ""),
+                        classLevel = c.optInt("classLevel", 2),
+                        accent = c.optString("accent", "#38BDF8"),
+                        layoutType = c.optString("layoutType", "open_2plus2"),
+                        zoneHighlight = c.optString("zoneHighlight", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                        sector = c.optString("sector", ""),
+                        seatCount = c.optInt("seatCount", 0),
+                        amenities = cAm
+                    )
+                }
+            } else emptyList()
+            if (cars.isNotEmpty()) {
+                TrainCompositionInfo(
+                    unitName = compObj.optString("unitName", ""),
+                    direction = compObj.optString("direction", ""),
+                    hasLocomotive = compObj.optBoolean("hasLocomotive", false),
+                    locomotiveLabel = compObj.optString("locomotiveLabel", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                    isEstimated = compObj.optBoolean("isEstimated", true),
+                    cars = cars
+                )
+            } else null
+        } else null
+        val customObj = obj.optJSONObject("customLayout")
+        val customLayout = if (customObj != null) {
+            val cellsArr = customObj.optJSONArray("cells")
+            val cells = if (cellsArr != null) {
+                List(cellsArr.length()) { i ->
+                    val ce = cellsArr.getJSONObject(i)
+                    CustomLayoutCell(
+                        x = ce.optInt("x", 0),
+                        y = ce.optInt("y", 0),
+                        type = ce.optString("type", ""),
+                        rotation = ce.optInt("rotation", 0),
+                        label = ce.optString("label", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                        zone = ce.optString("zone", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                        deck = ce.optInt("deck", 0).coerceIn(0, 1)
+                    )
+                }.filter { it.type.isNotBlank() }
+            } else emptyList()
+            val doorsArr = customObj.optJSONArray("doors")
+            val doors = if (doorsArr != null) {
+                List(doorsArr.length()) { i ->
+                    val d = doorsArr.getJSONObject(i)
+                    CustomLayoutDoor(
+                        side = d.optString("side", "right"),
+                        row = d.optInt("row", 0),
+                        span = d.optInt("span", 1).coerceAtLeast(1)
+                    )
+                }
+            } else emptyList()
+            val jointsArr = customObj.optJSONArray("joints")
+            val joints = if (jointsArr != null) {
+                List(jointsArr.length()) { i -> jointsArr.optInt(i, -1) }.filter { it >= 0 }
+            } else emptyList()
+            if (cells.isNotEmpty()) {
+                CustomVehicleLayout(
+                    id = customObj.optString("id", ""),
+                    name = customObj.optString("name", ""),
+                    country = customObj.optString("country", countryCode),
+                    cols = customObj.optInt("cols", 5).coerceIn(3, 12),
+                    rows = customObj.optInt("rows", 12).coerceIn(4, 30),
+                    decks = customObj.optInt("decks", 1).coerceIn(1, 2),
+                    cells = cells,
+                    doors = doors,
+                    joints = joints,
+                    scopeMode = customObj.optString("scopeMode", "trip_only"),
+                    routeShortName = customObj.optString("routeShortName", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                    headsign = customObj.optString("headsign", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                    departureTime = customObj.optString("departureTime", "").takeIf { s -> s.isNotEmpty() && s != "null" }
+                )
+            } else null
+        } else null
+        val connCode = obj.optString("connectionCode", "").takeIf { it.isNotEmpty() && it != "null" }
+            ?: "OT-${countryCode.uppercase()}-$tripId"
+        return TripExtraInfo(
+            connectionCode = connCode,
+            amenities = amenities,
+            disruptions = disruptions,
+            composition = composition,
+            customLayout = customLayout
+        )
+    }
+
+    data class IredoTariffBundle(
+        val primary: IredoTariff,
+        val tickets: List<IredoTariff>,
+        val splitStop: String?
+    )
+
+    suspend fun getIredoTariff(
+        fromZone: String,
+        toZone: String,
+        visitedZones: String? = null,
+        durationMin: Int = 0
+    ): IredoTariffBundle {
+        val sb = StringBuilder("/api/iredo-tariff?fromZone=${encode(fromZone)}&toZone=${encode(toZone)}")
+        if (!visitedZones.isNullOrBlank()) sb.append("&visitedZones=${encode(visitedZones)}")
+        if (durationMin > 0) sb.append("&durationMin=$durationMin")
+        val obj = JSONObject(getString(sb.toString()))
+        val primary = parseIredoTariff(obj)
+        val ticketsArr = obj.optJSONArray("tickets")
+        val tickets = if (ticketsArr != null && ticketsArr.length() > 0) {
+            List(ticketsArr.length()) { i -> parseIredoTariff(ticketsArr.getJSONObject(i)) }
+        } else listOf(primary)
+        val split = obj.optString("splitStop", "").takeIf { it.isNotEmpty() && it != "null" }
+        return IredoTariffBundle(primary, tickets, split)
+    }
+
+    suspend fun getIdolTariff(fromZone: String, toZone: String): IdolTariff {
+        val obj = JSONObject(getString("/api/idol-tariff?fromZone=${encode(fromZone)}&toZone=${encode(toZone)}"))
+        return parseIdolTariff(obj)
+    }
+
+    suspend fun getRegioJetTariff(q: RegioJetQuery, tariff: String): RegioJetTariff {
+        val obj = JSONObject(
+            getString(
+                "/api/regiojet-tariff?from=${q.fromStopIndex}&to=${q.toStopIndex}" +
+                    "&date=${encode(q.date)}&time=${encode(q.time)}&tariff=${encode(tariff)}"
+            )
+        )
+        return parseRegioJetTariff(obj)
+    }
+
+    suspend fun getIredoZones(tariffs: List<IredoTariff>): List<IredoZonePolygon> {
+        val overSet = linkedSetOf<String>()
+        val endpointSet = linkedSetOf<String>()
+        tariffs.forEach { t ->
+            t.overzones?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }?.forEach { overSet += it }
+            t.fromOredoZoneId?.let { overSet += it.toString(); endpointSet += it.toString() }
+            t.toOredoZoneId?.let { overSet += it.toString(); endpointSet += it.toString() }
+        }
+        val params = mutableListOf<String>()
+        if (overSet.isNotEmpty()) params += "overzones=${encode(overSet.joinToString("|"))}"
+        if (endpointSet.isNotEmpty()) params += "endpointIds=${encode(endpointSet.joinToString("|"))}"
+        val query = if (params.isNotEmpty()) "?${params.joinToString("&")}" else ""
+        val root = JSONObject(getString("/api/iredo-zones$query"))
+        val arr = root.getJSONArray("zones")
+        return List(arr.length()) { i ->
+            val z = arr.getJSONObject(i)
+            IredoZonePolygon(
+                id = z.optInt("id", 0),
+                name = z.optString("name", ""),
+                allowed = z.optBoolean("allowed", false),
+                isEndpoint = z.optBoolean("isEndpoint", false),
+                polygon = parseLatLonArray(z.optJSONArray("polygon"))
+            )
+        }
+    }
+
+    suspend fun getPidZones(zones: List<String>): List<PidZonePolygon> {
+        val q = if (zones.isNotEmpty()) "?zones=${encode(zones.joinToString(","))}" else ""
+        val root = JSONObject(getString("/api/pid-zones$q"))
+        val arr = root.getJSONArray("zones")
+        return List(arr.length()) { i ->
+            val z = arr.getJSONObject(i)
+            PidZonePolygon(
+                zone = z.optString("zone", ""),
+                isActive = z.optBoolean("isActive", false),
+                polygon = parseLatLonArray(z.optJSONArray("polygon")),
+                hole = z.optJSONArray("hole")?.let(::parseLatLonArray)?.takeIf { it.size >= 3 }
+            )
+        }
+    }
+
+    suspend fun getIdsJmkZones(zones: List<String>): List<SimpleZonePolygon> {
+        if (zones.isEmpty()) return emptyList()
+        val root = JSONObject(getString("/api/idsjmk-zones?zones=${encode(zones.joinToString(","))}"))
+        val arr = root.getJSONArray("zones")
+        return List(arr.length()) { i ->
+            val z = arr.getJSONObject(i)
+            SimpleZonePolygon(
+                zone = z.optString("zone", ""),
+                isActive = z.optBoolean("isActive", false),
+                polygon = parseLatLonArray(z.optJSONArray("polygon"))
+            )
+        }
+    }
+
+    suspend fun getIdolZones(zones: List<String>): List<SimpleZonePolygon> {
+        if (zones.isEmpty()) return emptyList()
+        val root = JSONObject(getString("/api/idol-zones?zones=${encode(zones.joinToString(","))}"))
+        val arr = root.getJSONArray("zones")
+        return List(arr.length()) { i ->
+            val z = arr.getJSONObject(i)
+            SimpleZonePolygon(
+                zone = z.optString("zone", ""),
+                isActive = z.optBoolean("isActive", false),
+                polygon = parseLatLonArray(z.optJSONArray("polygon"))
+            )
+        }
+    }
+
+    suspend fun getMetroLines(): List<MetroLineItem> {
+        val root = JSONObject(getString("/api/metro-lines?country=${encode(countryCode)}"))
+        val arr = root.getJSONArray("lines")
+        return List(arr.length()) { i ->
+            val l = arr.getJSONObject(i)
+            val stArr = l.getJSONArray("stations")
+            MetroLineItem(
+                line = l.optString("line", ""),
+                color = l.optString("color", "#0099ff"),
+                stations = List(stArr.length()) { j ->
+                    val s = stArr.getJSONObject(j)
+                    MetroStationItem(
+                        name = s.optString("name", ""),
+                        lat = s.optDouble("lat", 0.0),
+                        lon = s.optDouble("lon", 0.0)
+                    )
+                }
+            )
+        }
+    }
+
+    private fun parseLatLonArray(arr: JSONArray?): List<LatLon> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { i ->
+            val pair = arr.getJSONArray(i)
+            LatLon(pair.getDouble(0), pair.getDouble(1))
+        }
+    }
+
+    private fun parseJourney(o: JSONObject): JourneyItem {
+        val legsArr = o.getJSONArray("legs")
+        val legs = List(legsArr.length()) { i ->
+            val l = legsArr.getJSONObject(i)
+            val ds = l.getJSONObject("departureStop")
+            val as_ = l.getJSONObject("arrivalStop")
+            val tObj = l.optJSONObject("trip")
+            val bObj = l.optJSONObject("bikeInfo")
+            LegItem(
+                isTransfer = l.getBoolean("isTransfer"),
+                isRunning = l.optBoolean("isRunning", false),
+                isBike = l.optBoolean("isBike", false),
+                bikeInfo = bObj?.let {
+                    BikeLegInfo(
+                        provider = it.optString("provider", "Nextbike"),
+                        startStation = it.optString("startStation", ""),
+                        startStationMeters = it.optInt("startStationMeters", 0),
+                        bikesAvailable = it.optInt("bikesAvailable", 0),
+                        endStation = it.optString("endStation", ""),
+                        endStationMeters = it.optInt("endStationMeters", 0),
+                        distanceMeters = it.optInt("distanceMeters", 0)
+                    )
+                },
+                departureTime = l.getString("departureTime"),
+                arrivalTime = l.getString("arrivalTime"),
+                durationMinutes = l.getInt("durationMinutes"),
+                departureStop = StopItem(
+                    index = ds.getLong("index"),
+                    name = ds.getString("name"),
+                    latitude = ds.optDouble("latitude", 0.0),
+                    longitude = ds.optDouble("longitude", 0.0),
+                    zoneId = ds.optString("zoneId", ""),
+                    platformCode = ds.optString("platformCode", "")
+                ),
+                arrivalStop = StopItem(
+                    index = as_.getLong("index"),
+                    name = as_.getString("name"),
+                    latitude = as_.optDouble("latitude", 0.0),
+                    longitude = as_.optDouble("longitude", 0.0),
+                    zoneId = as_.optString("zoneId", ""),
+                    platformCode = as_.optString("platformCode", "")
+                ),
+                trip = tObj?.let {
+                    TripInfo(
+                        tripId = it.optLong("tripId", -1L),
+                        shortName = it.optString("shortName", ""),
+                        routeShortName = it.optString("routeShortName", ""),
+                        routeType = it.optInt("routeType", 3),
+                        agencyName = it.optString("agencyName", ""),
+                        wheelchairAccessible = it.optBoolean("wheelchairAccessible", false),
+                        headsign = it.optString("headsign", ""),
+                        routeId = it.optString("routeId", ""),
+                        liveDelaySeconds = if (it.has("liveDelaySeconds") && !it.isNull("liveDelaySeconds")) it.getInt("liveDelaySeconds") else null,
+                        liveDelayStopName = it.optString("liveDelayStopName", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                        liveLatitude = if (it.has("liveLatitude") && !it.isNull("liveLatitude")) it.getDouble("liveLatitude") else null,
+                        liveLongitude = if (it.has("liveLongitude") && !it.isNull("liveLongitude")) it.getDouble("liveLongitude") else null,
+                        attributes = it.optInt("attributes", if (it.optBoolean("wheelchairAccessible", false)) 1 else 0),
+                        disruptions = it.optJSONArray("disruptions")?.let { arr ->
+                            List(arr.length()) { di ->
+                                val d = arr.getJSONObject(di)
+                                DisruptionItem(
+                                    id = d.optString("id", ""),
+                                    title = d.optString("title", ""),
+                                    description = d.optString("description", ""),
+                                    severity = d.optString("severity", "warning"),
+                                    source = d.optString("source", "PID"),
+                                    url = d.optString("url", "").takeIf { s -> s.isNotEmpty() && s != "null" }
+                                )
+                            }
+                        } ?: emptyList()
+                    )
+                }
+            )
+        }
+
+        val idolZonesArr = o.optJSONArray("idolZones")
+        val idolZones = if (idolZonesArr != null) {
+            List(idolZonesArr.length()) { i -> idolZonesArr.getString(i) }
+        } else emptyList()
+
+        val iredoTariffObj = o.optJSONObject("iredoTariff")?.let(::parseIredoTariff)
+        val iredoTicketsArr = o.optJSONArray("iredoTickets")
+        val iredoTickets = if (iredoTicketsArr != null && iredoTicketsArr.length() > 0) {
+            List(iredoTicketsArr.length()) { i -> parseIredoTariff(iredoTicketsArr.getJSONObject(i)) }
+        } else listOfNotNull(iredoTariffObj)
+
+        return JourneyItem(
+            departureTime = o.getString("departureTime"),
+            arrivalTime = o.getString("arrivalTime"),
+            durationMinutes = o.getInt("durationMinutes"),
+            transfers = o.getInt("transfers"),
+            requiresRunning = o.optBoolean("requiresRunning", false),
+            requiresBike = o.optBoolean("requiresBike", false),
+            delayWarning = o.optJSONObject("delayWarning")?.let { dw ->
+                DelayTransferWarning(
+                    missedLine = dw.optString("missedLine", ""),
+                    nextLine = dw.optString("nextLine", ""),
+                    delayMinutes = dw.optInt("delayMinutes", 0),
+                    transferStop = dw.optString("transferStop", ""),
+                    message = dw.optString("message", ""),
+                    alternative = dw.optJSONObject("alternative")?.let { alt ->
+                        DelayAlternativeInfo(
+                            line = alt.optString("line", ""),
+                            headsign = alt.optString("headsign", ""),
+                            departureTime = alt.optString("departureTime", ""),
+                            arrivalTime = alt.optString("arrivalTime", ""),
+                            durationMinutes = alt.optInt("durationMinutes", 0)
+                        )
+                    }
+                )
+            },
+            iredoFromZone = o.optString("iredoFromZone", "").takeIf { it.isNotEmpty() && it != "null" },
+            iredoToZone = o.optString("iredoToZone", "").takeIf { it.isNotEmpty() && it != "null" },
+            iredoVisitedZones = o.optString("iredoVisitedZones", "").takeIf { it.isNotEmpty() && it != "null" },
+            iredoDurationMinutes = o.optInt("iredoDurationMinutes", 0),
+            iredoTariff = iredoTariffObj,
+            iredoTickets = iredoTickets,
+            iredoSplitStop = o.optString("iredoSplitStop", "").takeIf { it.isNotEmpty() && it != "null" },
+            pidTariff = o.optJSONObject("pidTariff")?.let(::parsePidTariff),
+            idsJmkTariff = o.optJSONObject("idsJmkTariff")?.let(::parseIdsJmkTariff),
+            idolFromZone = o.optString("idolFromZone", "").takeIf { it.isNotEmpty() && it != "null" },
+            idolToZone = o.optString("idolToZone", "").takeIf { it.isNotEmpty() && it != "null" },
+            idolZones = idolZones,
+            idolTariff = o.optJSONObject("idolTariff")?.let(::parseIdolTariff),
+            cdTariff = o.optJSONObject("cdTariff")?.let(::parseCdTariff),
+            regioJetQuery = o.optJSONObject("regioJetQuery")?.let {
+                RegioJetQuery(
+                    fromStopIndex = it.getLong("fromStopIndex"),
+                    toStopIndex = it.getLong("toStopIndex"),
+                    fromName = it.getString("fromName"),
+                    toName = it.getString("toName"),
+                    date = it.getString("date"),
+                    time = it.getString("time")
+                )
+            },
+            regioJetTariff = o.optJSONObject("regioJetTariff")?.let(::parseRegioJetTariff),
+            tariffSplitStop = o.optString("tariffSplitStop", "").takeIf { it.isNotEmpty() && it != "null" },
+            legs = legs
+        )
+    }
+
+    private fun parseIredoTariff(o: JSONObject): IredoTariff {
+        val faresArr = o.getJSONArray("fares")
+        return IredoTariff(
+            fromZoneName = o.getString("fromZoneName"),
+            toZoneName = o.getString("toZoneName"),
+            tariffUnits = o.getInt("tariffUnits"),
+            overzones = o.optString("overzones", "").takeIf { it.isNotEmpty() && it != "null" },
+            fromOredoZoneId = if (o.has("fromOredoZoneId") && !o.isNull("fromOredoZoneId")) o.getInt("fromOredoZoneId") else null,
+            toOredoZoneId = if (o.has("toOredoZoneId") && !o.isNull("toOredoZoneId")) o.getInt("toOredoZoneId") else null,
+            fares = List(faresArr.length()) { i ->
+                val f = faresArr.getJSONObject(i)
+                IredoFare(
+                    tariffName = f.getString("tariffName"),
+                    validity = f.getString("validity"),
+                    cardPriceCzk = f.getDouble("cardPriceCzk"),
+                    cashPriceCzk = f.getDouble("cashPriceCzk")
+                )
+            }
+        )
+    }
+
+    private fun parsePidTariff(o: JSONObject): PidTariff {
+        val zArr = o.getJSONArray("zones")
+        val fArr = o.getJSONArray("fares")
+        return PidTariff(
+            zones = List(zArr.length()) { i -> zArr.getString(i) },
+            zoneCount = o.getInt("zoneCount"),
+            isPragueOnly = o.getBoolean("isPragueOnly"),
+            fares = List(fArr.length()) { i ->
+                val f = fArr.getJSONObject(i)
+                PidFare(
+                    tariffName = f.getString("tariffName"),
+                    validity = f.getString("validity"),
+                    appPriceCzk = f.getDouble("appPriceCzk"),
+                    paperPriceCzk = f.getDouble("paperPriceCzk")
+                )
+            }
+        )
+    }
+
+    private fun parseIdsJmkTariff(o: JSONObject): IdsJmkTariff {
+        val zArr = o.getJSONArray("zones")
+        val fArr = o.getJSONArray("fares")
+        return IdsJmkTariff(
+            zones = List(zArr.length()) { i -> zArr.getString(i) },
+            zoneCount = o.getInt("zoneCount"),
+            isBrnoOnly = o.getBoolean("isBrnoOnly"),
+            fares = List(fArr.length()) { i ->
+                val f = fArr.getJSONObject(i)
+                IdsJmkFare(
+                    tariffName = f.getString("tariffName"),
+                    validity = f.getString("validity"),
+                    priceCzk = f.getDouble("priceCzk")
+                )
+            }
+        )
+    }
+
+    private fun parseIdolTariff(o: JSONObject): IdolTariff = IdolTariff(
+        fromZoneName = o.getString("fromZoneName"),
+        toZoneName = o.getString("toZoneName"),
+        tariffUnits = o.getInt("tariffUnits"),
+        tariffName = o.getString("tariffName"),
+        validity = o.getString("validity"),
+        cardPriceCzk = o.getDouble("cardPriceCzk"),
+        cashPriceCzk = o.getDouble("cashPriceCzk")
+    )
+
+    private fun parseCdTariff(o: JSONObject): CdTariff = CdTariff(
+        fromStation = o.getString("fromStation"),
+        toStation = o.getString("toStation"),
+        distanceKm = o.getInt("distanceKm"),
+        tariffName = o.getString("tariffName"),
+        validity = o.getString("validity"),
+        flexiPriceCzk = o.getDouble("flexiPriceCzk"),
+        in25PriceCzk = o.getDouble("in25PriceCzk"),
+        halfPriceCzk = o.getDouble("halfPriceCzk")
+    )
+
+    private fun parseRegioJetTariff(o: JSONObject): RegioJetTariff {
+        val clsArr = o.optJSONArray("classes")
+        val classes = if (clsArr != null) {
+            List(clsArr.length()) { i ->
+                val c = clsArr.getJSONObject(i)
+                RegioJetClassOption(
+                    key = c.getString("key"),
+                    name = c.getString("name"),
+                    priceCzk = c.getDouble("priceCzk")
+                )
+            }
+        } else emptyList()
+
+        return RegioJetTariff(
+            fromStation = o.getString("fromStation"),
+            toStation = o.getString("toStation"),
+            departureTime = o.getString("departureTime"),
+            arrivalTime = o.getString("arrivalTime"),
+            priceFromCzk = o.getDouble("priceFromCzk"),
+            priceToCzk = o.getDouble("priceToCzk"),
+            classes = classes
+        )
+    }
+
+    suspend fun getWalkRoute(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, profile: String = "foot"): Pair<Int, List<Pair<Double, Double>>> {
+        val obj = JSONObject(getString("/api/walk-route?fromLat=$fromLat&fromLon=$fromLon&toLat=$toLat&toLon=$toLon&profile=${encode(profile)}"))
+        val distM = obj.optInt("distanceMeters", 0)
+        val arr = obj.optJSONArray("coordinates") ?: JSONArray()
+        val pts = mutableListOf<Pair<Double, Double>>()
+        for (i in 0 until arr.length()) {
+            val pair = arr.optJSONArray(i) ?: continue
+            if (pair.length() >= 2) {
+                pts.add(pair.getDouble(0) to pair.getDouble(1))
+            }
+        }
+        return distM to pts
+    }
+}

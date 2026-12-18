@@ -1,0 +1,510 @@
+using System.Globalization;
+using OpenTransit.Core;
+
+namespace OpenTransit.Api;
+
+public sealed class RealtimeFeedService(
+    TimetableContext            ctx,
+    LiveDelayStore              store,
+    IHttpClientFactory          httpFactory,
+    ILogger<RealtimeFeedService> logger
+) : BackgroundService {
+    const string CzpttUrl = "https://motis.obehy.cz/get-feeds/cz-czptt-gtfs-rt.pb";
+    const string PidUrl   = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/pid_feed.pb";
+    const string JdfUrl   = "https://motis.obehy.cz/get-feeds/cz-jdf-gtfs-rt.pb";
+
+    static readonly TimeZoneInfo PragueTz = ResolvePragueTz();
+
+    readonly record struct TripSummary(
+        uint   TripId,
+        ushort FirstDepMin,
+        ushort LastArrMin,
+        float  MinLat,
+        float  MaxLat,
+        float  MinLon,
+        float  MaxLon,
+        string LineLabel,
+        string LastStopName
+    );
+
+    Dictionary<string, List<TripSummary>>             _trainsByShortName = new(StringComparer.OrdinalIgnoreCase);
+    Dictionary<(string, ushort), List<TripSummary>>   _tripsByRouteStart = new();
+    Dictionary<string, List<TripSummary>>             _tripsByRoute      = new(StringComparer.OrdinalIgnoreCase);
+    bool _indexed;
+
+    public int LastCzpttMatched { get; private set; }
+    public int LastPidMatched   { get; private set; }
+    public int LastJdfMatched   { get; private set; }
+    public DateTime? LastPollUtc { get; private set; }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
+        // Yield startup so Kestrel binds immediately
+        await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+
+        BuildIndex();
+
+        while (!stoppingToken.IsCancellationRequested) {
+            try {
+                await PollAllFeedsAsync(stoppingToken);
+            } catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {
+                break;
+            } catch (Exception ex) {
+                logger.LogWarning(ex, "Realtime feed poll cycle failed");
+            }
+
+            try {
+                await Task.Delay(TimeSpan.FromSeconds(45), stoppingToken);
+            } catch (OperationCanceledException) {
+                break;
+            }
+        }
+    }
+
+    void BuildIndex() {
+        if (_indexed || ctx.Metadata is null) return;
+        MetadataContext meta = ctx.Metadata;
+        ReadOnlySpan<Connection> conns = ctx.Connections.Span;
+
+        int tripCount = (int)ctx.Header.TripCount;
+        ushort[] firstDep = new ushort[tripCount];
+        ushort[] lastArr  = new ushort[tripCount];
+        float[]  minLat   = new float[tripCount];
+        float[]  maxLat   = new float[tripCount];
+        float[]  minLon   = new float[tripCount];
+        float[]  maxLon   = new float[tripCount];
+        uint[]   lastStop = new uint[tripCount];
+        Array.Fill(firstDep, ushort.MaxValue);
+        Array.Fill(minLat, float.MaxValue);
+        Array.Fill(maxLat, float.MinValue);
+        Array.Fill(minLon, float.MaxValue);
+        Array.Fill(maxLon, float.MinValue);
+
+        for (int i = 0; i < conns.Length; i++) {
+            ref readonly Connection c = ref conns[i];
+            int tid = (int)c.TripId;
+            if ((uint)tid >= (uint)tripCount) continue;
+
+            if (c.DepartureTime < firstDep[tid]) firstDep[tid] = c.DepartureTime;
+            if (c.ArrivalTime >= lastArr[tid]) {
+                lastArr[tid]  = c.ArrivalTime;
+                lastStop[tid] = c.ArrivalStopId;
+            }
+
+            StopMetadata ds = meta.GetStop(c.DepartureStopId);
+            if (ds.Latitude != 0 || ds.Longitude != 0) {
+                if (ds.Latitude  < minLat[tid]) minLat[tid] = ds.Latitude;
+                if (ds.Latitude  > maxLat[tid]) maxLat[tid] = ds.Latitude;
+                if (ds.Longitude < minLon[tid]) minLon[tid] = ds.Longitude;
+                if (ds.Longitude > maxLon[tid]) maxLon[tid] = ds.Longitude;
+            }
+            StopMetadata as_ = meta.GetStop(c.ArrivalStopId);
+            if (as_.Latitude != 0 || as_.Longitude != 0) {
+                if (as_.Latitude  < minLat[tid]) minLat[tid] = as_.Latitude;
+                if (as_.Latitude  > maxLat[tid]) maxLat[tid] = as_.Latitude;
+                if (as_.Longitude < minLon[tid]) minLon[tid] = as_.Longitude;
+                if (as_.Longitude > maxLon[tid]) maxLon[tid] = as_.Longitude;
+            }
+        }
+
+        for (int tid = 0; tid < tripCount; tid++) {
+            if (firstDep[tid] == ushort.MaxValue) continue;
+            TripMetadata tr = meta.GetTrip((uint)tid);
+            string lineLabel = !string.IsNullOrEmpty(tr.RouteShortName) ? tr.RouteShortName : tr.ShortName;
+            string lastStopName = meta.GetStop(lastStop[tid]).Name;
+
+            TripSummary sum = new(
+                TripId:       (uint)tid,
+                FirstDepMin:  firstDep[tid],
+                LastArrMin:   lastArr[tid],
+                MinLat:       minLat[tid],
+                MaxLat:       maxLat[tid],
+                MinLon:       minLon[tid],
+                MaxLon:       maxLon[tid],
+                LineLabel:    lineLabel,
+                LastStopName: lastStopName
+            );
+
+            if (tr.RouteType is 2 or 100 or 101 or 102 or 106 or 109 && !string.IsNullOrWhiteSpace(tr.ShortName)) {
+                string key = tr.ShortName.Trim();
+                if (!_trainsByShortName.TryGetValue(key, out var list)) {
+                    list = [ ];
+                    _trainsByShortName[key] = list;
+                }
+                list.Add(sum);
+            }
+
+            if (!string.IsNullOrWhiteSpace(tr.RouteShortName)) {
+                string rKey = tr.RouteShortName.Trim().ToUpperInvariant();
+                var startKey = (rKey, firstDep[tid]);
+                if (!_tripsByRouteStart.TryGetValue(startKey, out var sList)) {
+                    sList = [ ];
+                    _tripsByRouteStart[startKey] = sList;
+                }
+                sList.Add(sum);
+
+                if (!_tripsByRoute.TryGetValue(rKey, out var rList)) {
+                    rList = [ ];
+                    _tripsByRoute[rKey] = rList;
+                }
+                rList.Add(sum);
+            }
+        }
+
+        _indexed = true;
+        logger.LogInformation(
+            "Realtime index built: {Trains} train numbers, {Routes} routes",
+            _trainsByShortName.Count, _tripsByRoute.Count);
+    }
+
+    async Task PollAllFeedsAsync(CancellationToken ct) {
+        HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
+        Task<int> tCzptt = PollCzpttAsync(http, ct);
+        Task<int> tPid   = PollPidAsync(http, ct);
+        Task<int> tJdf   = PollJdfAsync(http, ct);
+        await Task.WhenAll(tCzptt, tPid, tJdf);
+
+        LastCzpttMatched = await tCzptt;
+        LastPidMatched   = await tPid;
+        LastJdfMatched   = await tJdf;
+        LastPollUtc      = DateTime.UtcNow;
+
+        logger.LogInformation(
+            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}",
+            LastCzpttMatched, LastPidMatched, LastJdfMatched);
+    }
+
+    async Task<int> PollCzpttAsync(HttpClient http, CancellationToken ct) {
+        byte[]? bytes = await FetchBytesSafeAsync(http, CzpttUrl, ct);
+        if (bytes is null || bytes.Length == 0) return 0;
+
+        RtFeedResult feed = GtfsRtReader.Parse(bytes);
+        Dictionary<string, RtVehiclePosition> vpByTrip = new(StringComparer.Ordinal);
+        Dictionary<string, RtVehiclePosition> vpByTrain = new(StringComparer.OrdinalIgnoreCase);
+        foreach (RtVehiclePosition vp in feed.VehiclePositions) {
+            if (!string.IsNullOrEmpty(vp.TripId)) vpByTrip[vp.TripId] = vp;
+            string? tn = ExtractTrainNumber(vp.VehicleId, vp.VehicleLabel);
+            if (!string.IsNullOrEmpty(tn)) vpByTrain[tn] = vp;
+        }
+
+        DateTime baseDate = new(ctx.Header.BaseDateUtcTicks, DateTimeKind.Utc);
+        ReadOnlySpan<ulong> tripMasks = ctx.TripMasks.Span;
+        int matched = 0;
+
+        foreach (RtTripUpdate tu in feed.TripUpdates) {
+            string? trainNum = ExtractTrainNumber(tu.VehicleId, tu.VehicleLabel);
+            if (string.IsNullOrEmpty(trainNum)) continue;
+            if (!_trainsByShortName.TryGetValue(trainNum, out List<TripSummary>? candidates)) continue;
+
+            DateTime serviceDate = ParseServiceDate(tu.StartDate);
+            int dayOffset = (serviceDate.Date - baseDate.Date).Days;
+            if (dayOffset is < 0 or >= 64) continue;
+            ulong dayBit = 1UL << dayOffset;
+            string dayStr = serviceDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            RtVehiclePosition? vp = null;
+            if (!string.IsNullOrEmpty(tu.TripId)) vpByTrip.TryGetValue(tu.TripId, out vp);
+            vp ??= vpByTrain.GetValueOrDefault(trainNum);
+
+            long? lastStuEpoch = null;
+            int?  directDelay  = tu.Delay;
+            if (tu.StopTimeUpdates.Count > 0) {
+                RtStopTimeUpdate last = tu.StopTimeUpdates[^1];
+                directDelay ??= last.DepartureDelay ?? last.ArrivalDelay;
+                lastStuEpoch = last.ArrivalTime ?? last.DepartureTime;
+            }
+
+            TripSummary? best = null;
+            int bestDelay = 0;
+            int bestAbsErr = int.MaxValue;
+
+            foreach (TripSummary cand in candidates) {
+                if (cand.TripId >= tripMasks.Length || (tripMasks[(int)cand.TripId] & dayBit) == 0) continue;
+
+                int delaySec;
+                if (directDelay.HasValue) {
+                    delaySec = directDelay.Value;
+                } else if (lastStuEpoch.HasValue) {
+                    long schedLast = GetPragueEpochSeconds(serviceDate, cand.LastArrMin);
+                    delaySec = (int)(lastStuEpoch.Value - schedLast);
+                } else {
+                    continue;
+                }
+
+                if (delaySec < -600 || delaySec > 7200) continue;
+                int absErr = Math.Abs(delaySec);
+                if (vp is not null && !InBounds(cand, vp.Latitude, vp.Longitude, 0.25f)) {
+                    absErr += 3600;
+                }
+                if (absErr < bestAbsErr) {
+                    bestAbsErr = absErr;
+                    best = cand;
+                    bestDelay = delaySec;
+                }
+            }
+
+            if (best is not null) {
+                TripSummary b = best.Value;
+                store.UpsertFeed(new LiveDelayReport(
+                    TripId:       b.TripId,
+                    Date:         dayStr,
+                    LineLabel:    b.LineLabel,
+                    StopIndex:    0,
+                    StopName:     "SŽ / ČD live",
+                    EventType:    "feed",
+                    DelaySeconds: bestDelay,
+                    DelayMinutes: (int)Math.Round(bestDelay / 60.0),
+                    Latitude:     vp is not null ? vp.Latitude : null,
+                    Longitude:    vp is not null ? vp.Longitude : null,
+                    UpdatedAtUtc: DateTime.UtcNow,
+                    Source:       "czptt"
+                ));
+                matched++;
+            }
+        }
+
+        return matched;
+    }
+
+    async Task<int> PollPidAsync(HttpClient http, CancellationToken ct) {
+        byte[]? bytes = await FetchBytesSafeAsync(http, PidUrl, ct);
+        if (bytes is null || bytes.Length == 0) return 0;
+
+        RtFeedResult feed = GtfsRtReader.Parse(bytes);
+        Dictionary<string, RtVehiclePosition> vpByTrip = new(StringComparer.Ordinal);
+        foreach (RtVehiclePosition vp in feed.VehiclePositions) {
+            if (!string.IsNullOrEmpty(vp.TripId)) vpByTrip[vp.TripId] = vp;
+        }
+
+        DateTime baseDate = new(ctx.Header.BaseDateUtcTicks, DateTimeKind.Utc);
+        ReadOnlySpan<ulong> tripMasks = ctx.TripMasks.Span;
+        int matched = 0;
+
+        foreach (RtTripUpdate tu in feed.TripUpdates) {
+            if (string.IsNullOrEmpty(tu.RouteId) || string.IsNullOrEmpty(tu.StartTime)) continue;
+            string routeName = NormalizePidRoute(tu.RouteId);
+            if (!TryParseStartMinutes(tu.StartTime, out ushort startMin)) continue;
+
+            if (!_tripsByRouteStart.TryGetValue((routeName, startMin), out List<TripSummary>? candidates)) continue;
+
+            DateTime serviceDate = ParseServiceDate(tu.StartDate);
+            int dayOffset = (serviceDate.Date - baseDate.Date).Days;
+            if (dayOffset is < 0 or >= 64) continue;
+            ulong dayBit = 1UL << dayOffset;
+            string dayStr = serviceDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            int? delaySec = tu.Delay;
+            if (!delaySec.HasValue && tu.StopTimeUpdates.Count > 0) {
+                for (int i = tu.StopTimeUpdates.Count - 1; i >= 0; i--) {
+                    RtStopTimeUpdate stu = tu.StopTimeUpdates[i];
+                    if (stu.DepartureDelay.HasValue || stu.ArrivalDelay.HasValue) {
+                        delaySec = stu.DepartureDelay ?? stu.ArrivalDelay;
+                        break;
+                    }
+                }
+            }
+            if (!delaySec.HasValue) continue;
+            int clampedDelay = Math.Clamp(delaySec.Value, -600, 7200);
+
+            RtVehiclePosition? vp = !string.IsNullOrEmpty(tu.TripId) ? vpByTrip.GetValueOrDefault(tu.TripId) : null;
+
+            TripSummary? best = null;
+            foreach (TripSummary cand in candidates) {
+                if (cand.TripId >= tripMasks.Length || (tripMasks[(int)cand.TripId] & dayBit) == 0) continue;
+                if (vp is not null && InBounds(cand, vp.Latitude, vp.Longitude, 0.04f)) {
+                    best = cand;
+                    break;
+                }
+                best ??= cand;
+            }
+
+            if (best is not null) {
+                TripSummary b = best.Value;
+                store.UpsertFeed(new LiveDelayReport(
+                    TripId:       b.TripId,
+                    Date:         dayStr,
+                    LineLabel:    b.LineLabel,
+                    StopIndex:    0,
+                    StopName:     "PID live",
+                    EventType:    "feed",
+                    DelaySeconds: clampedDelay,
+                    DelayMinutes: (int)Math.Round(clampedDelay / 60.0),
+                    Latitude:     vp is not null ? vp.Latitude : null,
+                    Longitude:    vp is not null ? vp.Longitude : null,
+                    UpdatedAtUtc: DateTime.UtcNow,
+                    Source:       "pid"
+                ));
+                matched++;
+            }
+        }
+
+        return matched;
+    }
+
+    async Task<int> PollJdfAsync(HttpClient http, CancellationToken ct) {
+        byte[]? bytes = await FetchBytesSafeAsync(http, JdfUrl, ct);
+        if (bytes is null || bytes.Length == 0) return 0;
+
+        RtFeedResult feed = GtfsRtReader.Parse(bytes);
+        Dictionary<string, RtVehiclePosition> vpByTrip = new(StringComparer.Ordinal);
+        foreach (RtVehiclePosition vp in feed.VehiclePositions) {
+            if (!string.IsNullOrEmpty(vp.TripId)) vpByTrip[vp.TripId] = vp;
+        }
+
+        DateTime baseDate = new(ctx.Header.BaseDateUtcTicks, DateTimeKind.Utc);
+        ReadOnlySpan<ulong> tripMasks = ctx.TripMasks.Span;
+        int matched = 0;
+
+        foreach (RtTripUpdate tu in feed.TripUpdates) {
+            if (string.IsNullOrEmpty(tu.TripId)) continue;
+            // Format: jdf:trip:690414:260830:25 -> line6 = 690414 -> suffix = 414
+            string? lineSuffix = ExtractJdfLineSuffix(tu.TripId);
+            if (string.IsNullOrEmpty(lineSuffix)) continue;
+            if (!_tripsByRoute.TryGetValue(lineSuffix, out List<TripSummary>? candidates)) continue;
+
+            RtVehiclePosition? vp = vpByTrip.GetValueOrDefault(tu.TripId);
+            // Require GPS VehiclePosition for JDF to avoid cross-region line number collisions (e.g. two regions having a line "101")
+            if (vp is null) continue;
+
+            long? lastStuEpoch = null;
+            int?  directDelay  = tu.Delay;
+            if (tu.StopTimeUpdates.Count > 0) {
+                RtStopTimeUpdate last = tu.StopTimeUpdates[^1];
+                directDelay ??= last.DepartureDelay ?? last.ArrivalDelay;
+                lastStuEpoch = last.ArrivalTime ?? last.DepartureTime;
+            }
+            if (!directDelay.HasValue && !lastStuEpoch.HasValue) continue;
+
+            DateTime serviceDate = ParseServiceDate(tu.StartDate);
+            int dayOffset = (serviceDate.Date - baseDate.Date).Days;
+            if (dayOffset is < 0 or >= 64) continue;
+            ulong dayBit = 1UL << dayOffset;
+            string dayStr = serviceDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            TripSummary? best = null;
+            int bestDelay = 0;
+            int bestScore = int.MaxValue;
+
+            foreach (TripSummary cand in candidates) {
+                if (cand.TripId >= tripMasks.Length || (tripMasks[(int)cand.TripId] & dayBit) == 0) continue;
+                if (!InBounds(cand, vp.Latitude, vp.Longitude, 0.03f)) continue;
+
+                int delaySec;
+                if (directDelay.HasValue) {
+                    delaySec = directDelay.Value;
+                } else {
+                    long schedLast = GetPragueEpochSeconds(serviceDate, cand.LastArrMin);
+                    delaySec = (int)(lastStuEpoch!.Value - schedLast);
+                }
+
+                // Tight sanity window for regional bus matching (-5 min .. +45 min)
+                if (delaySec < -300 || delaySec > 2700) continue;
+
+                int score = Math.Abs(delaySec);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = cand;
+                    bestDelay = delaySec;
+                }
+            }
+
+            if (best is not null) {
+                TripSummary b = best.Value;
+                store.UpsertFeed(new LiveDelayReport(
+                    TripId:       b.TripId,
+                    Date:         dayStr,
+                    LineLabel:    b.LineLabel,
+                    StopIndex:    0,
+                    StopName:     "JDF / CIS live",
+                    EventType:    "feed",
+                    DelaySeconds: bestDelay,
+                    DelayMinutes: (int)Math.Round(bestDelay / 60.0),
+                    Latitude:     vp.Latitude,
+                    Longitude:    vp.Longitude,
+                    UpdatedAtUtc: DateTime.UtcNow,
+                    Source:       "jdf"
+                ));
+                matched++;
+            }
+        }
+
+        return matched;
+    }
+
+    static async Task<byte[]?> FetchBytesSafeAsync(HttpClient http, string url, CancellationToken ct) {
+        try {
+            using HttpRequestMessage req = new(HttpMethod.Get, url);
+            req.Headers.UserAgent.ParseAdd("OpenTransit/1.0");
+            using HttpResponseMessage resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadAsByteArrayAsync(ct);
+        } catch {
+            return null;
+        }
+    }
+
+    static bool InBounds(TripSummary s, float lat, float lon, float pad) =>
+        lat >= s.MinLat - pad && lat <= s.MaxLat + pad &&
+        lon >= s.MinLon - pad && lon <= s.MaxLon + pad;
+
+    static string? ExtractTrainNumber(string? vehId, string? vehLabel) {
+        if (!string.IsNullOrWhiteSpace(vehLabel)) return vehLabel.Trim();
+        if (!string.IsNullOrWhiteSpace(vehId)) {
+            int idx = vehId.LastIndexOf(':');
+            string part = idx >= 0 ? vehId[(idx + 1)..] : vehId;
+            if (!string.IsNullOrWhiteSpace(part)) return part.Trim();
+        }
+        return null;
+    }
+
+    static string NormalizePidRoute(string routeId) {
+        string r = routeId.Trim().ToUpperInvariant();
+        return r switch {
+            "L991" => "A",
+            "L992" => "B",
+            "L993" => "C",
+            _ => r.StartsWith('L') && r.Length > 1 ? r[1..] : r
+        };
+    }
+
+    static string? ExtractJdfLineSuffix(string tripId) {
+        // jdf:trip:690414:260830:25
+        string[] parts = tripId.Split(':');
+        if (parts.Length < 3) return null;
+        string line6 = parts[2];
+        if (line6.Length != 6) return line6.TrimStart('0').ToUpperInvariant();
+        string suf = line6[3..].TrimStart('0');
+        return string.IsNullOrEmpty(suf) ? line6.TrimStart('0').ToUpperInvariant() : suf.ToUpperInvariant();
+    }
+
+    static bool TryParseStartMinutes(string startTime, out ushort minutes) {
+        minutes = 0;
+        string[] parts = startTime.Split(':');
+        if (parts.Length < 2) return false;
+        if (!int.TryParse(parts[0], out int h) || !int.TryParse(parts[1], out int m)) return false;
+        int total = h * 60 + m;
+        if (total < 0 || total > ushort.MaxValue) return false;
+        minutes = (ushort)total;
+        return true;
+    }
+
+    static DateTime ParseServiceDate(string? startDate) {
+        if (!string.IsNullOrWhiteSpace(startDate) &&
+            startDate.Length == 8 &&
+            DateTime.TryParseExact(startDate, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed)) {
+            return parsed;
+        }
+        return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, PragueTz).Date;
+    }
+
+    static long GetPragueEpochSeconds(DateTime serviceDate, ushort minutes) {
+        DateTime local = DateTime.SpecifyKind(serviceDate.Date.AddMinutes(minutes), DateTimeKind.Unspecified);
+        DateTime utc = TimeZoneInfo.ConvertTimeToUtc(local, PragueTz);
+        return new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeSeconds();
+    }
+
+    static TimeZoneInfo ResolvePragueTz() {
+        try { return TimeZoneInfo.FindSystemTimeZoneById("Europe/Prague"); }
+        catch { return TimeZoneInfo.Local; }
+    }
+}
+

@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OpenTransit.Api/OpenTransit.Api.csproj" />
+    <Project Path="src/OpenTransit.Compiler/OpenTransit.Compiler.csproj" />
+    <Project Path="src/OpenTransit.Core/OpenTransit.Core.csproj" />
+  </Folder>
+</Solution>

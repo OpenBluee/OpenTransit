@@ -1,0 +1,39 @@
+# Build outputs (.NET)
+bin/
+obj/
+publish_api/
+*.user
+*.suo
+*.cache
+
+# Android / Gradle build & signing secrets
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+android/keystore/
+*.jks
+*.keystore
+*.apk
+*.aab
+src/OpenTransit.Api/wwwroot/downloads/
+
+# Compiled GTFS / timetable cache & runtime data
+cache/
+*.bin
+*.zip
+custom_layouts.json
+planned_trips.json
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local scratch, benchmarks & separate site directory
+openblue-site/
+benchmark_*
+opentransit_ad_portrait.png

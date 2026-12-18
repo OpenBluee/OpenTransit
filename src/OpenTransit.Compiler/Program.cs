@@ -1,0 +1,155 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
+using CsvHelper.Configuration;
+using OpenTransit.Compiler.Models;
+using OpenTransit.Compiler.Parsers;
+using OpenTransit.Compiler.Services;
+using OpenTransit.Core;
+
+string country = "cz";
+for (int i = 0; i < args.Length; i++) {
+    if ((args[i] == "--country" || args[i] == "-c") && i + 1 < args.Length) {
+        country = args[i + 1].Trim().ToLowerInvariant();
+    }
+}
+
+const string CacheDir = "cache";
+string feedUrl;
+string zipFileName;
+string outputPath;
+string verifyFromQuery;
+string verifyToQuery;
+
+if (country == "nl") {
+    feedUrl         = "https://gtfs.ovapi.nl/nl/gtfs-nl.zip";
+    zipFileName     = "ovapi-nl-gtfs.zip";
+    outputPath      = $"{CacheDir}/timetable_nl.bin";
+    verifyFromQuery = "Amsterdam Centraal";
+    verifyToQuery   = "Rotterdam Centraal";
+} else {
+    feedUrl         = "https://www.spojenka.cz/jrdata/jizdnirady-gtfs.zip";
+    zipFileName     = "spojenka-gtfs.zip";
+    outputPath      = $"{CacheDir}/timetable.bin";
+    verifyFromQuery = "Praha hl";
+    verifyToQuery   = "Pardubice hl";
+}
+
+Console.WriteLine($"=== OpenTransit Compiler [{country.ToUpperInvariant()}] -> {outputPath} ===");
+
+CsvConfiguration csvConfig = new(CultureInfo.InvariantCulture) {
+    HasHeaderRecord   = true,
+    MissingFieldFound = null,
+    HeaderValidated   = null
+};
+
+TimeZoneInfo tz = TimeZoneInfo.TryFindSystemTimeZoneById("Europe/Prague", out TimeZoneInfo? prague)
+    ? prague
+    : (TimeZoneInfo.TryFindSystemTimeZoneById("Central Europe Standard Time", out TimeZoneInfo? cest) ? cest : TimeZoneInfo.Local);
+DateTime baseDate = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz).Date;
+
+using ZipArchive archive = await GtfsFeedDownloader.EnsureFeedDownloadedAsync(feedUrl, CacheDir, zipFileName);
+
+var (stops, stopMetadata, stopIdMap, childToParentMap) = StopParser.Parse(archive, csvConfig);
+Dictionary<string, ulong> serviceMasks = CalendarParser.Parse(archive, baseDate, csvConfig);
+
+var (tripIdMap, tripServiceMasks, tripMetadata) = TripParser.Parse(archive, serviceMasks, csvConfig);
+
+Dictionary<(uint TripId, uint StopId), byte> stopFlags = new();
+List<Connection> connections = ConnectionParser.Parse(archive, stopIdMap, tripIdMap, csvConfig, tripMetadata, stopFlags);
+
+if (country == "cz") {
+    await SupplementaryGtfsMerger.MergeMhdTrutnovAsync(
+        CacheDir, baseDate, csvConfig,
+        stops, stopMetadata, stopIdMap, childToParentMap,
+        tripIdMap, tripServiceMasks, tripMetadata, connections);
+}
+
+await CrossBorderGtfsMerger.MergeAsync(
+    country, CacheDir, baseDate, csvConfig,
+    stops, stopMetadata, stopIdMap,
+    tripIdMap, tripServiceMasks, tripMetadata, connections);
+
+string osmPbfPath = country == "nl"
+    ? $"{CacheDir}/netherlands-latest.osm.pbf"
+    : $"{CacheDir}/czech-republic-latest.osm.pbf";
+
+List<Transfer>   transfers   = TransferParser.ParseAndAssignToStops(archive, stops, stopIdMap, childToParentMap, csvConfig, osmPbfPath, tripIdMap, tripMetadata);
+
+CompiledDataset dataset = new(
+    stops, stopMetadata, stopIdMap,
+    serviceMasks, tripIdMap, tripServiceMasks, tripMetadata,
+    connections, transfers, baseDate
+);
+
+await TimetableSerializer.SerializeAsync(dataset, outputPath);
+
+string metaPath = Path.ChangeExtension(outputPath, ".meta.bin");
+MetadataContext.Save(metaPath, stopMetadata, tripMetadata);
+Console.WriteLine($"Serialized metadata to {metaPath}");
+
+string flagsPath = Path.Combine(Path.GetDirectoryName(outputPath) ?? CacheDir, Path.GetFileNameWithoutExtension(outputPath) + ".stopflags.bin");
+using (FileStream fsFlags = File.Create(flagsPath))
+using (BufferedStream bsFlags = new(fsFlags, 65536))
+using (BinaryWriter bwFlags = new(bsFlags)) {
+    bwFlags.Write(stopFlags.Count);
+    foreach (var ((tid, sid), fl) in stopFlags) {
+        bwFlags.Write(tid);
+        bwFlags.Write(sid);
+        bwFlags.Write(fl);
+    }
+}
+Console.WriteLine($"Serialized {stopFlags.Count:N0} per-stop flags to {flagsPath}");
+
+Console.WriteLine("\n=== Verifying Router & Latency ===");
+using TimetableContext context = TimetableContext.Load(outputPath);
+ConnectionScanRouter   router  = new(context);
+
+// Verify search via the compiled MetadataContext
+StopMetadata fromMeta = context.Metadata?.SearchStops(verifyFromQuery).FirstOrDefault()
+    ?? stopMetadata.First(s => s.Name.Contains(verifyFromQuery, StringComparison.OrdinalIgnoreCase));
+
+StopMetadata toMeta = context.Metadata?.SearchStops(verifyToQuery).FirstOrDefault()
+    ?? stopMetadata.First(s => s.Name.Contains(verifyToQuery, StringComparison.OrdinalIgnoreCase));
+
+uint originId = fromMeta.Index;
+uint targetId = toMeta.Index;
+
+Console.WriteLine($"Route: [{originId}] '{fromMeta.Name}' -> [{targetId}] '{toMeta.Name}'");
+
+DateTime depTime = baseDate.AddHours(8);
+
+router.FindEarliestArrival(originId, targetId, depTime);
+
+Stopwatch         sw   = Stopwatch.StartNew();
+List<JourneyLeg>? legs = router.FindEarliestArrival(originId, targetId, depTime);
+sw.Stop();
+
+Console.WriteLine($"Query finished in {sw.Elapsed.TotalMilliseconds:F2} ms ({sw.ElapsedTicks:N0} ticks).");
+
+if (legs is null || legs.Count == 0) {
+    Console.WriteLine("No journey found.");
+}
+else {
+    Console.WriteLine($"Found journey with {legs.Count} leg(s):");
+    Console.WriteLine(new string('-', 60));
+
+    foreach (JourneyLeg leg in legs) {
+        string depTimeStr = $"{leg.DepartureTime / 60:D2}:{leg.DepartureTime % 60:D2}";
+        string arrTimeStr = $"{leg.ArrivalTime   / 60:D2}:{leg.ArrivalTime   % 60:D2}";
+
+        StopMetadata depStop = context.Metadata?.GetStop(leg.DepartureStopId) ?? stopMetadata[(int)leg.DepartureStopId];
+        StopMetadata arrStop = context.Metadata?.GetStop(leg.ArrivalStopId)   ?? stopMetadata[(int)leg.ArrivalStopId];
+
+        if (leg.IsTransfer) {
+            Console.WriteLine($"  [WALK] {depTimeStr} -> {arrTimeStr} | Transfer to {arrStop.Name}");
+        }
+        else {
+            TripMetadata trip = context.Metadata?.GetTrip(leg.TripId) ?? tripMetadata[(int)leg.TripId];
+            Console.WriteLine(
+                $"  [TRIP] {depTimeStr} {depStop.Name} -> {arrTimeStr} {arrStop.Name} | {trip.ShortName} ({trip.Headsign})");
+        }
+    }
+
+    Console.WriteLine(new string('-', 60));
+}

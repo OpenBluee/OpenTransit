@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="cs">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenTransit</title>
+    <link rel="icon" type="image/svg+xml" href="logo.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+    <link rel="stylesheet" href="styles.css?v=20261217a">
+</head>
+
+<body>
+    <header class="navbar">
+        <div class="navbar-inner">
+            <div class="navbar-title">
+                <img src="logo.svg" alt="" class="navbar-logo">
+                <div class="navbar-brand-text">
+                    <span class="navbar-brand-name">OpenTransit</span>
+                    <span class="navbar-brand-sub">by <img src="openblue-logo.png" alt="OpenBlue" class="openblue-mini">
+                        OpenBlue</span>
+                </div>
+            </div>
+            <div class="navbar-actions">
+                <div class="country-picker" id="country-picker">
+                    <button type="button" id="country-btn" class="country-btn" aria-haspopup="listbox"
+                        aria-expanded="false" title="Vybrat zemi" data-i18n-title="select_country">
+                        <span class="country-flag" id="country-btn-flag"></span>
+                        <span class="country-btn-label" id="country-btn-label">Česko</span>
+                        <span class="country-beta-badge hidden" id="country-btn-beta">Beta</span>
+                        <svg class="icon country-chevron" aria-hidden="true">
+                            <use href="coolicons.svg#ci-chevron_down"></use>
+                        </svg>
+                    </button>
+                    <div id="country-menu" class="country-menu hidden" role="listbox">
+                        <button type="button" class="country-option" data-country="cz" role="option">
+                            <span class="country-flag">
+                                <svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg">
+                                    <rect width="24" height="8" fill="#ffffff" />
+                                    <rect y="8" width="24" height="8" fill="#ff002b" />
+                                    <polygon points="0,0 12,8 0,16" fill="#0044ff" />
+                                </svg>
+                            </span>
+                            <span class="country-option-name" data-i18n="country_cz">Česko</span>
+                            <svg class="icon country-check" aria-hidden="true">
+                                <use href="coolicons.svg#ci-check"></use>
+                            </svg>
+                        </button>
+                        <button type="button" class="country-option" data-country="nl" role="option">
+                            <span class="country-flag">
+                                <svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg">
+                                    <rect width="24" height="5.33" fill="#ff002b" />
+                                    <rect y="5.33" width="24" height="5.34" fill="#ffffff" />
+                                    <rect y="10.67" width="24" height="5.33" fill="#0044ff" />
+                                </svg>
+                            </span>
+                            <span class="country-option-name" data-i18n="country_nl">Nizozemsko</span>
+                            <span class="country-beta-badge">Beta</span>
+                            <svg class="icon country-check" aria-hidden="true">
+                                <use href="coolicons.svg#ci-check"></use>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                <button type="button" id="lang-btn" class="lang-btn" title="Přepnout do angličtiny"
+                    aria-label="Přepnout jazyk">
+                    <span id="lang-btn-label">CZ</span>
+                </button>
+                <a href="/download/OpenTransit.apk?v=67" download="OpenTransit.apk" class="download-app-btn"
+                    title="Stáhnout Android aplikaci (APK)" data-i18n-title="download_apk_title">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-download"></use>
+                    </svg>
+                    <span class="download-app-label" data-i18n="download_app">Stáhnout aplikaci</span>
+                </a>
+                <div id="timetable-badge" class="status-pill" title="Stav jízdních řádů"
+                    data-i18n-title="timetable_status_title">
+                    <span class="status-dot"></span>
+                    <span id="timetable-status-text" data-i18n="loading_data">Načítám data…</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <div class="main-mode-tabs" role="tablist" aria-label="Režim vyhledávání">
+            <button type="button" id="tab-mode-search" class="main-mode-tab active" role="tab" aria-selected="true">
+                <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-search"></use></svg>
+                <span data-i18n="tab_connections">Spojení</span>
+            </button>
+            <button type="button" id="tab-mode-planner" class="main-mode-tab" role="tab" aria-selected="false">
+                <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-route"></use></svg>
+                <span data-i18n="tab_planner">Plánovač cesty</span>
+                <span id="planner-tab-badge" class="planner-tab-badge hidden">0</span>
+            </button>
+        </div>
+
+        <div id="search-mode-view">
+        <div id="planner-picking-banner" class="planner-picking-banner hidden"></div>
+        <section class="search-card card">
+            <form id="search-form" autocomplete="off">
+                <div class="stops-row">
+                    <div class="field-group autocomplete-wrap">
+                        <label for="from-input" data-i18n="from">Odkud</label>
+                        <div class="input-with-icon">
+                            <svg class="icon input-icon" aria-hidden="true">
+                                <use href="coolicons.svg#ci-circle_dot"></use>
+                            </svg>
+                            <input id="from-input" type="text" placeholder="Např. Miletín, náměstí" required>
+                        </div>
+                        <div id="from-dropdown" class="autocomplete-dropdown hidden"></div>
+                    </div>
+
+                    <button type="button" id="swap-btn" class="icon-btn" title="Prohodit zastávky"
+                        aria-label="Prohodit zastávky" data-i18n-title="swap_stops" data-i18n-aria-label="swap_stops">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-arrow_left_right"></use>
+                        </svg>
+                    </button>
+
+                    <div class="field-group autocomplete-wrap">
+                        <label for="to-input" data-i18n="to">Kam</label>
+                        <div class="input-with-icon">
+                            <svg class="icon input-icon" aria-hidden="true">
+                                <use href="coolicons.svg#ci-map_pin"></use>
+                            </svg>
+                            <input id="to-input" type="text" placeholder="Např. Hořice, autobusová stanice" required>
+                        </div>
+                        <div id="to-dropdown" class="autocomplete-dropdown hidden"></div>
+                    </div>
+                </div>
+
+                <div class="via-row">
+                    <div class="field-group autocomplete-wrap via-field">
+                        <div class="input-with-icon">
+                            <svg class="icon input-icon" aria-hidden="true">
+                                <use href="coolicons.svg#ci-map_pin_plus"></use>
+                            </svg>
+                            <input id="via-input" type="text"
+                                placeholder="Přes zastávku (nepovinné, např. Hradec Králové)"
+                                data-i18n-placeholder="via_placeholder">
+                        </div>
+                        <div id="via-dropdown" class="autocomplete-dropdown hidden"></div>
+                    </div>
+                    <div id="via-chips" class="via-chips"></div>
+                </div>
+
+                <div class="options-row">
+                    <div class="field-group mode-group">
+                        <label for="mode-select" data-i18n="time_label">Čas</label>
+                        <select id="mode-select">
+                            <option value="depart" selected data-i18n="departure">Odjezd</option>
+                            <option value="arrive" data-i18n="arrive_by">Příjezd do</option>
+                        </select>
+                    </div>
+
+                    <div class="field-group datetime-field">
+                        <label for="departure-input" data-i18n="date_time">Datum a čas</label>
+                        <div class="datetime-wrap">
+                            <input id="departure-input" type="datetime-local" required>
+                            <button type="button" id="now-btn" class="btn-secondary" data-i18n="now">Nyní</button>
+                        </div>
+                    </div>
+
+                    <div class="field-group age-group">
+                        <label for="age-select" data-i18n="passenger_age">Věk cestujícího</label>
+                        <select id="age-select">
+                            <option value="adult" selected data-i18n="age_adult">Dospělý (26–64 let)</option>
+                            <option value="child6" data-i18n="age_child6">Dítě (0–5 let)</option>
+                            <option value="child12" data-i18n="age_child12">Dítě (6–12 let)</option>
+                            <option value="youth" data-i18n="age_youth">Mládež (13–17 let)</option>
+                            <option value="student" data-i18n="age_student">Student (18–25 let)</option>
+                            <option value="senior" data-i18n="age_senior">Senior (65+ let)</option>
+                        </select>
+                    </div>
+
+                    <button type="button" id="filters-toggle-btn" class="btn-secondary filters-btn"
+                        aria-expanded="false">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-slider"></use>
+                        </svg>
+                        <span data-i18n="filters">Filtry</span>
+                        <span id="filters-dot" class="filters-dot hidden"></span>
+                    </button>
+
+                    <button type="submit" id="search-btn" class="btn-primary">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-search"></use>
+                        </svg>
+                        <span data-i18n="search">Vyhledat</span>
+                    </button>
+                </div>
+
+                <div id="filters-panel" class="accordion">
+                    <div class="accordion-inner">
+                        <div class="filters-grid">
+                            <div class="field-group">
+                                <label for="count-select" data-i18n="connections_count">Počet spojů</label>
+                                <select id="count-select">
+                                    <option value="1" data-i18n="count_1">1 spoj</option>
+                                    <option value="3" selected data-i18n="count_3">3 spoje</option>
+                                    <option value="5" data-i18n="count_5">5 spojů</option>
+                                </select>
+                            </div>
+
+                            <div class="field-group">
+                                <label for="walk-select" data-i18n="max_walk">Max. chůze</label>
+                                <select id="walk-select">
+                                    <option value="5">5 min</option>
+                                    <option value="10">10 min</option>
+                                    <option value="15" selected>15 min</option>
+                                    <option value="25">25 min</option>
+                                </select>
+                            </div>
+
+                            <div class="field-group">
+                                <label for="transfer-select" data-i18n="min_transfer">Min. přestup</label>
+                                <select id="transfer-select">
+                                    <option value="0">0 min</option>
+                                    <option value="2" selected>2 min</option>
+                                    <option value="5">5 min</option>
+                                    <option value="10">10 min</option>
+                                </select>
+                            </div>
+
+                            <div class="field-group">
+                                <label>&nbsp;</label>
+                                <label class="checkbox-pill" title="Pouze bezbariérové spoje"
+                                    data-i18n-title="wheelchair_only_title">
+                                    <input type="checkbox" id="wheelchair-check">
+                                    <svg class="icon" aria-hidden="true">
+                                        <use href="coolicons.svg#ci-wheelchair"></use>
+                                    </svg>
+                                    <span data-i18n="wheelchair">Bezbariérové</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            <div id="quick-places-wrap" class="quick-places-wrap">
+                <button type="button" id="home-shortcut-btn" class="quick-place-btn" title="Rychlá trasa domů"
+                    data-i18n-title="quick_home_title">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-house"></use>
+                    </svg>
+                    <span id="home-shortcut-label" data-i18n="set_home">Nastavit Domů</span>
+                </button>
+                <button type="button" id="work-shortcut-btn" class="quick-place-btn"
+                    title="Rychlá trasa do práce / školy" data-i18n-title="quick_work_title">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-briefcase"></use>
+                    </svg>
+                    <span id="work-shortcut-label" data-i18n="set_work">Nastavit Práce / škola</span>
+                </button>
+                <button type="button" id="pin-route-btn" class="quick-place-btn pin-route-btn hidden"
+                    title="Připnout aktuální trasu mezi oblíbené" data-i18n-title="pin_route_title">
+                    <svg class="icon icon-outlined" id="pin-route-icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-star"></use>
+                    </svg>
+                    <span id="pin-route-label" data-i18n="favorites">Oblíbené</span>
+                </button>
+            </div>
+
+            <div id="favorites-wrap" class="recent-wrap hidden">
+                <span class="recent-label"><svg class="icon fav-star-inline" aria-hidden="true">
+                        <use href="coolicons.svg#ci-star_filled"></use>
+                    </svg> <span data-i18n="favorites_colon">Oblíbené:</span></span>
+                <div id="favorites-list" class="recent-list"></div>
+            </div>
+
+            <div id="recent-wrap" class="recent-wrap hidden">
+                <span class="recent-label" data-i18n="recent_colon">Nedávné:</span>
+                <div id="recent-list" class="recent-list"></div>
+            </div>
+        </section>
+
+        <div id="error-banner" class="announcement-banner announcement-red hidden">
+            <div class="banner-icon">
+                <svg class="icon" aria-hidden="true">
+                    <use href="coolicons.svg#ci-circle_warning"></use>
+                </svg>
+            </div>
+            <div class="banner-text" id="error-text"></div>
+        </div>
+
+        <section id="results-meta" class="results-meta hidden"></section>
+
+        <div id="earlier-wrap" class="pager-wrap hidden">
+            <button type="button" id="earlier-btn" class="btn-secondary pager-btn">
+                <svg class="icon" aria-hidden="true">
+                    <use href="coolicons.svg#ci-chevron_up"></use>
+                </svg>
+                <span data-i18n="earlier_connections">Dřívější spoje</span>
+            </button>
+        </div>
+
+        <section id="results-list" class="results-list"></section>
+
+        <div id="later-wrap" class="pager-wrap hidden">
+            <button type="button" id="later-btn" class="btn-secondary pager-btn">
+                <svg class="icon" aria-hidden="true">
+                    <use href="coolicons.svg#ci-chevron_down"></use>
+                </svg>
+                <span data-i18n="later_connections">Pozdější spoje</span>
+            </button>
+        </div>
+        </div>
+
+        <section id="planner-section" class="planner-section hidden" aria-label="Plánovač cesty"></section>
+    </main>
+
+    <div id="map-modal" class="map-modal hidden" role="dialog" aria-modal="true" aria-labelledby="map-modal-title">
+        <div class="map-modal-backdrop" id="map-backdrop"></div>
+        <div class="map-modal-card card">
+            <div class="map-modal-header">
+                <div class="map-modal-title-wrap">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-map"></use>
+                    </svg>
+                    <div>
+                        <div id="map-modal-title" class="map-modal-title" data-i18n="route_map">Mapa trasy</div>
+                        <div id="map-modal-subtitle" class="map-modal-subtitle"></div>
+                    </div>
+                </div>
+                <div class="map-modal-actions">
+                    <button type="button" id="map-metro-btn" class="map-btn active"
+                        title="Zobrazit linky pražského metra A, B, C" data-i18n-title="map_metro_title">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-subway"></use>
+                        </svg>
+                        <span>Metro</span>
+                    </button>
+                    <button type="button" id="map-pid-btn" class="map-btn active" title="Zobrazit tarifní pásma PID"
+                        data-i18n-title="map_pid_title">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-hexagon"></use>
+                        </svg>
+                        <span data-i18n="zones_pid">Zóny PID</span>
+                    </button>
+                    <button type="button" id="map-idsjmk-btn" class="map-btn active"
+                        title="Zobrazit tarifní zóny IDS JMK" data-i18n-title="map_idsjmk_title">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-hexagon"></use>
+                        </svg>
+                        <span data-i18n="zones_idsjmk">Zóny IDS JMK</span>
+                    </button>
+                    <button type="button" id="map-idol-btn" class="map-btn active" title="Zobrazit tarifní zóny IDOL"
+                        data-i18n-title="map_idol_title">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-hexagon"></use>
+                        </svg>
+                        <span data-i18n="zones_idol">Zóny IDOL</span>
+                    </button>
+                    <button type="button" id="map-zones-btn" class="map-btn active" title="Zobrazit tarifní zóny IREDO"
+                        data-i18n-title="map_iredo_title">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-layers"></use>
+                        </svg>
+                        <span data-i18n="zones_iredo">Zóny IREDO</span>
+                    </button>
+                    <button type="button" id="map-close-btn" class="icon-btn" aria-label="Zavřít mapu"
+                        data-i18n-aria-label="close_map">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="coolicons.svg#ci-close"></use>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <div class="map-body">
+                <div id="route-map" class="route-map"></div>
+                <div class="map-legend">
+                    <div class="legend-item"><span class="legend-line" style="background:#0099ff"></span><span
+                            data-i18n="legend_route">Trasa spoje</span></div>
+                    <div id="legend-walk" class="legend-item"><span class="legend-line dashed"></span><span
+                            data-i18n="legend_walk">Přesun pěšky</span></div>
+                    <div id="legend-iredo" class="legend-item"><span class="legend-swatch"
+                            style="background:rgba(59,130,246,0.35);border-color:#60a5fa"></span>IREDO</div>
+                    <div id="legend-pid" class="legend-item"><span class="legend-swatch"
+                            style="background:rgba(239,68,68,0.28);border-color:#f87171"></span>PID</div>
+                    <div id="legend-idsjmk" class="legend-item"><span class="legend-swatch"
+                            style="background:rgba(16,185,129,0.28);border-color:#34d399"></span>IDS JMK</div>
+                    <div id="legend-idol" class="legend-item"><span class="legend-swatch"
+                            style="background:rgba(245,158,11,0.28);border-color:#fbbf24"></span>IDOL</div>
+                    <div id="legend-metro" class="legend-item"><span class="legend-dots"><i
+                                style="background:#00a562"></i><i style="background:#f8b600"></i><i
+                                style="background:#cf003d"></i></span>Metro A / B / C</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="pricing-modal" class="map-modal hidden" role="dialog" aria-modal="true"
+        aria-labelledby="pricing-modal-title">
+        <div class="map-modal-backdrop" id="pricing-backdrop"></div>
+        <div class="pricing-modal-card card">
+            <div class="map-modal-header">
+                <div class="map-modal-title-wrap">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-banknote"></use>
+                    </svg>
+                    <div>
+                        <div id="pricing-modal-title" class="map-modal-title" data-i18n="fares_and_tariffs">Jízdné a
+                            tarify</div>
+                        <div id="pricing-modal-subtitle" class="map-modal-subtitle"></div>
+                    </div>
+                </div>
+                <button type="button" id="pricing-close-btn" class="icon-btn" aria-label="Zavřít ceník"
+                    data-i18n-aria-label="close_fares">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-close"></use>
+                    </svg>
+                </button>
+            </div>
+            <div id="pricing-modal-body" class="pricing-modal-body"></div>
+        </div>
+    </div>
+
+    <div id="trip-info-modal" class="map-modal hidden" role="dialog" aria-modal="true"
+        aria-labelledby="trip-info-label">
+        <div class="map-modal-backdrop" id="trip-info-backdrop"></div>
+        <div class="trip-info-modal-card card">
+            <div class="map-modal-header">
+                <div class="trip-info-header-wrap">
+                    <svg id="trip-info-icon" class="icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-bus"></use>
+                    </svg>
+                    <span id="trip-info-label" class="line-badge"></span>
+                    <span id="trip-info-direction" class="trip-info-direction"></span>
+                </div>
+                <button type="button" id="trip-info-close-btn" class="icon-btn" aria-label="Zavřít informace o spoji"
+                    data-i18n-aria-label="close_trip_info">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="coolicons.svg#ci-close"></use>
+                    </svg>
+                </button>
+            </div>
+            <div id="trip-info-body" class="trip-info-body"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script src="app.js?v=20261217e"></script>
+    <script src="trip-planner.js?v=20261216e"></script>
+</body>
+
+</html>
