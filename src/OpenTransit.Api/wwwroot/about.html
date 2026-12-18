@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About OpenTransit | Public transit routing, live tracking &amp; vehicle layouts</title>
+  <meta name="description" content="OpenTransit is a fast, open-source, self-hostable public transit app for Czechia, the Netherlands, and cross-border rail and coach corridors." />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0e0e10;
+      --surface: #151518;
+      --surface-2: #1c1c21;
+      --border: #25252c;
+      --border-strong: #32323c;
+      --text: #f3f3f6;
+      --text-2: #b4b4c2;
+      --text-3: #838392;
+      --blue: #0044ff;
+      --blue-bright: #4d80ff;
+      --orange: #ff5514;
+      --orange-ink: #101012;
+      --red: #ff002b;
+      --green: #00ff66;
+      --yellow: #ffd000;
+      --sky: #008cff;
+      --max-w: 1120px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(14, 14, 16, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 750;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sep { color: var(--orange); font-weight: 800; }
+    .brand-sub { color: var(--text-3); font-size: 13px; font-weight: 600; }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .nav a {
+      color: var(--text-2);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: color 0.12s ease;
+    }
+
+    .nav a:hover { color: var(--blue-bright); }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+    }
+
+    .lang-btn {
+      background: transparent;
+      color: var(--text-2);
+      border: 0;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .lang-btn[aria-pressed="true"] {
+      background: var(--blue);
+      color: #ffffff;
+    }
+
+    /* Frame */
+    .page-frame {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      border-inline: 1px solid var(--border);
+    }
+
+    .band {
+      border-bottom: 1px solid var(--border);
+      padding: 56px 28px;
+    }
+
+    .hero { padding-top: 64px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 196px minmax(0, 1fr);
+      gap: 32px;
+      align-items: start;
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 750;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text);
+      padding: 4px 8px;
+      background: var(--surface-2);
+      border-left: 3px solid var(--blue);
+      display: inline-block;
+    }
+
+    .section-label.orange { border-left-color: var(--orange); }
+
+    .hero-logo {
+      display: block;
+      width: 148px;
+      height: 148px;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 4.2vw, 3rem);
+      font-weight: 750;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      max-width: 22ch;
+    }
+
+    .lead {
+      margin-top: 16px;
+      font-size: 16px;
+      line-height: 1.65;
+      color: var(--text-2);
+      max-width: 60ch;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 24px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 11px 18px;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .btn-sm { padding: 8px 14px; font-size: 13px; }
+    .btn-primary { background: var(--blue); color: #ffffff; }
+    .btn-primary:hover { background: #1a58ff; }
+    .btn-orange { background: var(--orange); color: var(--orange-ink); }
+    .btn-orange:hover { background: #ff6b33; }
+    .btn-ghost { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
+    .btn-ghost:hover { border-color: var(--blue); color: #ffffff; }
+
+    /* Hero facts strip */
+    .facts-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border-strong);
+      border: 1px solid var(--border-strong);
+      margin-top: 32px;
+    }
+
+    .fact-cell {
+      background: var(--surface);
+      padding: 14px 16px;
+    }
+
+    .fact-k {
+      display: block;
+      font-size: 11px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--blue-bright);
+    }
+
+    .fact-cell:nth-child(2) .fact-k { color: var(--orange); }
+
+    .fact-v {
+      display: block;
+      margin-top: 3px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    /* Feature cards grid */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border-strong);
+      border: 1px solid var(--border-strong);
+    }
+
+    .feature-cell {
+      background: var(--surface);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .feature-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .feature-ic {
+      width: 28px;
+      height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--blue);
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .feature-cell:nth-child(even) .feature-ic {
+      background: var(--orange);
+      color: var(--orange-ink);
+    }
+
+    .feature-cell h3 {
+      font-size: 16px;
+      font-weight: 750;
+      letter-spacing: -0.01em;
+    }
+
+    .feature-cell p {
+      font-size: 13.5px;
+      color: var(--text-2);
+      line-height: 1.6;
+    }
+
+    /* Interactive showcase */
+    .showcase-box {
+      border: 1px solid var(--border-strong);
+      background: #0c0c0e;
+    }
+
+    .showcase-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--border-strong);
+      background: var(--surface-2);
+    }
+
+    .showcase-tab {
+      background: transparent;
+      border: 0;
+      border-right: 1px solid var(--border-strong);
+      color: var(--text-2);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 11px 10px;
+      cursor: pointer;
+    }
+
+    .showcase-tab:last-child { border-right: 0; }
+    .showcase-tab[aria-selected="true"] { background: var(--blue); color: #ffffff; }
+
+    .showcase-body {
+      padding: 18px;
+    }
+
+    /* Real OpenTransit UI components */
+    .ot-icon {
+      width: 16px;
+      height: 16px;
+      display: inline-block;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+    }
+
+    .ot-journey-card {
+      background: #141416;
+      border: 1px solid #2b2b32;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .ot-journey-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 13px 16px;
+      border-bottom: 1px solid #24242a;
+    }
+
+    .ot-times { display: flex; align-items: baseline; gap: 8px; }
+    .ot-time-main { font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; }
+    .ot-time-arrow { color: #6b6b76; }
+    .ot-summary { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    .ot-meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: #1c1c20;
+      border: 1px solid #2c2c33;
+      font-size: 12px;
+      font-weight: 600;
+      color: #b4b4c0;
+    }
+
+    .ot-sys-pill {
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .ot-sys-pill.iredo { background: #0044ff; }
+    .ot-sys-pill.pid { background: #ff002b; }
+    .ot-sys-pill.cd { background: #008cff; }
+
+    .ot-legs-wrap { padding: 13px 16px; display: flex; flex-direction: column; gap: 9px; }
+
+    .ot-leg-card {
+      background: #1b1b1f;
+      border: 1px solid #28282f;
+      border-radius: 10px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ot-leg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .ot-leg-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .ot-mode-ic { color: #0044ff; }
+
+    .ot-line-badge {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: #0044ff;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 750;
+    }
+
+    .ot-delay-badge {
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: #ff5514;
+      color: #101012;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .ot-headsign { font-size: 12px; color: #9e9eab; }
+
+    .ot-stops-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #141416;
+      border: 1px solid #2e2e36;
+      border-radius: 6px;
+      color: #c8c8d2;
+      font-size: 11.5px;
+      font-weight: 650;
+      padding: 3px 9px;
+      cursor: pointer;
+    }
+
+    .ot-stops-btn:hover { border-color: #0044ff; color: #ffffff; }
+
+    .ot-stops-list { display: flex; flex-direction: column; position: relative; }
+
+    .ot-stop-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 3px 0;
+      position: relative;
+      font-size: 13px;
+    }
+
+    .ot-stop-row:not(:last-child)::before {
+      content: "";
+      position: absolute;
+      left: 46.5px;
+      top: 14px;
+      bottom: -11px;
+      width: 2px;
+      background: #0044ff;
+    }
+
+    .ot-stop-row.inter { font-size: 12px; color: #9e9eab; }
+    .ot-stop-t { width: 36px; font-weight: 700; font-variant-numeric: tabular-nums; color: #f4f4f6; flex-shrink: 0; }
+    .ot-stop-row.inter .ot-stop-t { font-weight: 500; color: #8b8b98; }
+
+    .ot-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #0044ff;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    .ot-stop-row.inter .ot-dot { width: 6px; height: 6px; margin-inline: 1px; }
+    .ot-stop-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font-weight: 550; }
+    .ot-stop-row.inter .ot-stop-name { font-weight: 450; color: #a0a0ae; }
+
+    .ot-stop-meta { display: inline-flex; gap: 4px; flex-shrink: 0; }
+    .ot-plat { padding: 1px 6px; border-radius: 5px; background: #ff5514; color: #101012; font-size: 11px; font-weight: 800; }
+    .ot-zone { padding: 1px 6px; border-radius: 5px; background: #0044ff; color: #ffffff; font-size: 11px; font-weight: 750; }
+
+    .ot-fares-footer { padding: 0 16px 13px; }
+    .ot-fares-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: #0044ff;
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .ot-planner-row { display: flex; align-items: stretch; gap: 8px; }
+    .ot-drag-handle {
+      width: 24px;
+      border-radius: 8px;
+      border: 1px solid #2b2b33;
+      background: #141416;
+      color: #6b6b76;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .ot-planner-row .ot-leg-card { flex: 1; min-width: 0; }
+    .ot-country-tag { padding: 2px 6px; border-radius: 5px; background: #ff5514; color: #101012; font-size: 10.5px; font-weight: 850; }
+    .ot-flag { display: inline-block; width: 16px; height: 11px; border-radius: 2px; overflow: hidden; vertical-align: middle; }
+    .ot-layover-row { display: flex; align-items: center; gap: 8px; padding: 6px 0 6px 32px; font-size: 12px; font-weight: 650; color: #b4b4c0; }
+    .ot-layover-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff5514; flex-shrink: 0; }
+
+    /* Interactive Metro layout */
+    .ot-comp-card {
+      background: #141416;
+      border: 1px solid #2b2b32;
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ot-comp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .ot-comp-title { font-size: 13px; font-weight: 750; }
+
+    .ot-line-switcher { display: inline-flex; gap: 5px; }
+    .ot-metro-pill {
+      border: 1px solid #2f2f38;
+      background: #1b1b20;
+      color: #c8c8d4;
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .ot-metro-pill.active-a { background: #00ff66; color: #101012; border-color: #00ff66; }
+    .ot-metro-pill.active-b { background: #ffd000; color: #101012; border-color: #ffd000; }
+    .ot-metro-pill.active-c { background: #ff002b; color: #ffffff; border-color: #ff002b; }
+
+    .ot-car-strip { display: flex; gap: 6px; overflow-x: auto; }
+    .ot-car-btn {
+      flex: 1;
+      min-width: 60px;
+      background: #1b1b1f;
+      border: 1px solid #2c2c34;
+      border-top: 3px solid var(--car-accent, #ff002b);
+      border-radius: 7px;
+      padding: 6px 5px;
+      color: #c8c8d4;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font-family: inherit;
+    }
+    .ot-car-btn.active { background: #23232a; border-color: var(--car-accent, #ff002b); color: #ffffff; }
+    .ot-car-num { font-size: 13px; font-weight: 800; }
+    .ot-car-ser { font-size: 10px; color: #8b8b98; font-weight: 600; }
+
+    .ot-floorplan-svg { width: 100%; height: auto; display: block; }
+    .ot-floorplan-svg .seat-node { cursor: pointer; }
+    .ot-floorplan-svg .seat-cushion { fill: #252b37; stroke: #434d61; stroke-width: 1; }
+    .ot-floorplan-svg .seat-backrest { fill: #5c6882; }
+    .ot-floorplan-svg .seat-num { fill: #cbd5e1; font-size: 8.5px; font-weight: 700; pointer-events: none; }
+    .ot-floorplan-svg .seat-node:hover .seat-cushion { fill: #313b4e; stroke: #008cff; }
+    .ot-floorplan-svg .seat-node.selected .seat-cushion { fill: #0044ff; stroke: #008cff; stroke-width: 1.5; }
+    .ot-floorplan-svg .seat-node.selected .seat-backrest { fill: #e0f2fe; }
+    .ot-floorplan-svg .seat-node.selected .seat-num { fill: #ffffff; }
+
+    .ot-seat-inspector {
+      background: #1b1b1f;
+      border: 1px solid #2b2b32;
+      border-radius: 7px;
+      padding: 7px 10px;
+      font-size: 12px;
+      color: #a0a0ae;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .ot-seat-pill { background: #0044ff; color: #ffffff; font-weight: 750; padding: 2px 7px; border-radius: 5px; }
+
+    /* Tracking & Architecture blocks */
+    .statement {
+      font-size: 20px;
+      line-height: 1.38;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      max-width: 54ch;
+    }
+
+    .cols-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border-strong);
+      border: 1px solid var(--border-strong);
+      margin-top: 22px;
+    }
+
+    .col-card {
+      background: var(--surface);
+      padding: 18px 18px;
+      border-top: 4px solid var(--blue);
+    }
+
+    .col-card:nth-child(2) { border-top-color: var(--orange); }
+    .col-card h3 { font-size: 15px; font-weight: 750; margin-bottom: 6px; }
+    .col-card p { font-size: 13.5px; color: var(--text-2); line-height: 1.6; }
+
+    .code-block {
+      margin-top: 20px;
+      background: #111114;
+      border: 1px solid var(--border-strong);
+      border-left: 5px solid var(--orange);
+      padding: 16px 18px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: var(--text-2);
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .code-block .c-acc { color: var(--blue-bright); }
+    .code-block .c-cmd { color: var(--text); }
+
+    .callout-bar {
+      margin-top: 18px;
+      padding: 15px 18px;
+      background: var(--blue);
+      color: #ffffff;
+      border-left: 6px solid var(--orange);
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    /* Footer */
+    .footer {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      padding: 26px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text-3);
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links a { color: var(--text-2); text-decoration: none; font-weight: 650; }
+    .footer-links a:hover { color: var(--blue-bright); }
+    .sep { color: var(--orange); font-weight: 800; }
+
+    @media (max-width: 860px) {
+      .grid-2 { grid-template-columns: 1fr; gap: 18px; }
+      .hero-logo { width: 96px; height: 96px; }
+      .facts-strip, .feature-grid, .cols-3 { grid-template-columns: 1fr; }
+      .band { padding: 40px 18px; }
+    }
+
+    @media (max-width: 640px) {
+      .nav { display: none; }
+      .page-frame { border-inline: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <img src="/logo.svg" alt="" width="24" height="24" />
+        <span>OpenTransit</span>
+        <span class="brand-sep" aria-hidden="true">|</span>
+        <span class="brand-sub" data-i18n="by_openblue">by OpenBlue</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="#features" data-i18n="nav_features">Features</a>
+        <a href="#preview" data-i18n="nav_preview">Interactive demo</a>
+        <a href="#tracking" data-i18n="nav_tracking">Live tracking</a>
+        <a href="#selfhost" data-i18n="nav_selfhost">Self-hosting</a>
+      </nav>
+
+      <div class="top-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" class="lang-btn" data-lang="cs" aria-pressed="false">CZ</button>
+        </div>
+        <a class="btn btn-primary btn-sm" href="/" data-i18n="open_app">Open app →</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-frame">
+    <!-- Hero -->
+    <section class="band hero">
+      <div class="grid-2">
+        <div>
+          <img class="hero-logo" src="/logo.svg" alt="OpenTransit" width="148" height="148" />
+        </div>
+        <div>
+          <h1 data-i18n="hero_title">Fast public transit routing, live GPS tracking, and vehicle layouts.</h1>
+          <p class="lead" data-i18n="hero_lead">
+            OpenTransit is an open-source, self-hostable transit platform built from scratch on a custom Connection Scan Algorithm engine. No trackers, no ads, no accounts, and instant route search across Czechia, the Netherlands, and cross-border rail and coach lines.
+          </p>
+
+          <div class="actions">
+            <a class="btn btn-primary" href="/" data-i18n="cta_open">Launch OpenTransit →</a>
+            <a class="btn btn-orange" href="/download/OpenTransit.apk" download="OpenTransit.apk" data-i18n="cta_apk">Download Android APK ↓</a>
+            <a class="btn btn-ghost" href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </div>
+
+          <div class="facts-strip">
+            <div class="fact-cell">
+              <span class="fact-k" data-i18n="fact1_k">Routing engine</span>
+              <span class="fact-v" data-i18n="fact1_v">Custom .NET CSA | Sub-30 ms queries</span>
+            </div>
+            <div class="fact-cell">
+              <span class="fact-k" data-i18n="fact2_k">Coverage</span>
+              <span class="fact-v" data-i18n="fact2_v">Czechia | Netherlands | Cross-border</span>
+            </div>
+            <div class="fact-cell">
+              <span class="fact-k" data-i18n="fact3_k">Clients</span>
+              <span class="fact-v" data-i18n="fact3_v">Web app | Native Android (Jetpack Compose)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="band">
+      <div class="grid-2">
+        <div><h2 class="section-label" data-i18n="sec_features">What it does</h2></div>
+        <div class="feature-grid">
+          <div class="feature-cell">
+            <div class="feature-head">
+              <span class="feature-ic"><svg class="ot-icon"><use href="/coolicons.svg#ci-arrow_left_right"></use></svg></span>
+              <h3 data-i18n="f1_t">Multi-criteria route search</h3>
+            </div>
+            <p data-i18n="f1_d">Earliest arrival, fewest transfers, intermediate waypoints, catchable-by-running transfers, bike routing, and real-time GTFS-RT / Golemio / ČD delay awareness.</p>
+          </div>
+
+          <div class="feature-cell">
+            <div class="feature-head">
+              <span class="feature-ic"><svg class="ot-icon"><use href="/coolicons.svg#ci-ticket"></use></svg></span>
+              <h3 data-i18n="f2_t">Regional fare calculators</h3>
+            </div>
+            <p data-i18n="f2_d">Automatic zone and tariff breakdown for PID, IREDO, IDOL, IDS JMK, České dráhy, and RegioJet, with platform and zone badges right next to every stop.</p>
+          </div>
+
+          <div class="feature-cell">
+            <div class="feature-head">
+              <span class="feature-ic"><svg class="ot-icon"><use href="/coolicons.svg#ci-train"></use></svg></span>
+              <h3 data-i18n="f3_t">Train, Metro &amp; bus layouts</h3>
+            </div>
+            <p data-i18n="f3_d">Interactive carriage compositions and seat floorplans for ČD, RegioJet, Arriva, NS, Prague Metro (Škoda 81-71M &amp; Siemens M1), and custom single or double-decker coaches.</p>
+          </div>
+
+          <div class="feature-cell">
+            <div class="feature-head">
+              <span class="feature-ic"><svg class="ot-icon"><use href="/coolicons.svg#ci-map"></use></svg></span>
+              <h3 data-i18n="f4_t">Cross-border trip planner</h3>
+            </div>
+            <p data-i18n="f4_d">Build multi-leg journeys across countries, reorder legs with drag-and-drop, share trips with a single link, and open them directly in the Android app via App Links.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Preview -->
+    <section id="preview" class="band">
+      <div class="grid-2">
+        <div><h2 class="section-label orange" data-i18n="sec_preview">Interactive demo</h2></div>
+        <div class="showcase-box">
+          <div class="showcase-tabs" role="tablist">
+            <button type="button" class="showcase-tab" role="tab" data-tab="route" aria-selected="true" data-i18n="tab_route">Routing</button>
+            <button type="button" class="showcase-tab" role="tab" data-tab="planner" aria-selected="false" data-i18n="tab_planner">Trip planner</button>
+            <button type="button" class="showcase-tab" role="tab" data-tab="layouts" aria-selected="false" data-i18n="tab_layouts">Metro &amp; train layouts</button>
+          </div>
+          <div class="showcase-body" id="showcase-body"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live GPS Tracking -->
+    <section id="tracking" class="band">
+      <div class="grid-2">
+        <div><h2 class="section-label" data-i18n="sec_tracking">Live tracking</h2></div>
+        <div>
+          <p class="statement" data-i18n="track_statement">
+            Built for real commutes on trains, buses, and underground transfers where GPS drops out.
+          </p>
+          <div class="cols-3">
+            <div class="col-card">
+              <h3 data-i18n="t1_t">Auto-detect &amp; exit stop</h3>
+              <p data-i18n="t1_d">Detects which vehicle you boarded, lets you pick your exit stop from the upcoming list, and keeps a clean live progress notification running.</p>
+            </div>
+            <div class="col-card">
+              <h3 data-i18n="t2_t">GPS dropout recovery</h3>
+              <p data-i18n="t2_d">When signal disappears in a tunnel or valley, OpenTransit connects the last fix before dropout to the first fix after and advances through any passed stops automatically.</p>
+            </div>
+            <div class="col-card">
+              <h3 data-i18n="t3_t">Full-trip notifications</h3>
+              <p data-i18n="t3_d">Track an entire multi-leg planned trip with transfers in a single persistent notification, plus Android home-screen widgets for live trips and next departures.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture & Self-Hosting -->
+    <section id="selfhost" class="band">
+      <div class="grid-2">
+        <div><h2 class="section-label orange" data-i18n="sec_selfhost">Self-hosting</h2></div>
+        <div>
+          <p class="statement" data-i18n="sh_statement">
+            One offline GTFS compiler, one self-contained .NET API, and zero mandatory cloud services.
+          </p>
+          <div class="cols-3">
+            <div class="col-card">
+              <h3>OpenTransit.Compiler</h3>
+              <p data-i18n="sh1_d">Downloads national GTFS feeds and compiles them into compact binary timetable files with prebuilt transfer graphs.</p>
+            </div>
+            <div class="col-card">
+              <h3>OpenTransit.Core</h3>
+              <p data-i18n="sh2_d">In-memory Connection Scan Algorithm router, cross-border stop matching, and regional fare engines.</p>
+            </div>
+            <div class="col-card">
+              <h3>OpenTransit.Api &amp; Android</h3>
+              <p data-i18n="sh3_d">Serves the Web UI, REST endpoints, live delay polling, and native Jetpack Compose Android client.</p>
+            </div>
+          </div>
+
+          <div class="code-block"><span class="c-acc"># Clone, compile GTFS timetables, and start the server</span>
+<span class="c-cmd">git clone https://github.com/OpenBluee/OpenTransit.git</span>
+<span class="c-cmd">dotnet run --project src/OpenTransit.Compiler</span>
+<span class="c-cmd">dotnet run --project src/OpenTransit.Api</span></div>
+
+          <div class="callout-bar" data-i18n="sh_bar">
+            Open source | No tracking | Self-hostable on a single VPS or home server
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>OpenTransit <span class="sep">|</span> <span data-i18n="footer_by">An OpenBlue project</span></div>
+    <div class="footer-links">
+      <a href="/" data-i18n="footer_app">Launch app</a>
+      <span class="sep">|</span>
+      <a href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <span class="sep">|</span>
+      <a href="https://open-blue.eu" target="_blank" rel="noopener noreferrer">open-blue.eu</a>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const dict = {
+        en: {
+          by_openblue: 'by OpenBlue',
+          nav_features: 'Features',
+          nav_preview: 'Interactive demo',
+          nav_tracking: 'Live tracking',
+          nav_selfhost: 'Self-hosting',
+          open_app: 'Open app →',
+          hero_title: 'Fast public transit routing, live GPS tracking, and vehicle layouts.',
+          hero_lead: 'OpenTransit is an open-source, self-hostable transit platform built from scratch on a custom Connection Scan Algorithm engine. No trackers, no ads, no accounts, and instant route search across Czechia, the Netherlands, and cross-border rail and coach lines.',
+          cta_open: 'Launch OpenTransit →',
+          cta_apk: 'Download Android APK ↓',
+          fact1_k: 'Routing engine',
+          fact1_v: 'Custom .NET CSA | Sub-30 ms queries',
+          fact2_k: 'Coverage',
+          fact2_v: 'Czechia | Netherlands | Cross-border',
+          fact3_k: 'Clients',
+          fact3_v: 'Web app | Native Android (Jetpack Compose)',
+          sec_features: 'What it does',
+          f1_t: 'Multi-criteria route search',
+          f1_d: 'Earliest arrival, fewest transfers, intermediate waypoints, catchable-by-running transfers, bike routing, and real-time GTFS-RT / Golemio / ČD delay awareness.',
+          f2_t: 'Regional fare calculators',
+          f2_d: 'Automatic zone and tariff breakdown for PID, IREDO, IDOL, IDS JMK, České dráhy, and RegioJet, with platform and zone badges right next to every stop.',
+          f3_t: 'Train, Metro & bus layouts',
+          f3_d: 'Interactive carriage compositions and seat floorplans for ČD, RegioJet, Arriva, NS, Prague Metro (Škoda 81-71M & Siemens M1), and custom single or double-decker coaches.',
+          f4_t: 'Cross-border trip planner',
+          f4_d: 'Build multi-leg journeys across countries, reorder legs with drag-and-drop, share trips with a single link, and open them directly in the Android app via App Links.',
+          sec_preview: 'Interactive demo',
+          tab_route: 'Routing',
+          tab_planner: 'Trip planner',
+          tab_layouts: 'Metro & train layouts',
+          sec_tracking: 'Live tracking',
+          track_statement: 'Built for real commutes on trains, buses, and underground transfers where GPS drops out.',
+          t1_t: 'Auto-detect & exit stop',
+          t1_d: 'Detects which vehicle you boarded, lets you pick your exit stop from the upcoming list, and keeps a clean live progress notification running.',
+          t2_t: 'GPS dropout recovery',
+          t2_d: 'When signal disappears in a tunnel or valley, OpenTransit connects the last fix before dropout to the first fix after and advances through any passed stops automatically.',
+          t3_t: 'Full-trip notifications',
+          t3_d: 'Track an entire multi-leg planned trip with transfers in a single persistent notification, plus Android home-screen widgets for live trips and next departures.',
+          sec_selfhost: 'Self-hosting',
+          sh_statement: 'One offline GTFS compiler, one self-contained .NET API, and zero mandatory cloud services.',
+          sh1_d: 'Downloads national GTFS feeds and compiles them into compact binary timetable files with prebuilt transfer graphs.',
+          sh2_d: 'In-memory Connection Scan Algorithm router, cross-border stop matching, and regional fare engines.',
+          sh3_d: 'Serves the Web UI, REST endpoints, live delay polling, and native Jetpack Compose Android client.',
+          sh_bar: 'Open source | No tracking | Self-hostable on a single VPS or home server',
+          footer_by: 'An OpenBlue project',
+          footer_app: 'Launch app'
+        },
+        cs: {
+          by_openblue: 'od OpenBlue',
+          nav_features: 'Funkce',
+          nav_preview: 'Interaktivní ukázka',
+          nav_tracking: 'Živé sledování',
+          nav_selfhost: 'Self-hosting',
+          open_app: 'Otevřít aplikaci →',
+          hero_title: 'Rychlé vyhledávání spojení, živé GPS sledování a plánky vozidel.',
+          hero_lead: 'OpenTransit je open-source, self-hostovatelná dopravní aplikace postavená od základu na vlastním Connection Scan Algorithm enginu. Bez trackerů, reklam a povinných účtů, s okamžitým vyhledáváním v Česku, Nizozemsku i na přeshraničních linkách.',
+          cta_open: 'Spustit OpenTransit →',
+          cta_apk: 'Stáhnout Android APK ↓',
+          fact1_k: 'Vyhledávací engine',
+          fact1_v: 'Vlastní .NET CSA | Dotazy pod 30 ms',
+          fact2_k: 'Pokrytí',
+          fact2_v: 'Česko | Nizozemsko | Přeshraniční spoje',
+          fact3_k: 'Klienti',
+          fact3_v: 'Webová aplikace | Nativní Android (Jetpack Compose)',
+          sec_features: 'Co umí',
+          f1_t: 'Vícekriteriální vyhledávání',
+          f1_d: 'Nejrychlejší příjezd, nejméně přestupů, průjezdní zastávky, přestupy doběhnutím, kombinace s kolem a živá data o zpoždění z GTFS-RT, Golemia a ČD.',
+          f2_t: 'Výpočet jízdného a zón',
+          f2_d: 'Automatický výpočet tarifu pro PID, IREDO, IDOL, IDS JMK, České dráhy a RegioJet včetně nástupišť a zón přímo u zastávek.',
+          f3_t: 'Řazení vlaků, metra i autobusů',
+          f3_d: 'Interaktivní plánky souprav a sedadel pro ČD, RegioJet, Arrivu, NS, pražské metro (Škoda 81-71M a Siemens M1) i vlastní jednopodlažní a patrové autobusy.',
+          f4_t: 'Přeshraniční plánovač cest',
+          f4_d: 'Skládání vícedílných cest napříč zeměmi, změna pořadí přetažením, sdílení cesty odkazem a otevření jedním klepnutím v Android aplikaci.',
+          sec_preview: 'Interaktivní ukázka',
+          tab_route: 'Vyhledávání',
+          tab_planner: 'Plánovač cest',
+          tab_layouts: 'Plánky metra a vlaků',
+          sec_tracking: 'Živé sledování',
+          track_statement: 'Navržené pro reálné cesty vlakem, autobusem i metrem tam, kde vypadává GPS signál.',
+          t1_t: 'Rozpoznání spoje a výstupu',
+          t1_d: 'Automaticky pozná, v jakém spoji jedeš, nechá tě vybrat výstupní zastávku ze seznamu a drží přehlednou živou notifikaci.',
+          t2_t: 'Obnova po výpadku GPS',
+          t2_d: 'Když v tunelu nebo údolí vypadne signál, OpenTransit propojí poslední bod před výpadkem s prvním po něm a dopočítá projeté zastávky.',
+          t3_t: 'Sledování celé cesty',
+          t3_d: 'Jediná notifikace, která plynule sleduje celou naplánovanou cestu včetně přestupů, doplněná o widgety na plochu Androidu.',
+          sec_selfhost: 'Self-hosting',
+          sh_statement: 'Jeden offline GTFS kompilátor, jedno samostatné .NET API a žádné povinné cloudové služby.',
+          sh1_d: 'Stáhne národní GTFS feedy a zkompiluje je do kompaktních binárních jízdních řádů s grafem přestupů.',
+          sh2_d: 'Rychlý CSA vyhledávač v paměti, párování přeshraničních zastávek a regionální tarifní kalkulačky.',
+          sh3_d: 'Hostuje webové rozhraní, REST API, stahování živých zpoždění a obsluhuje nativní Android aplikaci.',
+          sh_bar: 'Open source | Bez sledování | Běží na jednom VPS nebo domácím serveru',
+          footer_by: 'Projekt skupiny OpenBlue',
+          footer_app: 'Spustit aplikaci'
+        }
+      };
+
+      let lang = 'en';
+      let tab = 'route';
+      let stopsOpen = false;
+      let metroLine = 'C';
+      let metroCarIdx = 4;
+      let seatSel = null;
+
+      const ci = (id, cls = 'ot-icon') => `<svg class="${cls}" aria-hidden="true"><use href="/coolicons.svg#ci-${id}"></use></svg>`;
+      const svgCi = (id, x, y, size, color) => `<g style="color:${color}" aria-hidden="true"><use href="/coolicons.svg#ci-${id}" x="${x}" y="${y}" width="${size}" height="${size}"/></g>`;
+
+      function buildMetroSvg(line, carType) {
+        const isM1 = line === 'C';
+        const accent = line === 'A' ? '#00ff66' : line === 'B' ? '#ffd000' : '#ff002b';
+        const isCabFront = carType === 'cab_front';
+        const isCabRear = carType === 'cab_rear';
+        const doors = [[78, 110], [242, 274], [406, 438], [570, 602]];
+        const wallSegs = [];
+        let cur = 28;
+        for (const [d0, d1] of doors) { if (d0 > cur) wallSegs.push([cur, d0]); cur = d1; }
+        if (652 > cur) wallSegs.push([cur, 652]);
+
+        const parts = [];
+        let seatNum = 1;
+        const svgSeat = (x, y, w, h, facing, pos) => {
+          const num = seatNum++;
+          const sel = seatSel && seatSel.num === num ? ' selected' : '';
+          const isSide = facing === 'down' || facing === 'up';
+          let back, cx, cy;
+          if (isSide) {
+            const by = facing === 'down' ? y : (y + h - 4);
+            back = `<rect class="seat-backrest" x="${x + 2}" y="${by}" width="${w - 4}" height="4" rx="2"/>`;
+            cx = x + w / 2;
+            cy = facing === 'down' ? (y + h / 2 + 4.5) : (y + h / 2 + 1.5);
+          } else {
+            const bx = facing === 'forward' ? x : (x + w - 4);
+            back = `<rect class="seat-backrest" x="${bx}" y="${y + 2}" width="4" height="${h - 4}" rx="2"/>`;
+            cx = facing === 'forward' ? (x + w / 2 + 1.5) : (x + w / 2 - 1.5);
+            cy = y + h / 2 + 3.2;
+          }
+          return `<g class="seat-node${sel}" data-seat="${num}" data-pos="${pos}" data-facing="${facing}">
+            <rect class="seat-cushion" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/>
+            ${back}
+            <text class="seat-num" x="${cx}" y="${cy}" text-anchor="middle">${num}</text>
+          </g>`;
+        };
+        const pushDouble = (x, f) => {
+          parts.push(svgSeat(x, 22, 17, 22, f, 'window'));
+          parts.push(svgSeat(x, 46, 17, 22, f, 'aisle'));
+          parts.push(svgSeat(x, 118, 17, 22, f, 'aisle'));
+          parts.push(svgSeat(x, 142, 17, 22, f, 'window'));
+        };
+        const pushSingle = (x, f, side) => {
+          parts.push(svgSeat(x, 22, 17, 22, side ? 'down' : f, 'solo'));
+          parts.push(svgSeat(x, 142, 17, 22, side ? 'up' : f, 'solo'));
+        };
+        const pushBay = (bx, turnHalf) => {
+          pushSingle(bx + 4, 'forward', turnHalf);
+          pushDouble(bx + 47, 'backward');
+          pushDouble(bx + 68, 'forward');
+          pushSingle(bx + 111, 'backward', false);
+        };
+        const pushLongBay = (bx) => {
+          for (let i = 0; i < 6; i++) parts.push(svgSeat(bx + 4 + i * 21, 22, 19, 22, 'down', 'window'));
+          for (let i = 0; i < 6; i++) parts.push(svgSeat(bx + 4 + i * 21, 142, 19, 22, 'up', 'window'));
+        };
+        const pushCab = (x, front) => {
+          parts.push(`<rect x="${x}" y="20" width="54" height="146" rx="8" fill="#1d222c" stroke="#475063" stroke-width="1.5"/>`);
+          parts.push(`<rect x="${front ? x + 42 : x + 4}" y="38" width="8" height="110" rx="3" fill="#2a3140" stroke="#64748b" stroke-width="1"/>`);
+          parts.push(svgCi('train', x + (front ? 14 : 24), 85, 16, '#94a3b8'));
+        };
+        const pushPrio = (x, y, icons, col) => {
+          parts.push(`<rect x="${x}" y="${y}" width="34" height="46" rx="5" fill="rgba(0,140,255,0.07)" stroke="${col}" stroke-width="1" stroke-dasharray="3 2"/>`);
+          if (icons.length === 1) parts.push(svgCi(icons[0][0], x + 9, y + 15, 16, icons[0][1]));
+          else {
+            parts.push(svgCi(icons[0][0], x + 10, y + 6, 14, icons[0][1]));
+            parts.push(svgCi(icons[1][0], x + 10, y + 26, 14, icons[1][1]));
+          }
+        };
+
+        parts.push(`<g>
+          ${!isCabRear ? '<rect x="8" y="82" width="8" height="22" rx="2" fill="#252932" stroke="#3f4554" stroke-width="1"/>' : ''}
+          ${!isCabFront ? '<rect x="664" y="82" width="8" height="22" rx="2" fill="#252932" stroke="#3f4554" stroke-width="1"/>' : ''}
+          <rect x="16" y="16" width="648" height="154" rx="12" fill="#171a21"/>
+          ${doors.map(([d0, d1]) => `<rect x="${d0 - 2}" y="17" width="${d1 - d0 + 4}" height="152" fill="rgba(0,140,255,0.045)"/>`).join('')}
+          <path d="M 28 16 Q 16 16 16 28 L 16 158 Q 16 170 28 170" fill="none" stroke="#475063" stroke-width="2"/>
+          <path d="M 652 16 Q 664 16 664 28 L 664 158 Q 664 170 652 170" fill="none" stroke="#475063" stroke-width="2"/>
+          ${wallSegs.map(([w0, w1]) => `
+            <line x1="${w0}" y1="16" x2="${w1}" y2="16" stroke="#475063" stroke-width="2"/>
+            <line x1="${w0}" y1="170" x2="${w1}" y2="170" stroke="#475063" stroke-width="2"/>
+            <line x1="${w0}" y1="18.5" x2="${w1}" y2="18.5" stroke="${accent}" stroke-width="2.5" stroke-opacity="0.85"/>
+            <line x1="${w0}" y1="167.5" x2="${w1}" y2="167.5" stroke="${accent}" stroke-width="2.5" stroke-opacity="0.85"/>
+          `).join('')}
+          ${doors.map(([d0, d1]) => {
+            const m = (d0 + d1) / 2;
+            return `<line x1="${d0}" y1="16" x2="${d1}" y2="16" stroke="#008cff" stroke-width="2" stroke-dasharray="4 3"/>
+              <line x1="${d0}" y1="170" x2="${d1}" y2="170" stroke="#008cff" stroke-width="2" stroke-dasharray="4 3"/>
+              <text x="${m}" y="12" text-anchor="middle" fill="#008cff" font-size="11" font-weight="700">▾</text>
+              <text x="${m}" y="182" text-anchor="middle" fill="#008cff" font-size="11" font-weight="700">▴</text>`;
+          }).join('')}
+          ${!isM1 ? doors.map(([d0, d1]) => `<circle cx="${(d0 + d1) / 2}" cy="93" r="3.5" fill="#2d1a1f" stroke="#ff002b" stroke-width="1.2"/>`).join('') : ''}
+          <text x="${isCabFront ? 586 : 636}" y="97" text-anchor="middle" fill="rgba(255,255,255,0.28)" font-size="14" font-weight="700">→</text>
+        </g>`);
+
+        if (isCabRear) pushCab(20, false);
+        else if (isCabFront) {
+          pushPrio(22, 22, [['wheelchair', '#008cff'], ['baby', '#ff5514']], '#008cff');
+          if (isM1) {
+            parts.push(svgSeat(22, 118, 17, 22, 'forward', 'aisle'));
+            parts.push(svgSeat(22, 142, 17, 22, 'forward', 'window'));
+          } else pushPrio(22, 118, [['bike', '#00ff66']], '#00ff66');
+          pushSingle(59, 'backward', !isM1);
+        } else { pushDouble(22, 'forward'); pushSingle(59, 'backward', !isM1); }
+
+        pushBay(110, !isM1);
+        if (isM1) pushBay(274, false); else pushLongBay(274);
+        pushBay(438, !isM1);
+
+        if (isCabFront) pushCab(606, true);
+        else if (isCabRear) {
+          pushSingle(604, 'forward', !isM1);
+          pushPrio(624, 22, [['wheelchair', '#008cff'], ['baby', '#ff5514']], '#008cff');
+          if (isM1) {
+            parts.push(svgSeat(641, 118, 17, 22, 'backward', 'aisle'));
+            parts.push(svgSeat(641, 142, 17, 22, 'backward', 'window'));
+          } else pushPrio(624, 118, [['bike', '#00ff66']], '#00ff66');
+        } else { pushSingle(604, 'forward', !isM1); pushDouble(641, 'backward'); }
+
+        return `<svg class="ot-floorplan-svg" viewBox="0 0 680 186" role="img" aria-label="Prague Metro floorplan">${parts.join('')}</svg>`;
+      }
+
+      function renderShowcase() {
+        const el = document.getElementById('showcase-body');
+        if (!el) return;
+        const isCs = lang === 'cs';
+
+        if (tab === 'route') {
+          const inter = stopsOpen ? `
+            <div class="ot-stop-row inter"><span class="ot-stop-t">19:12</span><span class="ot-dot"></span><span class="ot-stop-name">Hořice, aut. st.</span></div>
+            <div class="ot-stop-row inter"><span class="ot-stop-t">19:45</span><span class="ot-dot"></span><span class="ot-stop-name">Poděbrady, žel. st.</span></div>
+          ` : '';
+          el.innerHTML = `
+            <div class="ot-journey-card">
+              <div class="ot-journey-header">
+                <div class="ot-times"><span class="ot-time-main">18:55</span><span class="ot-time-arrow">→</span><span class="ot-time-main">20:50</span></div>
+                <div class="ot-summary">
+                  <span class="ot-meta-pill">${ci('clock')}1h 55 min</span>
+                  <span class="ot-meta-pill">${ci('arrow_left_right')}${isCs ? 'Přímý' : 'Direct'}</span>
+                  <span class="ot-sys-pill iredo">IREDO</span>
+                  <span class="ot-sys-pill pid">PID</span>
+                </div>
+              </div>
+              <div class="ot-legs-wrap">
+                <div class="ot-leg-card">
+                  <div class="ot-leg-head">
+                    <div class="ot-leg-title">
+                      ${ci('bus', 'ot-icon ot-mode-ic')}
+                      <span class="ot-line-badge">Bus 425</span>
+                      <span class="ot-delay-badge">+2 min</span>
+                      <span class="ot-headsign">${isCs ? 'směr' : 'towards'} Praha, Černý Most</span>
+                    </div>
+                    <button type="button" class="ot-stops-btn" id="toggle-stops">${ci('chevron_down')}${isCs ? 'Zastávky' : 'Stops'}</button>
+                  </div>
+                  <div class="ot-stops-list">
+                    <div class="ot-stop-row"><span class="ot-stop-t">18:55</span><span class="ot-dot"></span><span class="ot-stop-name">Dvůr Králové n. L., pošta</span><span class="ot-stop-meta"><span class="ot-plat">1</span><span class="ot-zone">I410</span></span></div>
+                    ${inter}
+                    <div class="ot-stop-row"><span class="ot-stop-t">20:50</span><span class="ot-dot"></span><span class="ot-stop-name">Praha, Černý Most</span><span class="ot-stop-meta"><span class="ot-plat">V1</span><span class="ot-zone">0,1,B</span></span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="ot-fares-footer"><div class="ot-fares-btn">${ci('ticket')}${isCs ? 'Zobrazit jízdné' : 'Show fares'}</div></div>
+            </div>
+          `;
+          document.getElementById('toggle-stops')?.addEventListener('click', () => { stopsOpen = !stopsOpen; renderShowcase(); });
+        } else if (tab === 'planner') {
+          const deFlag = `<svg class="ot-flag" viewBox="0 0 18 12" aria-label="DE"><rect width="18" height="4" fill="#101012"/><rect y="4" width="18" height="4" fill="#ff002b"/><rect y="8" width="18" height="4" fill="#ffd000"/></svg>`;
+          el.innerHTML = `
+            <div class="ot-planner-row">
+              <div class="ot-drag-handle">${ci('arrow_down_up')}</div>
+              <div class="ot-leg-card">
+                <div class="ot-leg-head">
+                  <div class="ot-leg-title">${ci('bus', 'ot-icon ot-mode-ic')}<span class="ot-line-badge">FlixBus 901</span><span class="ot-country-tag">CZ</span></div>
+                  <span class="ot-headsign">2h 10 min</span>
+                </div>
+                <div class="ot-stops-list">
+                  <div class="ot-stop-row"><span class="ot-stop-t">04:00</span><span class="ot-dot"></span><span class="ot-stop-name">Praha, hl. nádraží</span></div>
+                  <div class="ot-stop-row"><span class="ot-stop-t">06:10</span><span class="ot-dot"></span><span class="ot-stop-name">Dresden Hbf ${deFlag}</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="ot-layover-row"><span class="ot-layover-dot"></span><span>${isCs ? 'Přestup 2h 00 min | Dresden Hbf' : '2h 00 min transfer | Dresden Hbf'}</span></div>
+            <div class="ot-planner-row">
+              <div class="ot-drag-handle">${ci('arrow_down_up')}</div>
+              <div class="ot-leg-card">
+                <div class="ot-leg-head">
+                  <div class="ot-leg-title">${ci('bus', 'ot-icon ot-mode-ic')}<span class="ot-line-badge">FlixBus 023</span><span class="ot-country-tag">NL</span></div>
+                  <span class="ot-headsign">10h 00 min</span>
+                </div>
+                <div class="ot-stops-list">
+                  <div class="ot-stop-row"><span class="ot-stop-t">08:10</span><span class="ot-dot"></span><span class="ot-stop-name">Dresden Hbf ${deFlag}</span></div>
+                  <div class="ot-stop-row"><span class="ot-stop-t">18:10</span><span class="ot-dot"></span><span class="ot-stop-name">Venlo</span></div>
+                </div>
+              </div>
+            </div>
+          `;
+        } else {
+          const isM1 = metroLine === 'C';
+          const accent = metroLine === 'A' ? '#00ff66' : metroLine === 'B' ? '#ffd000' : '#ff002b';
+          const cars = isM1
+            ? [{ num: '5', ser: 'M1.1', t: 'cab_rear' }, { num: '4', ser: 'M1.2', t: 'mid' }, { num: '3', ser: 'M1.3', t: 'mid' }, { num: '2', ser: 'M1.2', t: 'mid' }, { num: '1', ser: 'M1.1', t: 'cab_front' }]
+            : [{ num: '5', ser: '2Mt', t: 'cab_rear' }, { num: '4', ser: '4Mt', t: 'mid' }, { num: '3', ser: '3Mt', t: 'mid' }, { num: '2', ser: '4Mt', t: 'mid' }, { num: '1', ser: '2Mt', t: 'cab_front' }];
+          const activeCar = cars[metroCarIdx] || cars[4];
+          const posMap = isCs ? { window: 'U okna', aisle: 'Ulička', solo: 'Samostatné' } : { window: 'Window', aisle: 'Aisle', solo: 'Solo' };
+          const dirText = (f) => (f === 'down' || f === 'up') ? (isCs ? 'Bokem do uličky' : 'Facing aisle') : (f === 'forward' ? (isCs ? 'Po směru →' : 'Forward →') : (isCs ? 'Proti směru ←' : 'Backward ←'));
+          const insp = seatSel
+            ? `<span class="ot-seat-pill">${isCs ? 'Místo' : 'Seat'} ${seatSel.num}</span><span>${posMap[seatSel.pos] || ''} | ${dirText(seatSel.facing)}</span>`
+            : `${ci('armchair')}<span>${isCs ? 'Klepni na sedadlo, vůz nebo linku metra' : 'Click any seat, car, or metro line'}</span>`;
+
+          el.innerHTML = `
+            <div class="ot-comp-card" style="--car-accent:${accent}">
+              <div class="ot-comp-head">
+                <span class="ot-comp-title">Metro ${metroLine} | ${isM1 ? 'Siemens M1' : 'Škoda 81-71M'}</span>
+                <div class="ot-line-switcher">
+                  <button type="button" class="ot-metro-pill${metroLine === 'A' ? ' active-a' : ''}" data-line="A">A</button>
+                  <button type="button" class="ot-metro-pill${metroLine === 'B' ? ' active-b' : ''}" data-line="B">B</button>
+                  <button type="button" class="ot-metro-pill${metroLine === 'C' ? ' active-c' : ''}" data-line="C">C</button>
+                </div>
+              </div>
+              <div class="ot-car-strip">
+                ${cars.map((c, idx) => `<button type="button" class="ot-car-btn${idx === metroCarIdx ? ' active' : ''}" data-idx="${idx}"><span class="ot-car-num">${c.num}</span><span class="ot-car-ser">${c.ser}</span></button>`).join('')}
+              </div>
+              ${buildMetroSvg(metroLine, activeCar.t)}
+              <div class="ot-seat-inspector">${insp}</div>
+            </div>
+          `;
+          el.querySelectorAll('.ot-metro-pill').forEach(b => b.addEventListener('click', () => { metroLine = b.dataset.line; seatSel = null; renderShowcase(); }));
+          el.querySelectorAll('.ot-car-btn').forEach(b => b.addEventListener('click', () => { metroCarIdx = Number(b.dataset.idx); seatSel = null; renderShowcase(); }));
+          el.querySelectorAll('.seat-node').forEach(n => n.addEventListener('click', () => { seatSel = { num: Number(n.dataset.seat), pos: n.dataset.pos, facing: n.dataset.facing }; renderShowcase(); }));
+        }
+      }
+
+      function applyLang(next) {
+        lang = next === 'cs' ? 'cs' : 'en';
+        document.documentElement.lang = lang;
+        const t = dict[lang];
+        document.querySelectorAll('[data-i18n]').forEach(el => {
+          const k = el.getAttribute('data-i18n');
+          if (t[k]) el.textContent = t[k];
+        });
+        document.querySelectorAll('.lang-btn').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang ? 'true' : 'false'));
+        renderShowcase();
+        try { localStorage.setItem('opentransit_about_lang', lang); } catch {}
+      }
+
+      document.querySelectorAll('.lang-btn').forEach(b => b.addEventListener('click', () => applyLang(b.dataset.lang)));
+      document.querySelectorAll('.showcase-tab').forEach(b => b.addEventListener('click', () => {
+        tab = b.dataset.tab;
+        document.querySelectorAll('.showcase-tab').forEach(x => x.setAttribute('aria-selected', x.dataset.tab === tab ? 'true' : 'false'));
+        renderShowcase();
+      }));
+
+      let saved = null;
+      try { saved = localStorage.getItem('opentransit_about_lang') || localStorage.getItem('opentransit_lang'); } catch {}
+      if (!saved && navigator.language && navigator.language.toLowerCase().startsWith('cs')) saved = 'cs';
+      applyLang(saved || 'en');
+    })();
+  </script>
+</body>
+</html>
