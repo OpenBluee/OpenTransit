@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /about
+Disallow: /edit-layout
+Disallow: /api/
+
+Sitemap: https://transit.open-blue.eu/sitemap.xml
