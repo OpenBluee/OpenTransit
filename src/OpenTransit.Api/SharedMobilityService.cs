@@ -49,7 +49,7 @@ public sealed class SharedMobilityService(IHttpClientFactory httpFactory) : Back
         try {
             HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
             using HttpRequestMessage req = new(HttpMethod.Get, NextbikeCzUrl);
-            req.Headers.UserAgent.ParseAdd("OpenTransit/1.10 (+https://opentransit.tadeasnosek.cz)");
+            req.Headers.UserAgent.ParseAdd("OpenTransit/1.10 (+https://transit.open-blue.eu)");
             using HttpResponseMessage resp = await http.SendAsync(req, ct);
             if (!resp.IsSuccessStatusCode) return;
 

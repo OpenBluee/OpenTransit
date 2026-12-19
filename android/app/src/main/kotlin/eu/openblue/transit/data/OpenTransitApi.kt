@@ -9,7 +9,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 class OpenTransitApi(
-    private val baseUrl: String = "https://opentransit.tadeasnosek.cz"
+    private val baseUrl: String = "https://transit.open-blue.eu"
 ) {
     @Volatile
     var countryCode: String = "cz"

@@ -40,7 +40,7 @@ data class OfflineLocalInfo(
  * Uses FileChannel.map(READ_ONLY) so the 120 MB timetable consumes almost zero Java heap.
  */
 object OfflineTimetableEngine {
-    private const val BASE_URL = "https://opentransit.tadeasnosek.cz"
+    private const val BASE_URL = "https://transit.open-blue.eu"
     private const val CITY_INDEX_OFFSET = 10_000_000L
     private const val HEADER_SIZE = 32
     private const val STOP_SIZE = 18

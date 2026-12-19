@@ -30,7 +30,7 @@ public sealed class DisruptionService : BackgroundService {
     public DisruptionService(ILogger<DisruptionService> logger) {
         _logger = logger;
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("OpenTransit/1.12 (+https://opentransit.tadeasnosek.cz)");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("OpenTransit/1.12 (+https://transit.open-blue.eu)");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {

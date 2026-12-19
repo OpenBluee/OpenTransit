@@ -641,7 +641,7 @@ app.MapGet("/api/walk-route", async (
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(5));
         using HttpRequestMessage req = new(HttpMethod.Get, url);
-        req.Headers.UserAgent.ParseAdd("OpenTransit/1.8 (+https://opentransit.tadeasnosek.cz)");
+        req.Headers.UserAgent.ParseAdd("OpenTransit/1.8 (+https://transit.open-blue.eu)");
         using HttpResponseMessage resp = await http.SendAsync(req, cts.Token);
         if (!resp.IsSuccessStatusCode) {
             return Results.Ok(fallback);

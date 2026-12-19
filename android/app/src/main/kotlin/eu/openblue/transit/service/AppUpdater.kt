@@ -14,7 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object AppUpdater {
-    private const val BASE_URL = "https://opentransit.tadeasnosek.cz"
+    private const val BASE_URL = "https://transit.open-blue.eu"
 
     fun getInstalledVersionCode(context: Context): Int {
         return try {
