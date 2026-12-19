@@ -632,88 +632,83 @@
       font-weight: 700;
     }
 
-    /* Roadmap */
-    .shipped-bar {
-      background: var(--surface);
-      border: 1px solid var(--border-strong);
-      border-left: 5px solid var(--green);
-      padding: 14px 18px;
-      margin-bottom: 18px;
-    }
-
-    .shipped-k {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      background: var(--green);
-      color: #101012;
-      padding: 2px 7px;
-      margin-bottom: 7px;
-    }
-
-    .shipped-v {
-      font-size: 13px;
-      color: var(--text-2);
-      line-height: 1.6;
-    }
-
-    .roadmap-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 1px;
-      background: var(--border-strong);
-      border: 1px solid var(--border-strong);
-    }
-
-    .roadmap-col {
-      background: var(--surface);
-      padding: 18px 18px 20px;
-      border-top: 4px solid var(--blue);
+    /* Roadmap: clean transit-style vertical line with circular station points */
+    .rm-timeline {
+      position: relative;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      padding-left: 28px;
     }
 
-    .roadmap-col.next { border-top-color: var(--orange); }
-    .roadmap-col.exploring { border-top-color: var(--sky); }
+    .rm-timeline::before {
+      content: "";
+      position: absolute;
+      left: 7px;
+      top: 10px;
+      bottom: 10px;
+      width: 2px;
+      background: var(--border-strong);
+    }
 
-    .roadmap-badge {
-      align-self: flex-start;
-      font-size: 11px;
+    .rm-point {
+      position: relative;
+      padding: 0 0 24px 0;
+    }
+
+    .rm-point:last-child {
+      padding-bottom: 0;
+    }
+
+    .rm-dot {
+      position: absolute;
+      left: -28px;
+      top: 4px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--blue);
+      border: 3px solid var(--bg);
+      z-index: 1;
+    }
+
+    .rm-point.shipped .rm-dot { background: var(--green); }
+    .rm-point.now .rm-dot { background: var(--blue); }
+    .rm-point.next .rm-dot { background: var(--orange); }
+    .rm-point.exploring .rm-dot { background: var(--sky); }
+
+    .rm-head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .rm-tag {
+      font-size: 10.5px;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      padding: 3px 8px;
+      padding: 2px 7px;
       background: var(--blue);
       color: #ffffff;
     }
 
-    .roadmap-col.next .roadmap-badge { background: var(--orange); color: var(--orange-ink); }
-    .roadmap-col.exploring .roadmap-badge { background: var(--sky); color: #101012; }
+    .rm-point.shipped .rm-tag { background: var(--green); color: #101012; }
+    .rm-point.next .rm-tag { background: var(--orange); color: var(--orange-ink); }
+    .rm-point.exploring .rm-tag { background: var(--sky); color: #101012; }
 
-    .rm-item {
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
-    }
-
-    .rm-item:first-of-type {
-      padding-top: 2px;
-      border-top: 0;
-    }
-
-    .rm-item h3 {
-      font-size: 14.5px;
+    .rm-point h3 {
+      font-size: 15.5px;
       font-weight: 750;
       color: var(--text);
-      margin-bottom: 4px;
     }
 
-    .rm-item p {
-      font-size: 13px;
+    .rm-point p {
+      font-size: 13.5px;
       color: var(--text-2);
       line-height: 1.55;
+      max-width: 64ch;
     }
 
     /* Footer */
@@ -744,7 +739,7 @@
     @media (max-width: 860px) {
       .grid-2 { grid-template-columns: 1fr; gap: 18px; }
       .hero-logo { width: 96px; height: 96px; }
-      .facts-strip, .feature-grid, .cols-3, .roadmap-grid { grid-template-columns: 1fr; }
+      .facts-strip, .feature-grid, .cols-3 { grid-template-columns: 1fr; }
       .band { padding: 40px 18px; }
     }
 
@@ -904,58 +899,88 @@
     <section id="roadmap" class="band">
       <div class="grid-2">
         <div><h2 class="section-label" data-i18n="sec_roadmap">Roadmap</h2></div>
-        <div>
-          <div class="shipped-bar">
-            <span class="shipped-k" data-i18n="rm_shipped_k">Already shipped</span>
-            <p class="shipped-v" data-i18n="rm_shipped_v">
+        <div class="rm-timeline">
+          <div class="rm-point shipped">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_shipped_k">Already shipped</span>
+              <h3 data-i18n="rm_s_t">Core routing, offline Android, fares &amp; vehicle layouts</h3>
+            </div>
+            <p data-i18n="rm_shipped_v">
               Custom .NET CSA router | CZ &amp; NL + cross-border feeds | Full offline routing on Android | Home &amp; Work quick stops + favorites | Nextbike shared mobility | Regional fare calculators | Train, Prague Metro (81-71M &amp; M1) &amp; double-decker bus layouts | Cross-border trip planner with App Links | GPS dropout recovery &amp; full-trip notifications
             </p>
           </div>
 
-          <div class="roadmap-grid">
-            <div class="roadmap-col now">
-              <span class="roadmap-badge" data-i18n="rm_now">Now</span>
-              <div class="rm-item">
-                <h3 data-i18n="rm_n1_t">Community connection reports</h3>
-                <p data-i18n="rm_n1_d">Account-free passenger alerts right on any connection: unannounced disturbances, broken Wi-Fi, sockets or AC, crowding, and last-minute platform changes.</p>
-              </div>
-              <div class="rm-item">
-                <h3 data-i18n="rm_n2_t">More vehicle layouts</h3>
-                <p data-i18n="rm_n2_d">Trams (15T, T3, regional trams), additional rail units, and a smoother community submission flow for bus and double-decker diagrams.</p>
-              </div>
-              <div class="rm-item">
-                <h3 data-i18n="rm_n3_t">Live vehicle markers on map</h3>
-                <p data-i18n="rm_n3_d">Real-time moving train, bus, and tram markers directly on the interactive route and departure map using the backend GTFS-RT vehicle feeds.</p>
-              </div>
+          <div class="rm-point now">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_now">Now</span>
+              <h3 data-i18n="rm_n1_t">Community connection reports</h3>
             </div>
+            <p data-i18n="rm_n1_d">Account-free passenger alerts right on any connection: unannounced disturbances, broken Wi-Fi, sockets or AC, crowding, and last-minute platform changes.</p>
+          </div>
 
-            <div class="roadmap-col next">
-              <span class="roadmap-badge" data-i18n="rm_next">Next</span>
-              <div class="rm-item">
-                <h3 data-i18n="rm_x1_t">More European countries</h3>
-                <p data-i18n="rm_x1_d">Expanding national GTFS feeds and cross-border corridors into Slovakia, Germany, Austria, and Poland.</p>
-              </div>
-              <div class="rm-item">
-                <h3 data-i18n="rm_x2_t">Docker &amp; one-command self-hosting</h3>
-                <p data-i18n="rm_x2_d">Official Dockerfile and Docker Compose stack with scheduled GTFS recompilation and zero-downtime timetable reloads.</p>
-              </div>
-              <div class="rm-item">
-                <h3 data-i18n="rm_x3_t">Proactive commute delay alerts</h3>
-                <p data-i18n="rm_x3_d">Automatic notifications when one of your saved favorite routes is delayed or disrupted, plus simple sync of saved places between Web and Android.</p>
-              </div>
+          <div class="rm-point now">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_now">Now</span>
+              <h3 data-i18n="rm_n2_t">More vehicle layouts</h3>
             </div>
+            <p data-i18n="rm_n2_d">Trams (15T, T3, regional trams), additional rail units, and a smoother community submission flow for bus and double-decker diagrams.</p>
+          </div>
 
-            <div class="roadmap-col exploring">
-              <span class="roadmap-badge" data-i18n="rm_exp">Exploring</span>
-              <div class="rm-item">
-                <h3 data-i18n="rm_e1_t">Smarter tunnel tracking &amp; Wear OS</h3>
-                <p data-i18n="rm_e1_d">Sensor and dead-reckoning smoothing in deep underground stretches, vibration exit-stop alarms, and a Wear OS companion for glanceable transfers.</p>
-              </div>
-              <div class="rm-item">
-                <h3 data-i18n="rm_e2_t">Multi-country offline packs</h3>
-                <p data-i18n="rm_e2_d">Extending the existing Android offline routing engine so multiple downloaded country and region packs work side-by-side.</p>
-              </div>
+          <div class="rm-point now">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_now">Now</span>
+              <h3 data-i18n="rm_n3_t">Live vehicle markers on map</h3>
             </div>
+            <p data-i18n="rm_n3_d">Real-time moving train, bus, and tram markers directly on the interactive route and departure map using the backend GTFS-RT vehicle feeds.</p>
+          </div>
+
+          <div class="rm-point next">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_next">Next</span>
+              <h3 data-i18n="rm_x1_t">More European countries</h3>
+            </div>
+            <p data-i18n="rm_x1_d">Expanding national GTFS feeds and cross-border corridors into Slovakia, Germany, Austria, and Poland.</p>
+          </div>
+
+          <div class="rm-point next">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_next">Next</span>
+              <h3 data-i18n="rm_x2_t">Docker &amp; one-command self-hosting</h3>
+            </div>
+            <p data-i18n="rm_x2_d">Official Dockerfile and Docker Compose stack with scheduled GTFS recompilation and zero-downtime timetable reloads.</p>
+          </div>
+
+          <div class="rm-point next">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_next">Next</span>
+              <h3 data-i18n="rm_x3_t">Proactive commute delay alerts</h3>
+            </div>
+            <p data-i18n="rm_x3_d">Automatic notifications when one of your saved favorite routes is delayed or disrupted, plus simple sync of saved places between Web and Android.</p>
+          </div>
+
+          <div class="rm-point exploring">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_exp">Exploring</span>
+              <h3 data-i18n="rm_e1_t">Smarter tunnel tracking &amp; Wear OS</h3>
+            </div>
+            <p data-i18n="rm_e1_d">Sensor and dead-reckoning smoothing in deep underground stretches, vibration exit-stop alarms, and a Wear OS companion for glanceable transfers.</p>
+          </div>
+
+          <div class="rm-point exploring">
+            <span class="rm-dot" aria-hidden="true"></span>
+            <div class="rm-head">
+              <span class="rm-tag" data-i18n="rm_exp">Exploring</span>
+              <h3 data-i18n="rm_e2_t">Multi-country offline packs</h3>
+            </div>
+            <p data-i18n="rm_e2_d">Extending the existing Android offline routing engine so multiple downloaded country and region packs work side-by-side.</p>
           </div>
         </div>
       </div>
@@ -1052,6 +1077,7 @@
           t3_d: 'Track an entire multi-leg planned trip with transfers in a single persistent notification, plus Android home-screen widgets for live trips and next departures.',
           sec_roadmap: 'Roadmap',
           rm_shipped_k: 'Already shipped',
+          rm_s_t: 'Core routing, offline Android, fares & vehicle layouts',
           rm_shipped_v: 'Custom .NET CSA router | CZ & NL + cross-border feeds | Full offline routing on Android | Home & Work quick stops + favorites | Nextbike shared mobility | Regional fare calculators | Train, Prague Metro (81-71M & M1) & double-decker bus layouts | Cross-border trip planner with App Links | GPS dropout recovery & full-trip notifications',
           rm_now: 'Now',
           rm_next: 'Next',
@@ -1122,6 +1148,7 @@
           t3_d: 'Jediná notifikace, která plynule sleduje celou naplánovanou cestu včetně přestupů, doplněná o widgety na plochu Androidu.',
           sec_roadmap: 'Plán vývoje',
           rm_shipped_k: 'Už hotovo a v provozu',
+          rm_s_t: 'Vyhledávání, offline Android, tarify a plánky vozidel',
           rm_shipped_v: 'Vlastní .NET CSA vyhledávač | CZ, NL a přeshraniční data | Plné offline vyhledávání v Androidu | Domov, Práce a oblíbené trasy | Sdílená kola Nextbike | Regionální tarify | Plánky vlaků, pražského metra (81-71M a M1) i patrových autobusů | Přeshraniční plánovač s App Links | Obnova po výpadku GPS a sledování celé cesty',
           rm_now: 'Teď',
           rm_next: 'Další',
