@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenTransit vs IDOS, PID Lítačka, Google Maps &amp; Transitous</title>
+  <meta name="description" content="Honest side-by-side comparison of OpenTransit against IDOS, PID Lítačka, Google Maps, and Transitous — features, 50-route benchmarks, offline routing, privacy, and vehicle layouts." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0044ff" />
+  <link rel="canonical" href="https://transit.open-blue.eu/compare" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="OpenTransit" />
+  <meta property="og:title" content="OpenTransit vs IDOS, PID Lítačka, Google Maps &amp; Transitous" />
+  <meta property="og:description" content="Side-by-side feature matrix, real 50-route benchmarks, and why OpenTransit is faster, cleaner, offline-capable, and open-source." />
+  <meta property="og:url" content="https://transit.open-blue.eu/compare" />
+  <meta property="og:image" content="https://transit.open-blue.eu/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:locale" content="cs_CZ" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OpenTransit vs IDOS, PID Lítačka, Google Maps &amp; Transitous" />
+  <meta name="twitter:description" content="Side-by-side feature matrix, real 50-route benchmarks, and why OpenTransit is faster, cleaner, offline-capable, and open-source." />
+  <meta name="twitter:image" content="https://transit.open-blue.eu/og-image.png" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "OpenBlue", "item": "https://open-blue.eu/" },
+        { "@type": "ListItem", "position": 2, "name": "OpenTransit", "item": "https://transit.open-blue.eu/" },
+        { "@type": "ListItem", "position": 3, "name": "About", "item": "https://transit.open-blue.eu/about" },
+        { "@type": "ListItem", "position": 4, "name": "Compare", "item": "https://transit.open-blue.eu/compare" }
+      ]
+    }
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0e0e10;
+      --surface: #151518;
+      --surface-2: #1c1c21;
+      --border: #25252c;
+      --border-strong: #32323c;
+      --text: #f3f3f6;
+      --text-2: #b4b4c2;
+      --text-3: #838392;
+      --blue: #0044ff;
+      --blue-bright: #4d80ff;
+      --orange: #ff5514;
+      --orange-ink: #101012;
+      --green: #00ff66;
+      --red: #ff002b;
+      --yellow: #ffd000;
+      --sky: #008cff;
+      --max-w: 1120px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(14, 14, 16, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 750;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sep { color: var(--orange); font-weight: 800; }
+    .brand-sub { color: var(--text-3); font-size: 13px; font-weight: 600; }
+
+    .nav { display: flex; align-items: center; gap: 18px; }
+    .nav a { color: var(--text-2); text-decoration: none; font-size: 13.5px; font-weight: 600; }
+    .nav a:hover { color: var(--blue-bright); }
+
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+
+    .lang-switch { display: inline-flex; background: var(--surface); border: 1px solid var(--border-strong); }
+    .lang-btn { background: transparent; color: var(--text-2); border: 0; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .lang-btn[aria-pressed="true"] { background: var(--blue); color: #ffffff; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 11px 18px;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .btn-sm { padding: 8px 14px; font-size: 13px; }
+    .btn-primary { background: var(--blue); color: #ffffff; }
+    .btn-primary:hover { background: #1a58ff; }
+    .btn-ghost { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
+    .btn-ghost:hover { border-color: var(--blue); color: #ffffff; }
+
+    /* Frame */
+    .page-frame {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      border-inline: 1px solid var(--border);
+    }
+
+    .band {
+      border-bottom: 1px solid var(--border);
+      padding: 52px 28px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 196px minmax(0, 1fr);
+      gap: 32px;
+      align-items: start;
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 750;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text);
+      padding: 4px 8px;
+      background: var(--surface-2);
+      border-left: 3px solid var(--blue);
+      display: inline-block;
+    }
+
+    .section-label.orange { border-left-color: var(--orange); }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--blue-bright);
+      text-decoration: none;
+      margin-bottom: 16px;
+    }
+    .back-link:hover { text-decoration: underline; }
+
+    h1 {
+      font-size: clamp(1.9rem, 4vw, 2.85rem);
+      font-weight: 750;
+      line-height: 1.09;
+      letter-spacing: -0.03em;
+      max-width: 24ch;
+    }
+
+    .lead {
+      margin-top: 16px;
+      font-size: 15.5px;
+      line-height: 1.65;
+      color: var(--text-2);
+      max-width: 62ch;
+    }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+
+    /* Comparison table */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 680px;
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 12px 13px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    th:last-child, td:last-child { border-right: 0; }
+    tr:last-child td { border-bottom: 0; }
+
+    thead th {
+      background: var(--surface-2);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-2);
+    }
+
+    thead th.ot-col {
+      background: var(--blue);
+      color: #ffffff;
+    }
+
+    tbody td.ot-col {
+      background: rgba(0, 68, 255, 0.08);
+      font-weight: 650;
+      color: var(--text);
+    }
+
+    tbody td:first-child {
+      font-weight: 650;
+      color: var(--text);
+      width: 28%;
+    }
+
+    .pill {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 7px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+
+    .pill.yes { background: var(--green); color: #101012; }
+    .pill.part { background: var(--yellow); color: #101012; }
+    .pill.no { background: #26262f; color: #9a9aa8; }
+    .pill.ot { background: var(--blue); color: #ffffff; }
+
+    .cell-note {
+      display: block;
+      margin-top: 3px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-3);
+    }
+
+    /* Benchmarks */
+    .bench-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border-strong);
+      border: 1px solid var(--border-strong);
+    }
+
+    .bench-card {
+      background: var(--surface);
+      padding: 20px 22px;
+      border-top: 4px solid var(--blue);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .bench-card.nl { border-top-color: var(--orange); }
+
+    .bench-title {
+      font-size: 16px;
+      font-weight: 750;
+    }
+
+    .bench-sub {
+      font-size: 12.5px;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+
+    .stat-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .stat-box {
+      background: #101013;
+      border: 1px solid var(--border);
+      padding: 10px 11px;
+    }
+
+    .stat-val {
+      display: block;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bench-card .stat-val.hi { color: var(--green); }
+
+    .stat-lbl {
+      display: block;
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--text-3);
+      font-weight: 600;
+    }
+
+    .bench-note {
+      font-size: 12.5px;
+      color: var(--text-2);
+      line-height: 1.55;
+    }
+
+    /* Why better cards */
+    .reasons-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border-strong);
+      border: 1px solid var(--border-strong);
+    }
+
+    .reason-cell {
+      background: var(--surface);
+      padding: 20px 22px;
+      border-top: 3px solid var(--blue);
+    }
+
+    .reason-cell:nth-child(even) { border-top-color: var(--orange); }
+    .reason-num {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 6px;
+      background: var(--blue);
+      color: #ffffff;
+      margin-bottom: 8px;
+    }
+    .reason-cell:nth-child(even) .reason-num { background: var(--orange); color: var(--orange-ink); }
+    .reason-cell h3 { font-size: 15.5px; font-weight: 750; margin-bottom: 6px; }
+    .reason-cell p { font-size: 13.5px; color: var(--text-2); line-height: 1.6; }
+
+    /* Tradeoffs honesty box */
+    .honesty-box {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-left: 5px solid var(--orange);
+      padding: 18px 20px;
+    }
+    .honesty-box h3 { font-size: 15px; font-weight: 750; margin-bottom: 6px; }
+    .honesty-box p { font-size: 13.5px; color: var(--text-2); line-height: 1.6; max-width: 68ch; }
+
+    /* Footer */
+    .footer {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      padding: 26px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text-3);
+    }
+    .footer-links { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .footer-links a { color: var(--text-2); text-decoration: none; font-weight: 650; }
+    .footer-links a:hover { color: var(--blue-bright); }
+    .sep { color: var(--orange); font-weight: 800; }
+
+    @media (max-width: 860px) {
+      .grid-2 { grid-template-columns: 1fr; gap: 18px; }
+      .bench-grid, .reasons-grid { grid-template-columns: 1fr; }
+      .band { padding: 38px 18px; }
+    }
+    @media (max-width: 640px) {
+      .nav { display: none; }
+      .page-frame { border-inline: 0; }
+      .stat-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <img src="/logo.svg" alt="" width="24" height="24" />
+        <span>OpenTransit</span>
+        <span class="brand-sep" aria-hidden="true">|</span>
+        <span class="brand-sub" data-i18n="top_sub">Compare</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="/about" data-i18n="nav_about">About</a>
+        <a href="#matrix" data-i18n="nav_matrix">Matrix</a>
+        <a href="#benchmarks" data-i18n="nav_bench">Benchmarks</a>
+        <a href="#why" data-i18n="nav_why">Why OpenTransit</a>
+      </nav>
+
+      <div class="top-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+          <button type="button" class="lang-btn" data-lang="cs" aria-pressed="true">CZ</button>
+        </div>
+        <a class="btn btn-primary btn-sm" href="/" data-i18n="open_app">Open app →</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-frame">
+    <!-- Hero -->
+    <section class="band">
+      <div class="grid-2">
+        <div>
+          <span class="section-label orange" data-i18n="hero_label">Comparison</span>
+        </div>
+        <div>
+          <a class="back-link" href="/about" data-i18n="back_about">← Back to About OpenTransit</a>
+          <h1 data-i18n="hero_title">OpenTransit vs IDOS, PID Lítačka, Google Maps &amp; Transitous.</h1>
+          <p class="lead" data-i18n="hero_lead">
+            Why build another transit app when IDOS and Google Maps already exist? Because everyday riders deserve a fast, ad-free, open-source tool that works offline, recovers when GPS drops in tunnels, shows actual train and metro layouts, and spans across borders without lock-in.
+          </p>
+          <div class="actions">
+            <a class="btn btn-primary" href="/" data-i18n="cta_try">Try OpenTransit →</a>
+            <a class="btn btn-ghost" href="/about#roadmap" data-i18n="cta_roadmap">View roadmap</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Feature Matrix -->
+    <section id="matrix" class="band">
+      <div class="grid-2">
+        <div><h2 class="section-label" data-i18n="sec_matrix">Feature matrix</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="col_feature">Feature</th>
+                <th class="ot-col">OpenTransit</th>
+                <th>IDOS</th>
+                <th>PID Lítačka</th>
+                <th>Google Maps</th>
+                <th>Transitous</th>
+              </tr>
+            </thead>
+            <tbody id="matrix-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real Benchmarks -->
+    <section id="benchmarks" class="band">
+      <div class="grid-2">
+        <div><h2 class="section-label orange" data-i18n="sec_bench">50-route benchmarks</h2></div>
+        <div>
+          <div class="bench-grid">
+            <article class="bench-card">
+              <div>
+                <h3 class="bench-title" data-i18n="b1_t">Czechia: OpenTransit vs IDOS</h3>
+                <p class="bench-sub" data-i18n="b1_s">50 real-world routes | Rail, rural buses, urban MHD, night &amp; cross-country</p>
+              </div>
+              <div class="stat-row">
+                <div class="stat-box">
+                  <span class="stat-val hi">50 / 50</span>
+                  <span class="stat-lbl" data-i18n="b1_m1">OT succeeded (IDOS 45/50)</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-val hi">30 : 11</span>
+                  <span class="stat-lbl" data-i18n="b1_m2">Head-to-head wins (9 ties)</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-val">0</span>
+                  <span class="stat-lbl" data-i18n="b1_m3">Timeouts or failed stops</span>
+                </div>
+              </div>
+              <p class="bench-note" data-i18n="b1_n">
+                Async regional tariff calculation keeps routing non-blocking, while reverse latest-departure trimming removes wasted transfer waits.
+              </p>
+            </article>
+
+            <article class="bench-card nl">
+              <div>
+                <h3 class="bench-title" data-i18n="b2_t">Netherlands: OpenTransit vs Transitous</h3>
+                <p class="bench-sub" data-i18n="b2_s">50 Dutch routes | HSL, NS Intercity, Sprinter, regional &amp; urban OV</p>
+              </div>
+              <div class="stat-row">
+                <div class="stat-box">
+                  <span class="stat-val hi">47 / 50</span>
+                  <span class="stat-lbl" data-i18n="b2_m1">OT succeeded (MOTIS 43/50)</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-val hi">32 : 4</span>
+                  <span class="stat-lbl" data-i18n="b2_m2">Head-to-head wins (14 ties)</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-val">790 ms</span>
+                  <span class="stat-lbl" data-i18n="b2_m3">Median vs 1,879 ms MOTIS</span>
+                </div>
+              </div>
+              <p class="bench-note" data-i18n="b2_n">
+                Compiled directly from the full 16.69M-connection OVapi Dutch GTFS feed with cross-border coach and rail corridors.
+              </p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Why it's better -->
+    <section id="why" class="band">
+      <div class="grid-2">
+        <div><h2 class="section-label" data-i18n="sec_why">Why it's better</h2></div>
+        <div class="reasons-grid">
+          <div class="reason-cell">
+            <span class="reason-num">01</span>
+            <h3 data-i18n="r1_t">No ads, no trackers, no bloat</h3>
+            <p data-i18n="r1_d">IDOS is cluttered with banner ads, popups, and tracking scripts. OpenTransit opens straight to search with zero ads, zero telemetry, and no mandatory sign-in.</p>
+          </div>
+
+          <div class="reason-cell">
+            <span class="reason-num">02</span>
+            <h3 data-i18n="r2_t">Full offline routing on Android</h3>
+            <p data-i18n="r2_d">Download the compiled timetable directly to your phone and search real routes in rural dead zones, basements, or abroad without mobile data.</p>
+          </div>
+
+          <div class="reason-cell">
+            <span class="reason-num">03</span>
+            <h3 data-i18n="r3_t">Live GPS tracking built for tunnels</h3>
+            <p data-i18n="r3_d">Automatically detects your train or bus, lets you pick your exit stop, recovers cleanly when GPS drops out in tunnels, and chains an entire multi-leg trip into one notification.</p>
+          </div>
+
+          <div class="reason-cell">
+            <span class="reason-num">04</span>
+            <h3 data-i18n="r4_t">Actual train, metro &amp; bus floorplans</h3>
+            <p data-i18n="r4_d">See interactive carriage and seat layouts for ČD, RegioJet, Arriva, NS, Prague Metro (Škoda 81-71M vs Siemens M1), and custom single or double-decker coaches before boarding.</p>
+          </div>
+
+          <div class="reason-cell">
+            <span class="reason-num">05</span>
+            <h3 data-i18n="r5_t">All Czech tariffs + cross-border planning</h3>
+            <p data-i18n="r5_d">PID Lítačka stops at Prague &amp; Central Bohemia. OpenTransit combines PID, IREDO, IDOL, IDS JMK, ČD, and RegioJet fares with a drag-and-drop cross-border trip planner and 1-click link sharing.</p>
+          </div>
+
+          <div class="reason-cell">
+            <span class="reason-num">06</span>
+            <h3 data-i18n="r6_t">Open-source &amp; self-hostable</h3>
+            <p data-i18n="r6_d">Every line of the .NET CSA router, GTFS compiler, Web UI, and Jetpack Compose Android app is open source on GitHub and runs cleanly on your own VPS or home server.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Honest trade-offs -->
+    <section class="band">
+      <div class="grid-2">
+        <div><h2 class="section-label orange" data-i18n="sec_trade">Fair trade-offs</h2></div>
+        <div class="honesty-box">
+          <h3 data-i18n="tr_t">Where other tools still win today</h3>
+          <p data-i18n="tr_d">
+            OpenTransit calculates regional fares accurately, but does not sell tickets directly yet (for in-app ticket purchase, IDOS, PID Lítačka, or Můj vlak are still needed). Google Maps also remains unbeatable for worldwide POI search and countries we haven't added GTFS feeds for yet.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>OpenTransit <span class="sep">|</span> <span data-i18n="footer_by">An OpenBlue project</span></div>
+    <div class="footer-links">
+      <a href="/" data-i18n="footer_app">Launch app</a>
+      <span class="sep">|</span>
+      <a href="/about" data-i18n="nav_about">About</a>
+      <span class="sep">|</span>
+      <a href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <span class="sep">|</span>
+      <a href="https://open-blue.eu" target="_blank" rel="noopener noreferrer">open-blue.eu</a>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const dict = {
+        en: {
+          top_sub: 'Compare',
+          nav_about: 'About',
+          nav_matrix: 'Matrix',
+          nav_bench: 'Benchmarks',
+          nav_why: 'Why OpenTransit',
+          open_app: 'Open app →',
+          hero_label: 'Comparison',
+          back_about: '← Back to About OpenTransit',
+          hero_title: 'OpenTransit vs IDOS, PID Lítačka, Google Maps & Transitous.',
+          hero_lead: 'Why build another transit app when IDOS and Google Maps already exist? Because everyday riders deserve a fast, ad-free, open-source tool that works offline, recovers when GPS drops in tunnels, shows actual train and metro layouts, and spans across borders without lock-in.',
+          cta_try: 'Try OpenTransit →',
+          cta_roadmap: 'View roadmap',
+          sec_matrix: 'Feature matrix',
+          col_feature: 'Feature',
+          sec_bench: '50-route benchmarks',
+          b1_t: 'Czechia: OpenTransit vs IDOS',
+          b1_s: '50 real-world routes | Rail, rural buses, urban MHD, night & cross-country',
+          b1_m1: 'OT succeeded (IDOS 45/50)',
+          b1_m2: 'Head-to-head wins (9 ties)',
+          b1_m3: 'Timeouts or failed stops',
+          b1_n: 'Async regional tariff calculation keeps routing non-blocking, while reverse latest-departure trimming removes wasted transfer waits.',
+          b2_t: 'Netherlands: OpenTransit vs Transitous',
+          b2_s: '50 Dutch routes | HSL, NS Intercity, Sprinter, regional & urban OV',
+          b2_m1: 'OT succeeded (MOTIS 43/50)',
+          b2_m2: 'Head-to-head wins (14 ties)',
+          b2_m3: 'Median vs 1,879 ms MOTIS',
+          b2_n: 'Compiled directly from the full 16.69M-connection OVapi Dutch GTFS feed with cross-border coach and rail corridors.',
+          sec_why: "Why it's better",
+          r1_t: 'No ads, no trackers, no bloat',
+          r1_d: 'IDOS is cluttered with banner ads, popups, and tracking scripts. OpenTransit opens straight to search with zero ads, zero telemetry, and no mandatory sign-in.',
+          r2_t: 'Full offline routing on Android',
+          r2_d: 'Download the compiled timetable directly to your phone and search real routes in rural dead zones, basements, or abroad without mobile data.',
+          r3_t: 'Live GPS tracking built for tunnels',
+          r3_d: 'Automatically detects your train or bus, lets you pick your exit stop, recovers cleanly when GPS drops out in tunnels, and chains an entire multi-leg trip into one notification.',
+          r4_t: 'Actual train, metro & bus floorplans',
+          r4_d: 'See interactive carriage and seat layouts for ČD, RegioJet, Arriva, NS, Prague Metro (Škoda 81-71M vs Siemens M1), and custom single or double-decker coaches before boarding.',
+          r5_t: 'All Czech tariffs + cross-border planning',
+          r5_d: 'PID Lítačka stops at Prague & Central Bohemia. OpenTransit combines PID, IREDO, IDOL, IDS JMK, ČD, and RegioJet fares with a drag-and-drop cross-border trip planner and 1-click link sharing.',
+          r6_t: 'Open-source & self-hostable',
+          r6_d: 'Every line of the .NET CSA router, GTFS compiler, Web UI, and Jetpack Compose Android app is open source on GitHub and runs cleanly on your own VPS or home server.',
+          sec_trade: 'Fair trade-offs',
+          tr_t: 'Where other tools still win today',
+          tr_d: "OpenTransit calculates regional fares accurately, but does not sell tickets directly yet (for in-app ticket purchase, IDOS, PID Lítačka, or Můj vlak are still needed). Google Maps also remains unbeatable for worldwide POI search and countries we haven't added GTFS feeds for yet.",
+          footer_by: 'An OpenBlue project',
+          footer_app: 'Launch app'
+        },
+        cs: {
+          top_sub: 'Srovnání',
+          nav_about: 'O projektu',
+          nav_matrix: 'Tabulka',
+          nav_bench: 'Benchmarky',
+          nav_why: 'V čem je lepší',
+          open_app: 'Otevřít aplikaci →',
+          hero_label: 'Srovnání',
+          back_about: '← Zpět na O projektu OpenTransit',
+          hero_title: 'OpenTransit vs IDOS, PID Lítačka, Google Maps a Transitous.',
+          hero_lead: 'Proč stavět další vyhledávač spojení, když už existuje IDOS a Google Maps? Protože cestující si zaslouží rychlý open-source nástroj bez reklam, který funguje offline, nerozsype se při výpadku GPS v tunelu, ukáže reálné plánky vlaků a metra a zvládne cesty přes hranice.',
+          cta_try: 'Vyzkoušet OpenTransit →',
+          cta_roadmap: 'Zobrazit plán vývoje',
+          sec_matrix: 'Srovnání funkcí',
+          col_feature: 'Funkce',
+          sec_bench: 'Benchmark 50 tras',
+          b1_t: 'Česko: OpenTransit vs IDOS',
+          b1_s: '50 reálných tras | Vlaky, regionální autobusy, MHD, noční i dálkové spoje',
+          b1_m1: 'OT našlo spoj (IDOS 45/50)',
+          b1_m2: 'Výhry 1 na 1 (9 remíz)',
+          b1_m3: 'Timeouty a nenalezené zastávky',
+          b1_n: 'Asynchronní výpočet regionálních tarifů neblokuje hledání a zpětný průchod odstraní zbytečné čekání na přestupech.',
+          b2_t: 'Nizozemsko: OpenTransit vs Transitous',
+          b2_s: '50 nizozemských tras | HSL, NS Intercity, Sprinter, regiony i MHD',
+          b2_m1: 'OT našlo spoj (MOTIS 43/50)',
+          b2_m2: 'Výhry 1 na 1 (14 remíz)',
+          b2_m3: 'Medián vs 1 879 ms MOTIS',
+          b2_n: 'Kompilováno přímo z kompletního 16,69M nizozemského OVapi GTFS feedu včetně přeshraničních linek.',
+          sec_why: 'V čem je lepší',
+          r1_t: 'Bez reklam, bez trackerů, bez balastu',
+          r1_d: 'IDOS je zahlcený bannery, vyskakovacími okny a sledovacími skripty. OpenTransit otevírá rovnou hledání bez jediné reklamy, bez telemetrie a bez nutnosti přihlášení.',
+          r2_t: 'Plné offline vyhledávání v Androidu',
+          r2_d: 'Stáhneš si zkompilovaný jízdní řád přímo do telefonu a vyhledáš reálné spoje v hluchých místech, podzemí i v zahraničí bez mobilních dat.',
+          r3_t: 'Živé GPS sledování dělané do tunelů',
+          r3_d: 'Automaticky pozná tvůj vlak nebo autobus, nechá tě vybrat výstupní zastávku, spolehlivě se opraví po výpadku GPS v tunelu a spojí celou cestu s přestupy do jediné notifikace.',
+          r4_t: 'Skutečné plánky vlaků, metra a autobusů',
+          r4_d: 'Interaktivní rozmístění vozů a sedadel pro ČD, RegioJet, Arrivu, NS, pražské metro (Škoda 81-71M vs Siemens M1) i vlastní jednopodlažní a patrové autobusy.',
+          r5_t: 'Všechny české tarify + přeshraniční plánovač',
+          r5_d: 'PID Lítačka končí u Prahy a Středních Čech. OpenTransit spojuje tarify PID, IREDO, IDOL, IDS JMK, ČD i RegioJet s přeshraničním plánovačem a sdílením cesty jedním odkazem.',
+          r6_t: 'Open-source a self-hostovatelné',
+          r6_d: 'Celý .NET CSA router, GTFS kompilátor, web i Android aplikace v Jetpack Compose jsou otevřené na GitHubu a běží čistě na vlastním VPS nebo domácím serveru.',
+          sec_trade: 'Férové nevýhody',
+          tr_t: 'Kde mají ostatní nástroje dnes ještě navrch',
+          tr_d: 'OpenTransit spočítá regionální tarify, ale zatím neprodává samotné jízdenky (na nákup jízdenky v aplikaci je pořád potřeba IDOS, PID Lítačka nebo Můj vlak). Google Maps pak zůstává nepřekonatelné pro vyhledávání adres/podniků a země, pro které zatím nemáme GTFS data.',
+          footer_by: 'Projekt skupiny OpenBlue',
+          footer_app: 'Spustit aplikaci'
+        }
+      };
+
+      const rows = [
+        {
+          en: 'Open source & self-hostable', cs: 'Open-source a self-hosting',
+          vals: [
+            ['yes', 'Yes', 'Ano', 'GitHub + .NET'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne'],
+            ['yes', 'Yes', 'Ano', 'MOTIS']
+          ]
+        },
+        {
+          en: 'Zero ads & zero trackers', cs: 'Bez reklam a bez sledování',
+          vals: [
+            ['yes', 'Yes', 'Ano'],
+            ['no', 'Ads', 'Reklamy'],
+            ['yes', 'Yes', 'Ano'],
+            ['no', 'Tracking', 'Sledování'],
+            ['yes', 'Yes', 'Ano']
+          ]
+        },
+        {
+          en: 'Full offline routing (Android)', cs: 'Plné offline vyhledávání (Android)',
+          vals: [
+            ['yes', 'Yes', 'Ano', 'Local CSA'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne']
+          ]
+        },
+        {
+          en: 'Live GPS tracking + tunnel recovery', cs: 'Živé GPS sledování + obnova v tunelu',
+          vals: [
+            ['yes', 'Yes', 'Ano', 'Full-trip'],
+            ['no', 'No', 'Ne'],
+            ['part', 'Basic', 'Základ'],
+            ['part', 'Live nav', 'Navigace'],
+            ['no', 'No', 'Ne']
+          ]
+        },
+        {
+          en: 'Train, Prague Metro & bus floorplans', cs: 'Plánky vlaků, metra a autobusů',
+          vals: [
+            ['yes', 'Yes', 'Ano', '81-71M, M1, ČD, bus'],
+            ['part', 'Text only', 'Jen text'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne']
+          ]
+        },
+        {
+          en: 'Multi-region CZ fares (PID/IREDO/ČD…)', cs: 'České tarify napříč kraji (PID/IREDO/ČD…)',
+          vals: [
+            ['yes', 'Yes', 'Ano', '6 systems'],
+            ['yes', 'Yes', 'Ano'],
+            ['part', 'PID only', 'Jen PID'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne']
+          ]
+        },
+        {
+          en: 'Cross-border trip planner & sharing', cs: 'Přeshraniční plánovač a sdílení',
+          vals: [
+            ['yes', 'Yes', 'Ano', 'Drag & App Links'],
+            ['part', 'Search', 'Jen hledání'],
+            ['no', 'No', 'Ne'],
+            ['part', 'Basic', 'Základ'],
+            ['part', 'Search', 'Jen hledání']
+          ]
+        },
+        {
+          en: 'Catchable-by-running & Nextbike', cs: 'Přestupy doběhnutím a sdílená kola',
+          vals: [
+            ['yes', 'Yes', 'Ano'],
+            ['no', 'No', 'Ne'],
+            ['part', 'Bikes', 'Kola'],
+            ['part', 'Walk', 'Chůze'],
+            ['part', 'Bike', 'Kola']
+          ]
+        },
+        {
+          en: 'In-app ticket purchase', cs: 'Přímý nákup jízdenky v aplikaci',
+          vals: [
+            ['no', 'Not yet', 'Zatím ne', 'Fare calc only'],
+            ['yes', 'Yes', 'Ano'],
+            ['yes', 'Yes', 'Ano', 'PID'],
+            ['no', 'No', 'Ne'],
+            ['no', 'No', 'Ne']
+          ]
+        }
+      ];
+
+      let lang = 'cs';
+
+      function renderMatrix() {
+        const tbody = document.getElementById('matrix-body');
+        if (!tbody) return;
+        const isCs = lang === 'cs';
+        tbody.innerHTML = rows.map(r => `
+          <tr>
+            <td>${isCs ? r.cs : r.en}</td>
+            ${r.vals.map((v, idx) => `
+              <td${idx === 0 ? ' class="ot-col"' : ''}>
+                <span class="pill ${v[0]}">${isCs ? v[2] : v[1]}</span>
+                ${v[3] ? `<span class="cell-note">${v[3]}</span>` : ''}
+              </td>
+            `).join('')}
+          </tr>
+        `).join('');
+      }
+
+      function applyLang(next) {
+        lang = next === 'en' ? 'en' : 'cs';
+        document.documentElement.lang = lang;
+        const t = dict[lang];
+        document.querySelectorAll('[data-i18n]').forEach(el => {
+          const k = el.getAttribute('data-i18n');
+          if (t[k]) el.textContent = t[k];
+        });
+        document.querySelectorAll('.lang-btn').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang ? 'true' : 'false'));
+        renderMatrix();
+        try { localStorage.setItem('opentransit_about_lang', lang); } catch {}
+      }
+
+      document.querySelectorAll('.lang-btn').forEach(b => b.addEventListener('click', () => applyLang(b.dataset.lang)));
+      let saved = null;
+      try { saved = localStorage.getItem('opentransit_about_lang') || localStorage.getItem('opentransit_lang'); } catch {}
+      if (!saved && navigator.language && !navigator.language.toLowerCase().startsWith('cs')) saved = 'en';
+      applyLang(saved || 'cs');
+    })();
+  </script>
+</body>
+</html>

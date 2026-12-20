@@ -759,6 +759,12 @@ app.MapGet("/about", (IWebHostEnvironment env) => {
     return Results.File(path, "text/html; charset=utf-8");
 });
 
+app.MapGet("/compare", (IWebHostEnvironment env) => {
+    string path = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "compare.html");
+    if (!File.Exists(path)) return Results.NotFound("Compare page not found.");
+    return Results.File(path, "text/html; charset=utf-8");
+});
+
 app.MapGet("/edit-layout", (IWebHostEnvironment env) => {
     string path = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "edit-layout.html");
     if (!File.Exists(path)) return Results.NotFound("Editor not found.");
