@@ -706,7 +706,7 @@
               </div>
             </div>
             <div class="wins-disclaimer" data-i18n="wins_disclaimer">
-              These are not sorting differences — every example below is a connection that IDOS or Transitous cannot produce at all: live Nextbike intermodal transfers, catchable-by-running connections, unified regional + urban MHD queries where combined IDOS search returns nothing, and cross-country CZ + NL trips.
+              These are not sorting differences or stop-naming quirks — in every example below, IDOS resolved both stops and returned a route, yet cannot produce the OpenTransit connection at all: live Nextbike intermodal bridges, catchable-by-running transfers, and cross-country CZ + NL itineraries.
             </div>
             <div class="wins-list" id="wins-list"></div>
           </div>
@@ -817,7 +817,7 @@
           b2_m3: 'Median vs 1,879 ms MOTIS',
           b2_n: 'Compiled directly from the full 16.69M-connection OVapi Dutch GTFS feed with cross-border coach and rail corridors.',
           wins_heading: "Trips IDOS & Transitous literally can't show",
-          wins_disclaimer: 'These are not sorting differences — every example below is a connection that IDOS or Transitous cannot produce at all: live Nextbike intermodal transfers, catchable-by-running connections, unified regional + urban MHD queries where combined IDOS search returns nothing, and cross-country CZ + NL trips.',
+          wins_disclaimer: 'These are not sorting differences or stop-naming quirks — in every example below, IDOS resolved both stops and returned a route, yet cannot produce the OpenTransit connection at all: live Nextbike intermodal bridges, catchable-by-running transfers, and cross-country CZ + NL itineraries.',
           wins_tab_cz: 'Czechia vs IDOS',
           wins_tab_nl: 'Netherlands vs Transitous',
           sec_why: "Why it's better",
@@ -868,7 +868,7 @@
           b2_m3: 'Medián vs 1 879 ms MOTIS',
           b2_n: 'Kompilováno přímo z kompletního 16,69M nizozemského OVapi GTFS feedu včetně přeshraničních linek.',
           wins_heading: 'Spoje, které IDOS ani Transitous vůbec neumí ukázat',
-          wins_disclaimer: 'Nejde o jiné řazení výsledků — každý příklad níže je spoj, který IDOS nebo Transitous vůbec nedokáže sestavit: kombinace se sdílenými koly Nextbike, přestupy doběhnutím, jednotné vyhledávání region + MHD tam, kde kombinovaný IDOS selže, a přeshraniční cesty CZ + NL.',
+          wins_disclaimer: 'Nejde o jiné řazení ani o jiný název zastávky — u všech příkladů níže IDOS obě zastávky našel a vrátil spoj, ale spojení z OpenTransitu vůbec nedokáže sestavit: kombinace se sdílenými koly Nextbike, přestupy doběhnutím a přeshraniční cesty CZ + NL.',
           wins_tab_cz: 'Česko vs IDOS',
           wins_tab_nl: 'Nizozemsko vs Transitous',
           sec_why: 'V čem je lepší',
@@ -1018,38 +1018,34 @@
             otherLines: 'Tram 8 → Bus 677 → Tram 8'
           },
           {
-            route: 'Dvůr Králové n. L., pošta → Hradec Králové, Fakultní nemocnice',
-            query: '07:45',
-            deltaEn: 'Unified regional + MHD | IDOS returned nothing',
-            deltaCs: 'Jednotný region + MHD | IDOS nenašel spoj',
-            otTime: '07:45 → 08:50',
-            otMetaEn: '1h 05 min | 1 transfer (IREDO + Hradec MHD)',
-            otMetaCs: '1h 05 min | 1 přestup (IREDO + MHD Hradec Králové)',
-            otLines: 'Regional Bus → Hradec Králové MHD (single search)',
+            route: 'Liberec → Praha via Mladá Boleslav',
+            query: '08:30',
+            deltaEn: 'Live Nextbike bridge | 79 min shorter trip',
+            deltaCs: 'Sdílené kolo Nextbike | O 79 min kratší cesta',
+            otTime: '09:49 → 11:30',
+            otMetaEn: '1h 41 min | 1 transfer + 14 min Nextbike (3.0 km)',
+            otMetaCs: '1h 41 min | 1 přestup + 14 min Nextbike (3,0 km)',
+            otLines: 'Bus 345 → Nextbike (free-floating drop at stop) → Bus 345',
             otherName: 'IDOS',
-            otherFail: true,
-            otherTimeEn: 'No connection returned',
-            otherTimeCs: 'Nebyl nalezen žádný spoj',
-            otherMetaEn: 'Combined vlakyautobusymhdvse search failed on MHD stop',
-            otherMetaCs: 'Kombinovaný IDOS (vlakyautobusymhdvse) nenašel zastávku MHD',
-            otherLines: 'idos.cz/vlakyautobusymhdvse'
+            otherTime: '08:30 → 11:30',
+            otherMetaEn: '3h 00 min | 2 transfers | No bike-share routing',
+            otherMetaCs: '3h 00 min | 2 přestupy | Neumí sdílená kola',
+            otherLines: 'L3 (Os 5411) → S35 (Os 9565) → S31 (Os 6037)'
           },
           {
-            route: 'Hradec Králové, Fakultní nemocnice → Praha hlavní nádraží',
-            query: '07:50',
-            deltaEn: 'Unified MHD + rail | IDOS returned nothing',
-            deltaCs: 'Jednotné MHD + vlak | IDOS nenašel spoj',
-            otTime: '07:53 → 09:42',
-            otMetaEn: '1h 49 min | 1 transfer (Hradec MHD + ČD)',
-            otMetaCs: '1h 49 min | 1 přestup (MHD Hradec + vlak ČD)',
-            otLines: 'Hradec MHD → ČD Express to Praha hl. n.',
+            route: 'Praha, Anděl → Praha, Želivského',
+            query: '16:05',
+            deltaEn: 'Catchable by running | 31 min earlier arrival',
+            deltaCs: 'Během to stihneš | Příjezd o 31 min dřív',
+            otTime: '16:06 → 16:21',
+            otMetaEn: '15 min | 1 transfer + 2 min jog (safe walk shown below)',
+            otMetaCs: '15 min | 1 přestup + 2 min běh (pěší varianta hned pod tím)',
+            otLines: 'Metro B → 2 min jog → Metro A (tagged "Catchable by running")',
             otherName: 'IDOS',
-            otherFail: true,
-            otherTimeEn: 'No connection returned',
-            otherTimeCs: 'Nebyl nalezen žádný spoj',
-            otherMetaEn: 'Requires manually splitting city MHD and national rail',
-            otherMetaCs: 'Vyžaduje ručně přepínat mezi jízdním řádem MHD a vlaků',
-            otherLines: 'idos.cz/vlakyautobusymhdvse'
+            otherTime: '16:12 → 16:52',
+            otherMetaEn: '40 min | 2 transfers | No runnable-transfer mode',
+            otherMetaCs: '40 min | 2 přestupy | Neumí přestupy doběhnutím',
+            otherLines: 'Bus 139 → Bus 190 → Metro B'
           },
           {
             route: 'Praha hl. n. → Dresden Hbf → Venlo (NL)',
