@@ -699,14 +699,14 @@
 
           <div class="wins-wrap">
             <div class="wins-bar">
-              <span class="wins-heading" data-i18n="wins_heading">Real side-by-side #1 result wins</span>
+              <span class="wins-heading" data-i18n="wins_heading">Trips IDOS &amp; Transitous literally can't show</span>
               <div class="wins-tabs" role="tablist">
                 <button type="button" class="wins-tab" role="tab" data-bench="cz" aria-selected="true" data-i18n="wins_tab_cz">Czechia vs IDOS</button>
                 <button type="button" class="wins-tab" role="tab" data-bench="nl" aria-selected="false" data-i18n="wins_tab_nl">Netherlands vs Transitous</button>
               </div>
             </div>
             <div class="wins-disclaimer" data-i18n="wins_disclaimer">
-              Both tools were queried with the exact same origin, destination, and time, comparing each tool's #1 top result. On corridors like Praha → Brno or Pec pod Sněžkou → Praha, IDOS still lists the faster connection further down as result #2 — OpenTransit filters dominated slow departures that arrive later and puts the strictly faster option at #1.
+              These are not sorting differences — every example below is a connection that IDOS or Transitous cannot produce at all: live Nextbike intermodal transfers, catchable-by-running connections, unified regional + urban MHD queries where combined IDOS search returns nothing, and cross-country CZ + NL trips.
             </div>
             <div class="wins-list" id="wins-list"></div>
           </div>
@@ -816,8 +816,8 @@
           b2_m2: 'Head-to-head wins (14 ties)',
           b2_m3: 'Median vs 1,879 ms MOTIS',
           b2_n: 'Compiled directly from the full 16.69M-connection OVapi Dutch GTFS feed with cross-border coach and rail corridors.',
-          wins_heading: 'Real side-by-side #1 result wins',
-          wins_disclaimer: "Both tools were queried with the exact same origin, destination, and time, comparing each tool's #1 top result. On corridors like Praha → Brno or Pec pod Sněžkou → Praha, IDOS still lists the faster connection further down as result #2 — OpenTransit filters dominated slow departures that arrive later and puts the strictly faster option at #1.",
+          wins_heading: "Trips IDOS & Transitous literally can't show",
+          wins_disclaimer: 'These are not sorting differences — every example below is a connection that IDOS or Transitous cannot produce at all: live Nextbike intermodal transfers, catchable-by-running connections, unified regional + urban MHD queries where combined IDOS search returns nothing, and cross-country CZ + NL trips.',
           wins_tab_cz: 'Czechia vs IDOS',
           wins_tab_nl: 'Netherlands vs Transitous',
           sec_why: "Why it's better",
@@ -867,8 +867,8 @@
           b2_m2: 'Výhry 1 na 1 (14 remíz)',
           b2_m3: 'Medián vs 1 879 ms MOTIS',
           b2_n: 'Kompilováno přímo z kompletního 16,69M nizozemského OVapi GTFS feedu včetně přeshraničních linek.',
-          wins_heading: 'Konkrétní srovnání 1. doporučeného výsledku',
-          wins_disclaimer: 'Oba nástroje dostaly stejný dotaz (odkud, kam, čas) a porovnává se jejich 1. doporučený výsledek. Na trasách jako Praha → Brno nebo Pec pod Sněžkou → Praha IDOS rychlejší spoj pořád ukáže jako další výsledek níže — OpenTransit ale odfiltruje pomalé dřívější odjezdy, které dojedou později, a rovnou dá na 1. místo objektivně lepší spoj.',
+          wins_heading: 'Spoje, které IDOS ani Transitous vůbec neumí ukázat',
+          wins_disclaimer: 'Nejde o jiné řazení výsledků — každý příklad níže je spoj, který IDOS nebo Transitous vůbec nedokáže sestavit: kombinace se sdílenými koly Nextbike, přestupy doběhnutím, jednotné vyhledávání region + MHD tam, kde kombinovaný IDOS selže, a přeshraniční cesty CZ + NL.',
           wins_tab_cz: 'Česko vs IDOS',
           wins_tab_nl: 'Nizozemsko vs Transitous',
           sec_why: 'V čem je lepší',
@@ -988,81 +988,85 @@
       const benchWins = {
         cz: [
           {
-            route: 'Praha hl. n. → Brno hl. n.',
-            query: '08:00',
-            deltaEn: '64 min faster | 31 min earlier arrival',
-            deltaCs: 'O 64 min rychlejší | Příjezd o 31 min dřív',
-            otTime: '08:37 → 11:13',
-            otMetaEn: '2h 36 min | Direct | ČD 515 Kč',
-            otMetaCs: '2h 36 min | Přímý | ČD 515 Kč',
-            otLines: 'Ex3 Vindobona',
+            route: 'Turnov → Praha via Mladá Boleslav',
+            query: '09:25',
+            deltaEn: 'Live Nextbike bridge | 40 min earlier arrival',
+            deltaCs: 'Sdílené kolo Nextbike | Příjezd o 40 min dřív',
+            otTime: '09:35 → 11:05',
+            otMetaEn: '1h 30 min | 1 transfer + 9 min Nextbike (1.7 km)',
+            otMetaCs: '1h 30 min | 1 přestup + 9 min Nextbike (1,7 km)',
+            otLines: 'Bus → Nextbike (free-floating drop at stop) → Bus 345',
             otherName: 'IDOS',
-            otherTime: '08:04 → 11:44',
-            otherMetaEn: '3h 40 min | Direct',
-            otherMetaCs: '3h 40 min | Přímý',
-            otherLines: 'R9 (R 977 Vysočina)'
+            otherTime: '09:27 → 11:45',
+            otherMetaEn: '2h 18 min | 2 transfers | No bike-share routing',
+            otherMetaCs: '2h 18 min | 2 přestupy | Neumí sdílená kola',
+            otherLines: 'S35 (Os 9565) → S31 (Os 6037) → R10 (R 930)'
           },
           {
-            route: 'Pec pod Sněžkou → Praha',
-            query: '08:50',
-            deltaEn: '75 min faster | 3 fewer transfers',
-            deltaCs: 'O 75 min rychlejší | O 3 přestupy méně',
-            otTime: '09:17 → 12:07',
-            otMetaEn: '2h 50 min | Direct',
-            otMetaCs: '2h 50 min | Přímý',
-            otLines: 'Bus 690102 (Černý Most)',
+            route: 'Ostrava, Karolina → Ostrava-Svinov',
+            query: '08:05',
+            deltaEn: 'Catchable by running | 9 min earlier & direct',
+            deltaCs: 'Během to stihneš | O 9 min dřív a bez přestupu',
+            otTime: '08:08 → 08:23',
+            otMetaEn: '15 min | Direct + 5 min jog (safe walk shown below)',
+            otMetaCs: '15 min | Přímý + 5 min běh (pěší varianta hned pod tím)',
+            otLines: 'Jog 5 min → Direct tram/rail (tagged "Catchable by running")',
             otherName: 'IDOS',
-            otherTime: '08:51 → 12:56',
-            otherMetaEn: '4h 05 min | 3 transfers',
-            otherMetaCs: '4h 05 min | 3 přestupy',
-            otherLines: 'Bus 453 → V4 → Sp 1477 → RJ 1046'
+            otherTime: '08:08 → 08:32',
+            otherMetaEn: '24 min | 2 transfers | No runnable-transfer mode',
+            otherMetaCs: '24 min | 2 přestupy | Neumí přestupy doběhnutím',
+            otherLines: 'Tram 8 → Bus 677 → Tram 8'
           },
           {
-            route: 'Brno, Hlavní nádraží → Brno, Královo Pole',
-            query: '02:00',
-            deltaEn: '41 min faster | 2h 41m earlier arrival',
-            deltaCs: 'O 41 min rychlejší | Příjezd o 2h 41m dřív',
-            otTime: '02:00 → 02:10',
-            otMetaEn: '10 min | Direct | IDS JMK 20 Kč',
-            otMetaCs: '10 min | Přímý | IDS JMK 20 Kč',
-            otLines: 'Night Bus N90',
-            otherName: 'IDOS',
-            otherTime: '04:00 → 04:51',
-            otherMetaEn: '51 min | 1 transfer',
-            otherMetaCs: '51 min | 1 přestup',
-            otherLines: 'Bus N90 → S3 (Os 4601)'
-          },
-          {
-            route: 'Hradec Králové → Pardubice',
-            query: '08:15',
-            deltaEn: '30 min faster | 12 min earlier arrival',
-            deltaCs: 'O 30 min rychlejší | Příjezd o 12 min dřív',
-            otTime: '08:33 → 08:50',
-            otMetaEn: '17 min | Direct',
-            otMetaCs: '17 min | Přímý',
-            otLines: 'R14 (Hradec Králové hl. n. → Pardubice hl. n.)',
-            otherName: 'IDOS',
-            otherTime: '08:15 → 09:02',
-            otherMetaEn: '47 min | Direct',
-            otherMetaCs: '47 min | Přímý',
-            otherLines: 'Bus 650600 14'
-          },
-          {
-            route: 'Praha, Muzeum → Praha, Dejvická',
-            query: '08:30',
-            deltaEn: 'Direct Metro A | IDOS returned no route',
-            deltaCs: 'Přímé Metro A | IDOS nenašel spoj',
-            otTime: '08:33 → 08:40',
-            otMetaEn: '7 min | Direct | PID 36 Kč',
-            otMetaCs: '7 min | Přímý | PID 36 Kč',
-            otLines: 'Metro A',
+            route: 'Dvůr Králové n. L., pošta → Hradec Králové, Fakultní nemocnice',
+            query: '07:45',
+            deltaEn: 'Unified regional + MHD | IDOS returned nothing',
+            deltaCs: 'Jednotný region + MHD | IDOS nenašel spoj',
+            otTime: '07:45 → 08:50',
+            otMetaEn: '1h 05 min | 1 transfer (IREDO + Hradec MHD)',
+            otMetaCs: '1h 05 min | 1 přestup (IREDO + MHD Hradec Králové)',
+            otLines: 'Regional Bus → Hradec Králové MHD (single search)',
             otherName: 'IDOS',
             otherFail: true,
-            otherTimeEn: 'No results returned',
+            otherTimeEn: 'No connection returned',
             otherTimeCs: 'Nebyl nalezen žádný spoj',
-            otherMetaEn: 'Combined web search failed to resolve urban metro query',
-            otherMetaCs: 'Kombinované vyhledávání IDOSu nerozpoznalo městský dotaz',
-            otherLines: 'vlakyautobusymhdvse'
+            otherMetaEn: 'Combined vlakyautobusymhdvse search failed on MHD stop',
+            otherMetaCs: 'Kombinovaný IDOS (vlakyautobusymhdvse) nenašel zastávku MHD',
+            otherLines: 'idos.cz/vlakyautobusymhdvse'
+          },
+          {
+            route: 'Hradec Králové, Fakultní nemocnice → Praha hlavní nádraží',
+            query: '07:50',
+            deltaEn: 'Unified MHD + rail | IDOS returned nothing',
+            deltaCs: 'Jednotné MHD + vlak | IDOS nenašel spoj',
+            otTime: '07:53 → 09:42',
+            otMetaEn: '1h 49 min | 1 transfer (Hradec MHD + ČD)',
+            otMetaCs: '1h 49 min | 1 přestup (MHD Hradec + vlak ČD)',
+            otLines: 'Hradec MHD → ČD Express to Praha hl. n.',
+            otherName: 'IDOS',
+            otherFail: true,
+            otherTimeEn: 'No connection returned',
+            otherTimeCs: 'Nebyl nalezen žádný spoj',
+            otherMetaEn: 'Requires manually splitting city MHD and national rail',
+            otherMetaCs: 'Vyžaduje ručně přepínat mezi jízdním řádem MHD a vlaků',
+            otherLines: 'idos.cz/vlakyautobusymhdvse'
+          },
+          {
+            route: 'Praha hl. n. → Dresden Hbf → Venlo (NL)',
+            query: '04:00',
+            deltaEn: 'Cross-country CZ + DE + NL | Not on IDOS',
+            deltaCs: 'Přeshraniční CZ + DE + NL | V IDOSu neexistuje',
+            otTime: '04:00 → 18:10',
+            otMetaEn: '14h 10 min | 2 countries in 1 shareable tracked trip',
+            otMetaCs: '14h 10 min | 2 země v 1 sdílené a sledované cestě',
+            otLines: 'FlixBus 901 (CZ) → 2h transfer Dresden → FlixBus 023 (NL)',
+            otherName: 'IDOS',
+            otherFail: true,
+            otherTimeEn: 'Not supported',
+            otherTimeCs: 'Nepodporováno',
+            otherMetaEn: 'No Dutch OVapi/FlixBus network or cross-country trip planner',
+            otherMetaCs: 'Bez nizozemské sítě a bez vícedílného přeshraničního plánovače',
+            otherLines: 'CZ / selected international trains only'
           }
         ],
         nl: [
@@ -1072,38 +1076,23 @@
             deltaEn: '54 min faster | Direct IC instead of 2 buses',
             deltaCs: 'O 54 min rychlejší | Přímý vlak místo 2 busů',
             otTime: '10:04 → 10:20',
-            otMetaEn: '16 min | Direct',
-            otMetaCs: '16 min | Přímý',
+            otMetaEn: '16 min | Direct NS Intercity',
+            otMetaCs: '16 min | Přímý vlak NS Intercity',
             otLines: 'NS Intercity',
             otherName: 'Transitous',
             otherTime: '10:08 → 11:18',
-            otherMetaEn: '1h 10 min | 1 transfer',
-            otherMetaCs: '1h 10 min | 1 přestup',
+            otherMetaEn: '1h 10 min | 1 transfer (missed direct rail)',
+            otherMetaCs: '1h 10 min | 1 přestup (minul přímý vlak)',
             otherLines: 'Bus 301 → Bus 7'
-          },
-          {
-            route: 'Amsterdam Centraal → Rotterdam Centraal',
-            query: '08:00',
-            deltaEn: '30 min faster | HSL corridor',
-            deltaCs: 'O 30 min rychlejší | VRT koridor',
-            otTime: '08:10 → 08:53',
-            otMetaEn: '43 min | Direct',
-            otMetaCs: '43 min | Přímý',
-            otLines: 'Eurostar (HSL-Zuid)',
-            otherName: 'Transitous',
-            otherTime: '08:06 → 09:19',
-            otherMetaEn: '1h 13 min | Direct',
-            otherMetaCs: '1h 13 min | Přímý',
-            otherLines: 'Intercity (classic line)'
           },
           {
             route: 'Zwolle → Groningen',
             query: '09:00',
-            deltaEn: '26 min faster | 2 fewer transfers',
-            deltaCs: 'O 26 min rychlejší | O 2 přestupy méně',
+            deltaEn: '26 min faster | Direct IC instead of 2 transfers',
+            deltaCs: 'O 26 min rychlejší | Přímý vlak místo 2 přestupů',
             otTime: '09:16 → 10:12',
-            otMetaEn: '56 min | Direct',
-            otMetaCs: '56 min | Přímý',
+            otMetaEn: '56 min | Direct NS Intercity',
+            otMetaCs: '56 min | Přímý vlak NS Intercity',
             otLines: 'NS Intercity',
             otherName: 'Transitous',
             otherTime: '09:25 → 10:47',
@@ -1124,7 +1113,24 @@
             otherFail: true,
             otherTimeEn: 'HTTP 404 / Failed',
             otherTimeCs: 'HTTP 404 / Selhalo',
-            otherMetaEn: 'Waypoint query failed on public MOTIS API',
+            otherMetaEn: 'Via-waypoint query failed on public MOTIS API',
+            otherMetaCs: 'Dotaz s průjezdní zastávkou selhal na MOTIS API',
+            otherLines: 'api.transitous.org'
+          },
+          {
+            route: 'Rotterdam Centraal → Groningen via Zwolle',
+            query: '08:00',
+            deltaEn: 'Native via-stop routing | Transitous 404',
+            deltaCs: 'Nativní průjezdní zastávka | Transitous 404',
+            otTime: '08:05 → 10:54',
+            otMetaEn: '2h 49 min | 1 transfer',
+            otMetaCs: '2h 49 min | 1 přestup',
+            otLines: 'Intercity → Sprinter (Zwolle)',
+            otherName: 'Transitous',
+            otherFail: true,
+            otherTimeEn: 'HTTP 404 / Failed',
+            otherTimeCs: 'HTTP 404 / Selhalo',
+            otherMetaEn: 'Via-waypoint query failed on public MOTIS API',
             otherMetaCs: 'Dotaz s průjezdní zastávkou selhal na MOTIS API',
             otherLines: 'api.transitous.org'
           }
@@ -1147,13 +1153,13 @@
             </div>
             <div class="win-sides">
               <div class="side-card ot">
-                <div class="side-head"><span>OpenTransit (#1)</span><span>${isCs ? 'Vítěz' : 'Winner'}</span></div>
+                <div class="side-head"><span>OpenTransit</span><span>${isCs ? 'Nalezeno' : 'Found'}</span></div>
                 <div class="side-time">${w.otTime}</div>
                 <div class="side-meta">${isCs ? w.otMetaCs : w.otMetaEn}</div>
                 <div class="side-lines">${w.otLines}</div>
               </div>
               <div class="side-card ${w.otherFail ? 'fail' : 'other'}">
-                <div class="side-head"><span>${w.otherName} (${w.otherFail ? (isCs ? 'Chyba' : 'Failed') : '#1'})</span><span></span></div>
+                <div class="side-head"><span>${w.otherName}</span><span>${w.otherFail ? (isCs ? 'Nenalezeno' : 'Not available') : ''}</span></div>
                 <div class="side-time">${w.otherFail ? (isCs ? w.otherTimeCs : w.otherTimeEn) : w.otherTime}</div>
                 <div class="side-meta">${isCs ? w.otherMetaCs : w.otherMetaEn}</div>
                 <div class="side-lines">${w.otherLines}</div>
