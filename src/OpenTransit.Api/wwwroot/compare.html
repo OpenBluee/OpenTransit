@@ -387,6 +387,15 @@
       flex-direction: column;
     }
 
+    .wins-disclaimer {
+      padding: 11px 16px;
+      background: #101014;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-2);
+      line-height: 1.55;
+    }
+
     .win-row {
       padding: 16px;
       border-bottom: 1px solid var(--border);
@@ -690,11 +699,14 @@
 
           <div class="wins-wrap">
             <div class="wins-bar">
-              <span class="wins-heading" data-i18n="wins_heading">Real side-by-side wins from the benchmarks</span>
+              <span class="wins-heading" data-i18n="wins_heading">Real side-by-side #1 result wins</span>
               <div class="wins-tabs" role="tablist">
                 <button type="button" class="wins-tab" role="tab" data-bench="cz" aria-selected="true" data-i18n="wins_tab_cz">Czechia vs IDOS</button>
                 <button type="button" class="wins-tab" role="tab" data-bench="nl" aria-selected="false" data-i18n="wins_tab_nl">Netherlands vs Transitous</button>
               </div>
+            </div>
+            <div class="wins-disclaimer" data-i18n="wins_disclaimer">
+              Both tools were queried with the exact same origin, destination, and time, comparing each tool's #1 top result. On corridors like Praha → Brno or Pec pod Sněžkou → Praha, IDOS still lists the faster connection further down as result #2 — OpenTransit filters dominated slow departures that arrive later and puts the strictly faster option at #1.
             </div>
             <div class="wins-list" id="wins-list"></div>
           </div>
@@ -804,7 +816,8 @@
           b2_m2: 'Head-to-head wins (14 ties)',
           b2_m3: 'Median vs 1,879 ms MOTIS',
           b2_n: 'Compiled directly from the full 16.69M-connection OVapi Dutch GTFS feed with cross-border coach and rail corridors.',
-          wins_heading: 'Real side-by-side wins from the benchmarks',
+          wins_heading: 'Real side-by-side #1 result wins',
+          wins_disclaimer: "Both tools were queried with the exact same origin, destination, and time, comparing each tool's #1 top result. On corridors like Praha → Brno or Pec pod Sněžkou → Praha, IDOS still lists the faster connection further down as result #2 — OpenTransit filters dominated slow departures that arrive later and puts the strictly faster option at #1.",
           wins_tab_cz: 'Czechia vs IDOS',
           wins_tab_nl: 'Netherlands vs Transitous',
           sec_why: "Why it's better",
@@ -854,7 +867,8 @@
           b2_m2: 'Výhry 1 na 1 (14 remíz)',
           b2_m3: 'Medián vs 1 879 ms MOTIS',
           b2_n: 'Kompilováno přímo z kompletního 16,69M nizozemského OVapi GTFS feedu včetně přeshraničních linek.',
-          wins_heading: 'Konkrétní reálné výhry vedle sebe',
+          wins_heading: 'Konkrétní srovnání 1. doporučeného výsledku',
+          wins_disclaimer: 'Oba nástroje dostaly stejný dotaz (odkud, kam, čas) a porovnává se jejich 1. doporučený výsledek. Na trasách jako Praha → Brno nebo Pec pod Sněžkou → Praha IDOS rychlejší spoj pořád ukáže jako další výsledek níže — OpenTransit ale odfiltruje pomalé dřívější odjezdy, které dojedou později, a rovnou dá na 1. místo objektivně lepší spoj.',
           wins_tab_cz: 'Česko vs IDOS',
           wins_tab_nl: 'Nizozemsko vs Transitous',
           sec_why: 'V čem je lepší',
@@ -1133,13 +1147,13 @@
             </div>
             <div class="win-sides">
               <div class="side-card ot">
-                <div class="side-head"><span>OpenTransit</span><span>${isCs ? 'Vítěz' : 'Winner'}</span></div>
+                <div class="side-head"><span>OpenTransit (#1)</span><span>${isCs ? 'Vítěz' : 'Winner'}</span></div>
                 <div class="side-time">${w.otTime}</div>
                 <div class="side-meta">${isCs ? w.otMetaCs : w.otMetaEn}</div>
                 <div class="side-lines">${w.otLines}</div>
               </div>
               <div class="side-card ${w.otherFail ? 'fail' : 'other'}">
-                <div class="side-head"><span>${w.otherName}</span><span>${w.otherFail ? (isCs ? 'Chyba' : 'Failed') : ''}</span></div>
+                <div class="side-head"><span>${w.otherName} (${w.otherFail ? (isCs ? 'Chyba' : 'Failed') : '#1'})</span><span></span></div>
                 <div class="side-time">${w.otherFail ? (isCs ? w.otherTimeCs : w.otherTimeEn) : w.otherTime}</div>
                 <div class="side-meta">${isCs ? w.otherMetaCs : w.otherMetaEn}</div>
                 <div class="side-lines">${w.otherLines}</div>
