@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>About OpenTransit | Public transit routing, live tracking &amp; vehicle layouts</title>
-  <meta name="description" content="OpenTransit is a fast, open-source, self-hostable public transit platform for Czechia, the Netherlands, and cross-border rail and coach corridors. Explore features, interactive demos, and the roadmap." />
+  <meta name="description" content="OpenTransit is a fast, open-source, self-hostable public transit platform across 7 European countries (CZ, NL, CH, LU, DK, EE, IE) and cross-border rail and coach corridors. Explore features, interactive demos, and the roadmap." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0044ff" />
   <link rel="canonical" href="https://transit.open-blue.eu/about" />
@@ -830,7 +830,7 @@
         <div>
           <h1 data-i18n="hero_title">Fast public transit routing, live GPS tracking, and vehicle layouts.</h1>
           <p class="lead" data-i18n="hero_lead">
-            OpenTransit is an open-source, self-hostable transit platform built from scratch on a custom Connection Scan Algorithm engine. No trackers, no ads, no accounts, and instant route search across Czechia, the Netherlands, and cross-border rail and coach lines.
+            OpenTransit is an open-source, self-hostable transit platform built from scratch on a custom Connection Scan Algorithm engine. No trackers, no ads, no accounts, and instant route search across 7 European countries (CZ, NL, CH, LU, DK, EE, IE) and cross-border rail and coach lines.
           </p>
 
           <div class="actions">
@@ -847,7 +847,7 @@
             </div>
             <div class="fact-cell">
               <span class="fact-k" data-i18n="fact2_k">Coverage</span>
-              <span class="fact-v" data-i18n="fact2_v">Czechia | Netherlands | Cross-border</span>
+              <span class="fact-v" data-i18n="fact2_v">7 countries (CZ, NL, CH, LU, DK, EE, IE) | Cross-border</span>
             </div>
             <div class="fact-cell">
               <span class="fact-k" data-i18n="fact3_k">Clients</span>
@@ -948,20 +948,11 @@
             <span class="rm-dot" aria-hidden="true"></span>
             <div class="rm-head">
               <span class="rm-tag" data-i18n="rm_shipped_k">Already shipped</span>
-              <h3 data-i18n="rm_s_t">Core routing, offline Android, fares &amp; vehicle layouts</h3>
+              <h3 data-i18n="rm_s_t">7-country routing, live delays, passenger reports &amp; layouts</h3>
             </div>
             <p data-i18n="rm_shipped_v">
-              Custom .NET CSA router | CZ &amp; NL + cross-border feeds | Full offline routing on Android | Home &amp; Work quick stops + favorites | Nextbike shared mobility | Regional fare calculators | Train, Prague Metro (81-71M &amp; M1) &amp; double-decker bus layouts | Cross-border trip planner with App Links | GPS dropout recovery &amp; full-trip notifications
+              Custom .NET CSA router (zero-copy mmap) | 7 countries (CZ, NL, CH, LU, DK, EE, IE) + cross-border feeds | Live GTFS-RT delays (CZ &amp; NL) | Waze-style 2-step passenger reports &amp; Active Trip tab | 4 metro overlays (Prague, Amsterdam/Rotterdam, Lausanne, Copenhagen) | Full offline Android routing | Nextbike &amp; regional fares | Train, Metro &amp; double-decker bus layouts | Nightly auto-compiled timetables
             </p>
-          </div>
-
-          <div class="rm-point now">
-            <span class="rm-dot" aria-hidden="true"></span>
-            <div class="rm-head">
-              <span class="rm-tag" data-i18n="rm_now">Now</span>
-              <h3 data-i18n="rm_n1_t">Community connection reports</h3>
-            </div>
-            <p data-i18n="rm_n1_d">Account-free passenger alerts right on any connection: unannounced disturbances, broken Wi-Fi, sockets or AC, crowding, and last-minute platform changes.</p>
           </div>
 
           <div class="rm-point now">
@@ -1092,23 +1083,23 @@
           nav_selfhost: 'Self-hosting',
           open_app: 'Open app →',
           hero_title: 'Fast public transit routing, live GPS tracking, and vehicle layouts.',
-          hero_lead: 'OpenTransit is an open-source, self-hostable transit platform built from scratch on a custom Connection Scan Algorithm engine. No trackers, no ads, no accounts, and instant route search across Czechia, the Netherlands, and cross-border rail and coach lines.',
+          hero_lead: 'OpenTransit is an open-source, self-hostable transit platform built from scratch on a custom Connection Scan Algorithm engine. No trackers, no ads, no accounts, and instant route search across 7 European countries (CZ, NL, CH, LU, DK, EE, IE) and cross-border rail and coach lines.',
           cta_open: 'Launch OpenTransit →',
           cta_apk: 'Download Android APK ↓',
           cta_compare: 'Compare vs IDOS →',
           fact1_k: 'Routing engine',
-          fact1_v: 'Custom .NET CSA | Sub-30 ms queries',
+          fact1_v: 'Custom .NET CSA | Zero-copy mmap',
           fact2_k: 'Coverage',
-          fact2_v: 'Czechia | Netherlands | Cross-border',
+          fact2_v: '7 countries (CZ, NL, CH, LU, DK, EE, IE) | Cross-border',
           fact3_k: 'Clients',
           fact3_v: 'Web app | Native Android (Jetpack Compose)',
           sec_features: 'What it does',
           f1_t: 'Multi-criteria route search',
-          f1_d: 'Earliest arrival, fewest transfers, intermediate waypoints, catchable-by-running transfers, bike routing, and real-time GTFS-RT / Golemio / ČD delay awareness.',
+          f1_d: 'Earliest arrival, fewest transfers, intermediate waypoints, catchable-by-running transfers, bike routing, and real-time GTFS-RT / Golemio / OVapi / ČD delay awareness.',
           f2_t: 'Regional fare calculators',
           f2_d: 'Automatic zone and tariff breakdown for PID, IREDO, IDOL, IDS JMK, České dráhy, and RegioJet, with platform and zone badges right next to every stop.',
           f3_t: 'Train, Metro & bus layouts',
-          f3_d: 'Interactive carriage compositions and seat floorplans for ČD, RegioJet, Arriva, NS, Prague Metro (Škoda 81-71M & Siemens M1), and custom single or double-decker coaches.',
+          f3_d: 'Interactive carriage compositions and seat floorplans for ČD, RegioJet, Arriva, NS, SBB, Prague Metro (Škoda 81-71M & Siemens M1), and custom single or double-decker coaches.',
           f4_t: 'Cross-border trip planner',
           f4_d: 'Build multi-leg journeys across countries, reorder legs with drag-and-drop, share trips with a single link, and open them directly in the Android app via App Links.',
           sec_preview: 'Interactive demo',
@@ -1125,8 +1116,8 @@
           t3_d: 'Track an entire multi-leg planned trip with transfers in a single persistent notification, plus Android home-screen widgets for live trips and next departures.',
           sec_roadmap: 'Roadmap',
           rm_shipped_k: 'Already shipped',
-          rm_s_t: 'Core routing, offline Android, fares & vehicle layouts',
-          rm_shipped_v: 'Custom .NET CSA router | CZ & NL + cross-border feeds | Full offline routing on Android | Home & Work quick stops + favorites | Nextbike shared mobility | Regional fare calculators | Train, Prague Metro (81-71M & M1) & double-decker bus layouts | Cross-border trip planner with App Links | GPS dropout recovery & full-trip notifications',
+          rm_s_t: '7-country routing, live delays, passenger reports & layouts',
+          rm_shipped_v: 'Custom .NET CSA router (zero-copy mmap) | 7 countries (CZ, NL, CH, LU, DK, EE, IE) + cross-border feeds | Live GTFS-RT delays (CZ & NL) | Waze-style 2-step passenger reports & Active Trip tab | 4 metro overlays (Prague, Amsterdam/Rotterdam, Lausanne, Copenhagen) | Full offline Android routing | Nextbike & regional fares | Train, Metro & double-decker bus layouts | Nightly auto-compiled timetables',
           rm_now: 'Now',
           rm_next: 'Next',
           rm_exp: 'Exploring',
@@ -1165,23 +1156,23 @@
           nav_selfhost: 'Self-hosting',
           open_app: 'Otevřít aplikaci →',
           hero_title: 'Rychlé vyhledávání spojení, živé GPS sledování a plánky vozidel.',
-          hero_lead: 'OpenTransit je open-source, self-hostovatelná dopravní aplikace postavená od základu na vlastním Connection Scan Algorithm enginu. Bez trackerů, reklam a povinných účtů, s okamžitým vyhledáváním v Česku, Nizozemsku i na přeshraničních linkách.',
+          hero_lead: 'OpenTransit je open-source, self-hostovatelná dopravní aplikace postavená od základu na vlastním Connection Scan Algorithm enginu. Bez trackerů, reklam a povinných účtů, s okamžitým vyhledáváním v 7 evropských zemích (CZ, NL, CH, LU, DK, EE, IE) i na přeshraničních linkách.',
           cta_open: 'Spustit OpenTransit →',
           cta_apk: 'Stáhnout Android APK ↓',
           cta_compare: 'Srovnání s IDOSem →',
           fact1_k: 'Vyhledávací engine',
-          fact1_v: 'Vlastní .NET CSA | Dotazy pod 30 ms',
+          fact1_v: 'Vlastní .NET CSA | Zero-copy mmap',
           fact2_k: 'Pokrytí',
-          fact2_v: 'Česko | Nizozemsko | Přeshraniční spoje',
+          fact2_v: '7 zemí (CZ, NL, CH, LU, DK, EE, IE) | Přeshraniční spoje',
           fact3_k: 'Klienti',
           fact3_v: 'Webová aplikace | Nativní Android (Jetpack Compose)',
           sec_features: 'Co umí',
           f1_t: 'Vícekriteriální vyhledávání',
-          f1_d: 'Nejrychlejší příjezd, nejméně přestupů, průjezdní zastávky, přestupy doběhnutím, kombinace s kolem a živá data o zpoždění z GTFS-RT, Golemia a ČD.',
+          f1_d: 'Nejrychlejší příjezd, nejméně přestupů, průjezdní zastávky, přestupy doběhnutím, kombinace s kolem a živá data o zpoždění z GTFS-RT, Golemia, OVapi a ČD.',
           f2_t: 'Výpočet jízdného a zón',
           f2_d: 'Automatický výpočet tarifu pro PID, IREDO, IDOL, IDS JMK, České dráhy a RegioJet včetně nástupišť a zón přímo u zastávek.',
           f3_t: 'Řazení vlaků, metra i autobusů',
-          f3_d: 'Interaktivní plánky souprav a sedadel pro ČD, RegioJet, Arrivu, NS, pražské metro (Škoda 81-71M a Siemens M1) i vlastní jednopodlažní a patrové autobusy.',
+          f3_d: 'Interaktivní plánky souprav a sedadel pro ČD, RegioJet, Arrivu, NS, SBB, pražské metro (Škoda 81-71M a Siemens M1) i vlastní jednopodlažní a patrové autobusy.',
           f4_t: 'Přeshraniční plánovač cest',
           f4_d: 'Skládání vícedílných cest napříč zeměmi, změna pořadí přetažením, sdílení cesty odkazem a otevření jedním klepnutím v Android aplikaci.',
           sec_preview: 'Interaktivní ukázka',
@@ -1198,8 +1189,8 @@
           t3_d: 'Jediná notifikace, která plynule sleduje celou naplánovanou cestu včetně přestupů, doplněná o widgety na plochu Androidu.',
           sec_roadmap: 'Plán vývoje',
           rm_shipped_k: 'Už hotovo a v provozu',
-          rm_s_t: 'Vyhledávání, offline Android, tarify a plánky vozidel',
-          rm_shipped_v: 'Vlastní .NET CSA vyhledávač | CZ, NL a přeshraniční data | Plné offline vyhledávání v Androidu | Domov, Práce a oblíbené trasy | Sdílená kola Nextbike | Regionální tarify | Plánky vlaků, pražského metra (81-71M a M1) i patrových autobusů | Přeshraniční plánovač s App Links | Obnova po výpadku GPS a sledování celé cesty',
+          rm_s_t: '7 zemí, živá zpoždění, hlášení cestujících a plánky',
+          rm_shipped_v: 'Vlastní .NET CSA vyhledávač (zero-copy mmap) | 7 zemí (CZ, NL, CH, LU, DK, EE, IE) a přeshraniční data | Živá GTFS-RT zpoždění (CZ a NL) | Komunitní hlášení cestujících ve stylu Waze a karta Aktuální spoj | 4 sítě metra v mapě (Praha, Amsterdam/Rotterdam, Lausanne, Kodaň) | Plné offline vyhledávání v Androidu | Sdílená kola Nextbike a tarify | Plánky vlaků, metra i patrových autobusů | Noční automatická kompilace jízdních řádů',
           rm_now: 'Teď',
           rm_next: 'Další',
           rm_exp: 'Ve výzkumu',
