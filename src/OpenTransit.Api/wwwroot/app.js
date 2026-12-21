@@ -608,7 +608,7 @@ const COUNTRIES = {
         isBeta: false,
         fromPlaceholderKey: 'placeholder_cz_from',
         toPlaceholderKey: 'placeholder_cz_to',
-        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="8" fill="#ffffff"/><rect y="8" width="24" height="8" fill="#d7141a"/><polygon points="0,0 12,8 0,16" fill="#11457e"/></svg>'
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="8" fill="#ffffff"/><rect y="8" width="24" height="8" fill="#ff002b"/><polygon points="0,0 12,8 0,16" fill="#0044ff"/></svg>'
     },
     nl: {
         code: 'nl',
@@ -622,9 +622,10 @@ const COUNTRIES = {
         code: 'ch',
         nameKey: 'country_ch',
         isBeta: true,
+        isSquareFlag: true,
         fromPlaceholderKey: 'placeholder_ch_from',
         toPlaceholderKey: 'placeholder_ch_to',
-        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="16" fill="#ff002b"/><rect x="10.2" y="3.2" width="3.6" height="9.6" fill="#ffffff"/><rect x="7.2" y="6.2" width="9.6" height="3.6" fill="#ffffff"/></svg>'
+        flagSvg: '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect width="16" height="16" fill="#ff002b"/><rect x="6.5" y="3" width="3" height="10" fill="#ffffff"/><rect x="3" y="6.5" width="10" height="3" fill="#ffffff"/></svg>'
     }
 };
 let selectedCountry = COUNTRIES[localStorage.getItem(COUNTRY_KEY)] ? localStorage.getItem(COUNTRY_KEY) : 'cz';
@@ -645,6 +646,7 @@ function initCountryPicker() {
     function applyCountryUi(clearInputs) {
         const cfg = COUNTRIES[selectedCountry] || COUNTRIES.cz;
         btnFlag.innerHTML = cfg.flagSvg;
+        btnFlag.classList.toggle('country-flag-square', !!cfg.isSquareFlag);
         btnLabel.textContent = t(cfg.nameKey);
         btnBeta.classList.toggle('hidden', !cfg.isBeta);
         fromInput.placeholder = t(cfg.fromPlaceholderKey);
@@ -1373,7 +1375,7 @@ function flagSvgInner(code) {
         case 'be': return '<rect width="8" height="16" fill="#101012"/><rect x="8" width="8" height="16" fill="#ffd000"/><rect x="16" width="8" height="16" fill="#ff002b"/>';
         case 'lu': return '<rect width="24" height="5.33" fill="#ff002b"/><rect y="5.33" width="24" height="5.34" fill="#ffffff"/><rect y="10.67" width="24" height="5.33" fill="#008cff"/>';
         case 'fr': return '<rect width="8" height="16" fill="#0044ff"/><rect x="8" width="8" height="16" fill="#ffffff"/><rect x="16" width="8" height="16" fill="#ff002b"/>';
-        case 'ch': return '<rect width="24" height="16" fill="#ff002b"/><rect x="10.3" y="3.5" width="3.4" height="9" fill="#ffffff"/><rect x="7.5" y="6.3" width="9" height="3.4" fill="#ffffff"/>';
+        case 'ch': return '<rect width="16" height="16" fill="#ff002b"/><rect x="6.5" y="3" width="3" height="10" fill="#ffffff"/><rect x="3" y="6.5" width="10" height="3" fill="#ffffff"/>';
         case 'gb': return '<rect width="24" height="16" fill="#0044ff"/><path d="M0,0 L24,16 M24,0 L0,16" stroke="#ffffff" stroke-width="3"/><path d="M0,0 L24,16 M24,0 L0,16" stroke="#ff002b" stroke-width="1.4"/><path d="M12,0 V16 M0,8 H24" stroke="#ffffff" stroke-width="4.5"/><path d="M12,0 V16 M0,8 H24" stroke="#ff002b" stroke-width="2.6"/>';
         case 'dk': return '<rect width="24" height="16" fill="#ff002b"/><rect x="7" width="3" height="16" fill="#ffffff"/><rect y="6.5" width="24" height="3" fill="#ffffff"/>';
         case 'it': return '<rect width="8" height="16" fill="#00ff66"/><rect x="8" width="8" height="16" fill="#ffffff"/><rect x="16" width="8" height="16" fill="#ff002b"/>';
@@ -1389,7 +1391,10 @@ function renderForeignFlag(stop) {
     const inner = flagSvgInner(code);
     if (!inner) return '';
     const label = COUNTRY_NAMES[code]?.[currentLang] || COUNTRY_NAMES[code]?.en || code.toUpperCase();
-    return `<span class="stop-flag-badge" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg">${inner}</svg></span>`;
+    const isSquare = code === 'ch';
+    const vb = isSquare ? '0 0 16 16' : '0 0 24 16';
+    const cls = isSquare ? 'stop-flag-badge stop-flag-square' : 'stop-flag-badge';
+    return `<span class="${cls}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg">${inner}</svg></span>`;
 }
 
 function renderStopMeta(stop) {

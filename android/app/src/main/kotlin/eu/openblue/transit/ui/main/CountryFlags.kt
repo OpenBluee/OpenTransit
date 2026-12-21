@@ -183,9 +183,10 @@ fun ForeignStopFlag(
 ) {
     val code = detectForeignCountry(lat, lon, selectedCountry) ?: return
     val shape = RoundedCornerShape(2.dp)
+    val flagWidth = if (code == "ch") 12.dp else 18.dp
     Canvas(
         modifier = modifier
-            .size(width = 18.dp, height = 12.dp)
+            .size(width = flagWidth, height = 12.dp)
             .clip(shape)
             .border(0.5.dp, Color(0x2BFFFFFF), shape)
     ) {
@@ -253,8 +254,8 @@ fun ForeignStopFlag(
             }
             "ch" -> {
                 drawRect(obRed, size = Size(w, h))
-                drawRect(Color.White, topLeft = Offset(w * 0.43f, h * 0.22f), size = Size(w * 0.14f, h * 0.56f))
-                drawRect(Color.White, topLeft = Offset(w * 0.31f, h * 0.39f), size = Size(w * 0.38f, h * 0.22f))
+                drawRect(Color.White, topLeft = Offset(w * 0.406f, h * 0.188f), size = Size(w * 0.188f, h * 0.625f))
+                drawRect(Color.White, topLeft = Offset(w * 0.188f, h * 0.406f), size = Size(w * 0.625f, h * 0.188f))
             }
             "gb" -> {
                 drawRect(obBlue, size = Size(w, h))

@@ -747,6 +747,25 @@ private fun CountryOptionRow(
 @Composable
 private fun CountryFlag(countryCode: String) {
     val shape = RoundedCornerShape(10.dp)
+    if (countryCode == "ch") {
+        Box(
+            modifier = Modifier.size(width = 30.dp, height = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(shape)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape)
+            ) {
+                val s = size.minDimension
+                drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(s, s))
+                drawRect(color = Color.White, topLeft = Offset(s * 0.406f, s * 0.188f), size = Size(s * 0.188f, s * 0.625f))
+                drawRect(color = Color.White, topLeft = Offset(s * 0.188f, s * 0.406f), size = Size(s * 0.625f, s * 0.188f))
+            }
+        }
+        return
+    }
     Canvas(
         modifier = Modifier
             .size(width = 30.dp, height = 20.dp)
@@ -760,10 +779,6 @@ private fun CountryFlag(countryCode: String) {
             drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, stripe))
             drawRect(color = Color.White, topLeft = Offset(0f, stripe), size = Size(w, stripe))
             drawRect(color = Color(0xFF0044FF), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
-        } else if (countryCode == "ch") {
-            drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, h))
-            drawRect(color = Color.White, topLeft = Offset(w * 0.42f, h * 0.2f), size = Size(w * 0.16f, h * 0.6f))
-            drawRect(color = Color.White, topLeft = Offset(w * 0.3f, h * 0.38f), size = Size(w * 0.4f, h * 0.24f))
         } else {
             drawRect(color = Color.White, topLeft = Offset(0f, 0f), size = Size(w, h / 2f))
             drawRect(color = Color(0xFFD7141A), topLeft = Offset(0f, h / 2f), size = Size(w, h / 2f))
