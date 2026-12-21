@@ -2,6 +2,35 @@ using OpenTransit.Core;
 
 namespace OpenTransit.Api;
 
+public sealed class CompactStopFlags {
+    public static readonly CompactStopFlags Empty = new([], []);
+
+    private readonly ulong[] _keys;
+    private readonly byte[]  _values;
+
+    public CompactStopFlags(ulong[] keys, byte[] values) {
+        _keys   = keys;
+        _values = values;
+    }
+
+    public int Count => _keys.Length;
+
+    public bool TryGetValue((uint TripId, uint StopId) key, out byte flags) {
+        if (_keys.Length == 0) {
+            flags = 0;
+            return false;
+        }
+        ulong packed = ((ulong)key.TripId << 32) | key.StopId;
+        int idx = Array.BinarySearch(_keys, packed);
+        if (idx >= 0) {
+            flags = _values[idx];
+            return true;
+        }
+        flags = 0;
+        return false;
+    }
+}
+
 public sealed record CountryDataset(
     string               Code,
     string               Name,
@@ -10,7 +39,7 @@ public sealed record CountryDataset(
     TimetableContext     Context,
     ConnectionScanRouter Router,
     StopSearchIndex      StopIndex,
-    Dictionary<(uint TripId, uint StopId), byte> StopFlags
+    CompactStopFlags     StopFlags
 );
 
 public sealed class CountryTimetableRegistry {
@@ -55,32 +84,35 @@ public sealed class CountryTimetableRegistry {
         TimetableContext ctx = TimetableContext.Load(path);
         ConnectionScanRouter router = new(ctx);
         StopSearchIndex stopIndex = new(ctx);
-        Dictionary<(uint TripId, uint StopId), byte> stopFlags = LoadStopFlags(path);
+        CompactStopFlags stopFlags = LoadStopFlags(path);
         return new CountryDataset(code, name, isBeta, path, ctx, router, stopIndex, stopFlags);
     }
 
-    private static Dictionary<(uint TripId, uint StopId), byte> LoadStopFlags(string timetablePath) {
+    private static CompactStopFlags LoadStopFlags(string timetablePath) {
         string dir = Path.GetDirectoryName(timetablePath) ?? "cache";
         string flagsPath = Path.Combine(dir, Path.GetFileNameWithoutExtension(timetablePath) + ".stopflags.bin");
-        Dictionary<(uint TripId, uint StopId), byte> dict = new();
-        if (!File.Exists(flagsPath)) return dict;
+        if (!File.Exists(flagsPath)) return CompactStopFlags.Empty;
         try {
             using FileStream fs = File.OpenRead(flagsPath);
             using BufferedStream bs = new(fs, 65536);
             using BinaryReader br = new(bs);
             int count = br.ReadInt32();
-            dict.EnsureCapacity(count);
+            if (count <= 0) return CompactStopFlags.Empty;
+            ulong[] keys   = new ulong[count];
+            byte[]  values = new byte[count];
             for (int i = 0; i < count; i++) {
                 uint tid = br.ReadUInt32();
                 uint sid = br.ReadUInt32();
-                byte fl  = br.ReadByte();
-                dict[(tid, sid)] = fl;
+                keys[i]   = ((ulong)tid << 32) | sid;
+                values[i] = br.ReadByte();
             }
+            Array.Sort(keys, values);
             Console.WriteLine($"[Countries] Loaded {count:N0} per-stop flags from {flagsPath}");
+            return new CompactStopFlags(keys, values);
         } catch (Exception ex) {
             Console.WriteLine($"[Countries] Failed to load stop flags from '{flagsPath}': {ex.Message}");
+            return CompactStopFlags.Empty;
         }
-        return dict;
     }
 
     public CountryDataset Get(string? country) {

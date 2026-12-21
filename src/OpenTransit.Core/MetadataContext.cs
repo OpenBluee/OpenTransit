@@ -108,31 +108,41 @@ public sealed class MetadataContext {
         uint stopCount = reader.ReadUInt32();
         uint tripCount = reader.ReadUInt32();
 
+        // Deduplicate repeated strings (route names, headsigns, agency names, zones, platforms, stop names)
+        // to cut Gen2 heap memory dramatically without changing any runtime behavior or binary format.
+        var pool = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Intern(string s) {
+            if (s.Length == 0) return string.Empty;
+            if (pool.TryGetValue(s, out string? existing)) return existing;
+            pool[s] = s;
+            return s;
+        }
+
         var stops = new StopMetadata[stopCount];
         for (int i = 0; i < stopCount; i++) {
-            uint   index      = reader.ReadUInt32();
-            float  lat        = reader.ReadSingle();
-            float  lon        = reader.ReadSingle();
-            bool   isParent   = reader.ReadBoolean();
-            string gtfsId     = reader.ReadString();
-            string name       = reader.ReadString();
-            string parentGtfs   = reader.ReadString();
-            string zoneId       = version >= 2 ? reader.ReadString() : "";
-            string platformCode = version >= 4 ? reader.ReadString() : "";
+            uint   index        = reader.ReadUInt32();
+            float  lat          = reader.ReadSingle();
+            float  lon          = reader.ReadSingle();
+            bool   isParent     = reader.ReadBoolean();
+            string gtfsId       = reader.ReadString();
+            string name         = Intern(reader.ReadString());
+            string parentGtfs   = Intern(reader.ReadString());
+            string zoneId       = version >= 2 ? Intern(reader.ReadString()) : string.Empty;
+            string platformCode = version >= 4 ? Intern(reader.ReadString()) : string.Empty;
 
             stops[i] = new(index, gtfsId, name, lat, lon, isParent, parentGtfs, zoneId, platformCode);
         }
 
         var trips = new TripMetadata[tripCount];
         for (int i = 0; i < tripCount; i++) {
-            uint   index      = reader.ReadUInt32();
-            string gtfsTripId = reader.ReadString();
-            string routeId    = reader.ReadString();
-            string headsign       = reader.ReadString();
-            string shortName      = reader.ReadString();
-            string routeShortName       = version >= 3 ? reader.ReadString()  : "";
-            int    routeType            = version >= 3 ? reader.ReadInt32()   : -1;
-            string agencyName           = version >= 5 ? reader.ReadString()  : "";
+            uint   index                = reader.ReadUInt32();
+            string gtfsTripId           = reader.ReadString();
+            string routeId              = Intern(reader.ReadString());
+            string headsign             = Intern(reader.ReadString());
+            string shortName            = Intern(reader.ReadString());
+            string routeShortName       = version >= 3 ? Intern(reader.ReadString()) : string.Empty;
+            int    routeType            = version >= 3 ? reader.ReadInt32()          : -1;
+            string agencyName           = version >= 5 ? Intern(reader.ReadString()) : string.Empty;
             bool   wheelchairAccessible = version >= 5 && reader.ReadBoolean();
             ushort attributes           = version >= 6
                 ? reader.ReadUInt16()
