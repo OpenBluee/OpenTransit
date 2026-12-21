@@ -332,10 +332,7 @@ data class JourneyItem(
                 (s.latitude in 52.25..52.45 && s.longitude in 4.75..5.05) ||   // Amsterdam
                 (s.latitude in 51.82..52.12 && s.longitude in 4.22..4.65) ||   // Rotterdam
                 (s.latitude in 46.48..46.58 && s.longitude in 6.55..6.70) ||   // Lausanne
-                (s.latitude in 55.60..55.74 && s.longitude in 12.45..12.67) || // Copenhagen
-                (s.latitude in 49.56..49.66 && s.longitude in 6.08..6.23) ||   // Luxembourg City
-                (s.latitude in 59.38..59.48 && s.longitude in 24.64..24.86) || // Tallinn
-                (s.latitude in 53.24..53.40 && s.longitude in -6.45..-6.12)    // Dublin
+                (s.latitude in 55.60..55.74 && s.longitude in 12.45..12.67)    // Copenhagen
             }
         }
     val hasWalk: Boolean get() = legs.any { it.isTransfer }

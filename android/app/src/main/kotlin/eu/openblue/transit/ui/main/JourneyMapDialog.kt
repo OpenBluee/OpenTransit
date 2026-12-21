@@ -324,9 +324,6 @@ fun JourneyMapDialog(
                                     "nl" -> listOf(WebColors.ObGreen, WebColors.ObOrange, WebColors.ObSky, WebColors.ObRed) to "Metro NL (50–54, A–E)"
                                     "ch" -> listOf(WebColors.ObSky, WebColors.ObRed) to "Metro Lausanne (M1 / M2)"
                                     "dk" -> listOf(WebColors.ObGreen, WebColors.ObYellow, WebColors.ObRed, WebColors.ObSky) to "Metro København (M1–M4)"
-                                    "lu" -> listOf(WebColors.ObRed) to "Luxtram (T1)"
-                                    "ee" -> listOf(WebColors.ObSky, WebColors.ObGreen, WebColors.ObRed, WebColors.ObOrange) to "Tallinn Tram (T1–T6)"
-                                    "ie" -> listOf(WebColors.ObRed, WebColors.ObGreen) to "Dublin Luas (Red / Green)"
                                     else -> listOf(WebColors.ObGreen, WebColors.ObYellow, WebColors.ObRed) to "Metro A / B / C"
                                 }
                                 Row(

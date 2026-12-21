@@ -2513,12 +2513,6 @@ async function openJourneyMap(data, journey) {
                 if (lat >= 46.48 && lat <= 46.58 && lon >= 6.55 && lon <= 6.70) return true; // Lausanne M1/M2
             } else if (selectedCountry === 'dk') {
                 if (lat >= 55.60 && lat <= 55.74 && lon >= 12.45 && lon <= 12.67) return true; // Copenhagen M1-M4
-            } else if (selectedCountry === 'lu') {
-                if (lat >= 49.56 && lat <= 49.66 && lon >= 6.08 && lon <= 6.23) return true; // Luxtram T1
-            } else if (selectedCountry === 'ee') {
-                if (lat >= 59.38 && lat <= 59.48 && lon >= 24.64 && lon <= 24.86) return true; // Tallinn Tram T1-T6
-            } else if (selectedCountry === 'ie') {
-                if (lat >= 53.24 && lat <= 53.40 && lon >= -6.45 && lon <= -6.12) return true; // Dublin Luas Red/Green
             }
         }
         return false;
@@ -2530,10 +2524,7 @@ async function openJourneyMap(data, journey) {
         const metroLegendByCountry = {
             nl: '<span class="legend-dots"><i style="background:#00ff66"></i><i style="background:#ff5514"></i><i style="background:#008cff"></i><i style="background:#ff002b"></i><i style="background:#ffd000"></i></span>Metro NL (50–54, A–E)',
             ch: '<span class="legend-dots"><i style="background:#008cff"></i><i style="background:#ff002b"></i></span>Metro Lausanne (M1 / M2)',
-            dk: '<span class="legend-dots"><i style="background:#00ff66"></i><i style="background:#ffd000"></i><i style="background:#ff002b"></i><i style="background:#008cff"></i></span>Metro København (M1–M4)',
-            lu: '<span class="legend-dots"><i style="background:#ff002b"></i></span>Luxtram (T1)',
-            ee: '<span class="legend-dots"><i style="background:#008cff"></i><i style="background:#00ff66"></i><i style="background:#ff002b"></i><i style="background:#ff5514"></i></span>Tallinn Tram (T1–T6)',
-            ie: '<span class="legend-dots"><i style="background:#ff002b"></i><i style="background:#00ff66"></i></span>Dublin Luas (Red / Green)'
+            dk: '<span class="legend-dots"><i style="background:#00ff66"></i><i style="background:#ffd000"></i><i style="background:#ff002b"></i><i style="background:#008cff"></i></span>Metro København (M1–M4)'
         };
         legendMetro.innerHTML = metroLegendByCountry[selectedCountry]
             || '<span class="legend-dots"><i style="background:#00ff66"></i><i style="background:#ffd000"></i><i style="background:#ff002b"></i></span>Metro A / B / C';

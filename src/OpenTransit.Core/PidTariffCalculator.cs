@@ -277,26 +277,12 @@ public static class PidTariffCalculator {
                 ("M3", "#ff002b"),
                 ("M4", "#008cff")
             ], [1, 401]),
-            "lu" => BuildMetroLines(ctx, [
-                ("T1", "#ff002b")
-            ], [0, 1, 401]),
-            "ee" => BuildMetroLines(ctx, [
-                ("T1", "#008cff"),
-                ("T2", "#00ff66"),
-                ("T3", "#ff002b"),
-                ("T4", "#ff5514"),
-                ("T5", "#ffd000"),
-                ("T6", "#0044ff")
-            ], [0, 1, 401]),
-            "ie" => BuildMetroLines(ctx, [
-                ("Red",   "#ff002b"),
-                ("Green", "#00ff66")
-            ], [0, 1, 401]),
-            _ => BuildMetroLines(ctx, [
+            "cz" => BuildMetroLines(ctx, [
                 ("A", "#00ff66"),
                 ("B", "#ffd000"),
                 ("C", "#ff002b")
-            ], [1, 401])
+            ], [1, 401]),
+            _ => []
         });
     }
 
