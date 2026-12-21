@@ -320,16 +320,25 @@ fun JourneyMapDialog(
                                 LegendSwatchItem("IDOL", Color(0x47F59E0B), Color(0xFFFBBF24))
                             }
                             if (journey.hasMetro) {
+                                val (metroColors, metroLabel) = when (ActiveCountryState.code) {
+                                    "nl" -> listOf(WebColors.ObGreen, WebColors.ObOrange, WebColors.ObSky, WebColors.ObRed) to "Metro NL (50–54, A–E)"
+                                    "ch" -> listOf(WebColors.ObSky, WebColors.ObRed) to "Metro Lausanne (M1 / M2)"
+                                    "dk" -> listOf(WebColors.ObGreen, WebColors.ObYellow, WebColors.ObRed, WebColors.ObSky) to "Metro København (M1–M4)"
+                                    "lu" -> listOf(WebColors.ObRed) to "Luxtram (T1)"
+                                    "ee" -> listOf(WebColors.ObSky, WebColors.ObGreen, WebColors.ObRed, WebColors.ObOrange) to "Tallinn Tram (T1–T6)"
+                                    "ie" -> listOf(WebColors.ObRed, WebColors.ObGreen) to "Dublin Luas (Red / Green)"
+                                    else -> listOf(WebColors.ObGreen, WebColors.ObYellow, WebColors.ObRed) to "Metro A / B / C"
+                                }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(10.dp)).background(WebColors.ObGreen))
-                                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(10.dp)).background(WebColors.ObYellow))
-                                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(10.dp)).background(WebColors.ObRed))
+                                        metroColors.forEach { c ->
+                                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(10.dp)).background(c))
+                                        }
                                     }
-                                    Text("Metro A / B / C", fontSize = 11.5.sp, color = WebColors.TextSecondary)
+                                    Text(metroLabel, fontSize = 11.5.sp, color = WebColors.TextSecondary)
                                 }
                             }
                         }

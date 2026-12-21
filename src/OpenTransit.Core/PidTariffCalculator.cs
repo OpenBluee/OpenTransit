@@ -244,46 +244,68 @@ public static class PidTariffCalculator {
         return lower;
     }
 
-    static List<MetroLineGeometry>? _cachedDutchMetroLines;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<MetroLineGeometry>> _metroByCountry = new(StringComparer.OrdinalIgnoreCase);
 
-    public static IReadOnlyList<MetroLineGeometry> GetMetroLines(TimetableContext ctx) {
-        if (_cachedMetroLines is null) {
-            lock (CacheLock) {
-                _cachedMetroLines ??= BuildMetroLines(ctx, [
-                    ("A", "#00a562"),
-                    ("B", "#f8b600"),
-                    ("C", "#cf003d")
-                ]);
-            }
-        }
-        return _cachedMetroLines;
+    public static IReadOnlyList<MetroLineGeometry> GetMetroLines(TimetableContext ctx) =>
+        GetMetroLinesForCountry(ctx, "cz");
+
+    public static IReadOnlyList<MetroLineGeometry> GetDutchMetroLines(TimetableContext ctx) =>
+        GetMetroLinesForCountry(ctx, "nl");
+
+    public static IReadOnlyList<MetroLineGeometry> GetMetroLinesForCountry(TimetableContext ctx, string countryCode) {
+        string key = string.IsNullOrWhiteSpace(countryCode) ? "cz" : countryCode.Trim().ToLowerInvariant();
+        return _metroByCountry.GetOrAdd(key, code => code switch {
+            "nl" => BuildMetroLines(ctx, [
+                ("50", "#00ff66"),
+                ("51", "#ff5514"),
+                ("52", "#008cff"),
+                ("53", "#ff002b"),
+                ("54", "#ffd000"),
+                ("A",  "#00ff66"),
+                ("B",  "#ffd000"),
+                ("C",  "#ff002b"),
+                ("D",  "#008cff"),
+                ("E",  "#0044ff")
+            ], [1, 401]),
+            "ch" => BuildMetroLines(ctx, [
+                ("M1", "#008cff"),
+                ("M2", "#ff002b")
+            ], [1, 401]),
+            "dk" => BuildMetroLines(ctx, [
+                ("M1", "#00ff66"),
+                ("M2", "#ffd000"),
+                ("M3", "#ff002b"),
+                ("M4", "#008cff")
+            ], [1, 401]),
+            "lu" => BuildMetroLines(ctx, [
+                ("T1", "#ff002b")
+            ], [0, 1, 401]),
+            "ee" => BuildMetroLines(ctx, [
+                ("T1", "#008cff"),
+                ("T2", "#00ff66"),
+                ("T3", "#ff002b"),
+                ("T4", "#ff5514"),
+                ("T5", "#ffd000"),
+                ("T6", "#0044ff")
+            ], [0, 1, 401]),
+            "ie" => BuildMetroLines(ctx, [
+                ("Red",   "#ff002b"),
+                ("Green", "#00ff66")
+            ], [0, 1, 401]),
+            _ => BuildMetroLines(ctx, [
+                ("A", "#00ff66"),
+                ("B", "#ffd000"),
+                ("C", "#ff002b")
+            ], [1, 401])
+        });
     }
 
-    public static IReadOnlyList<MetroLineGeometry> GetDutchMetroLines(TimetableContext ctx) {
-        if (_cachedDutchMetroLines is null) {
-            lock (CacheLock) {
-                _cachedDutchMetroLines ??= BuildMetroLines(ctx, [
-                    ("50", "#009944"),
-                    ("51", "#f28c00"),
-                    ("52", "#00a5df"),
-                    ("53", "#e30613"),
-                    ("54", "#ffcc00"),
-                    ("A",  "#00a54f"),
-                    ("B",  "#ffd100"),
-                    ("C",  "#ee1c25"),
-                    ("D",  "#00aeef"),
-                    ("E",  "#0052a5")
-                ]);
-            }
-        }
-        return _cachedDutchMetroLines;
-    }
-
-    static List<MetroLineGeometry> BuildMetroLines(TimetableContext ctx, (string Line, string Color)[] defs) {
+    static List<MetroLineGeometry> BuildMetroLines(TimetableContext ctx, (string Line, string Color)[] defs, int[] allowedRouteTypes) {
         MetadataContext? meta = ctx.Metadata;
         if (meta is null) return [ ];
 
         HashSet<string> wantedLines = new(defs.Select(d => d.Line), StringComparer.OrdinalIgnoreCase);
+        HashSet<int> allowedTypes = new(allowedRouteTypes);
         Dictionary<string, (uint TripId, int Count)> bestTripByLine = new(StringComparer.OrdinalIgnoreCase);
         ReadOnlySpan<Connection> connections = ctx.Connections.Span;
 
@@ -292,7 +314,7 @@ public static class PidTariffCalculator {
         for (int i = 0; i < connections.Length; i++) {
             uint tid = connections[i].TripId;
             TripMetadata tr = meta.GetTrip(tid);
-            if (tr.RouteType is not (1 or 401)) continue;
+            if (!allowedTypes.Contains(tr.RouteType)) continue;
             if (!wantedLines.Contains(tr.RouteShortName)) continue;
 
             tripConnCounts[tid] = tripConnCounts.GetValueOrDefault(tid) + 1;

@@ -585,9 +585,7 @@ app.MapGet("/api/idol-zones", (string? zones, TimetableContext ctx) => {
 
 app.MapGet("/api/metro-lines", (string? country, CountryTimetableRegistry reg) => {
     CountryDataset ds = reg.Get(country);
-    IReadOnlyList<MetroLineGeometry> lines = ds.Code == "nl"
-        ? PidTariffCalculator.GetDutchMetroLines(ds.Context)
-        : PidTariffCalculator.GetMetroLines(ds.Context);
+    IReadOnlyList<MetroLineGeometry> lines = PidTariffCalculator.GetMetroLinesForCountry(ds.Context, ds.Code);
     return Results.Ok(new {
         lines = lines.Select(l => new {
             line = l.Line,

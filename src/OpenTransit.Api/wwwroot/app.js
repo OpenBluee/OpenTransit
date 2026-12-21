@@ -2502,22 +2502,41 @@ async function openJourneyMap(data, journey) {
     const hasPid = Boolean(journey.pidTariff);
     const hasIdsJmk = Boolean(journey.idsJmkTariff);
     const hasIdol = Boolean(journey.idolTariff || (journey.idolFromZone && journey.idolToZone));
-    const inNlMetroArea = selectedCountry === 'nl' && journey.legs.some(l => {
+    const inCountryMetroArea = journey.legs.some(l => {
         for (const s of [l.departureStop, l.arrivalStop]) {
             if (!s?.latitude || !s?.longitude) continue;
-            const inAms = s.latitude >= 52.25 && s.latitude <= 52.45 && s.longitude >= 4.75 && s.longitude <= 5.05;
-            const inRot = s.latitude >= 51.82 && s.latitude <= 52.12 && s.longitude >= 4.22 && s.longitude <= 4.65;
-            if (inAms || inRot) return true;
+            const lat = s.latitude, lon = s.longitude;
+            if (selectedCountry === 'nl') {
+                if ((lat >= 52.25 && lat <= 52.45 && lon >= 4.75 && lon <= 5.05) ||
+                    (lat >= 51.82 && lat <= 52.12 && lon >= 4.22 && lon <= 4.65)) return true;
+            } else if (selectedCountry === 'ch') {
+                if (lat >= 46.48 && lat <= 46.58 && lon >= 6.55 && lon <= 6.70) return true; // Lausanne M1/M2
+            } else if (selectedCountry === 'dk') {
+                if (lat >= 55.60 && lat <= 55.74 && lon >= 12.45 && lon <= 12.67) return true; // Copenhagen M1-M4
+            } else if (selectedCountry === 'lu') {
+                if (lat >= 49.56 && lat <= 49.66 && lon >= 6.08 && lon <= 6.23) return true; // Luxtram T1
+            } else if (selectedCountry === 'ee') {
+                if (lat >= 59.38 && lat <= 59.48 && lon >= 24.64 && lon <= 24.86) return true; // Tallinn Tram T1-T6
+            } else if (selectedCountry === 'ie') {
+                if (lat >= 53.24 && lat <= 53.40 && lon >= -6.45 && lon <= -6.12) return true; // Dublin Luas Red/Green
+            }
         }
         return false;
     });
-    const hasMetro = hasPid || inNlMetroArea || journey.legs.some(l => l.trip?.routeType === 1 || l.trip?.routeType === 401);
+    const hasMetro = hasPid || inCountryMetroArea || journey.legs.some(l => l.trip?.routeType === 1 || l.trip?.routeType === 401);
     const hasWalk = journey.legs.some(l => l.isTransfer);
 
     if (legendMetro) {
-        legendMetro.innerHTML = selectedCountry === 'nl'
-            ? '<span class="legend-dots"><i style="background:#009944"></i><i style="background:#f28c00"></i><i style="background:#00a5df"></i><i style="background:#e30613"></i><i style="background:#ffcc00"></i></span>Metro NL (50–54, A–E)'
-            : '<span class="legend-dots"><i style="background:#00a562"></i><i style="background:#f8b600"></i><i style="background:#cf003d"></i></span>Metro A / B / C';
+        const metroLegendByCountry = {
+            nl: '<span class="legend-dots"><i style="background:#00ff66"></i><i style="background:#ff5514"></i><i style="background:#008cff"></i><i style="background:#ff002b"></i><i style="background:#ffd000"></i></span>Metro NL (50–54, A–E)',
+            ch: '<span class="legend-dots"><i style="background:#008cff"></i><i style="background:#ff002b"></i></span>Metro Lausanne (M1 / M2)',
+            dk: '<span class="legend-dots"><i style="background:#00ff66"></i><i style="background:#ffd000"></i><i style="background:#ff002b"></i><i style="background:#008cff"></i></span>Metro København (M1–M4)',
+            lu: '<span class="legend-dots"><i style="background:#ff002b"></i></span>Luxtram (T1)',
+            ee: '<span class="legend-dots"><i style="background:#008cff"></i><i style="background:#00ff66"></i><i style="background:#ff002b"></i><i style="background:#ff5514"></i></span>Tallinn Tram (T1–T6)',
+            ie: '<span class="legend-dots"><i style="background:#ff002b"></i><i style="background:#00ff66"></i></span>Dublin Luas (Red / Green)'
+        };
+        legendMetro.innerHTML = metroLegendByCountry[selectedCountry]
+            || '<span class="legend-dots"><i style="background:#00ff66"></i><i style="background:#ffd000"></i><i style="background:#ff002b"></i></span>Metro A / B / C';
     }
 
     mapZonesBtn.classList.toggle('hidden', !hasIredo);
