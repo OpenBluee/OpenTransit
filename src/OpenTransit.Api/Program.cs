@@ -1293,6 +1293,11 @@ app.MapGet("/api/routes", async (
     bool?                    wheelchair,
     int?                     count,
     string?                  country,
+    string?                  modes,
+    int?                     maxTransfers,
+    double?                  walkSpeed,
+    bool?                    includeBikes,
+    bool?                    includeRunning,
     CountryTimetableRegistry reg,
     IredoTariffClient        iredo,
     IdolTariffClient         idol,
@@ -1327,10 +1332,32 @@ app.MapGet("/api/routes", async (
     DateTime     initialSearchTime = departure ?? GetPragueNow();
     DateTime     searchTime        = initialSearchTime;
     int          maxResults = Math.Clamp(count ?? 3, 1, 5);
+    OpenTransit.Core.TransportModeMask allowedModes = OpenTransit.Core.TransportModeMask.All;
+    if (!string.IsNullOrWhiteSpace(modes)) {
+        OpenTransit.Core.TransportModeMask parsed = OpenTransit.Core.TransportModeMask.None;
+        foreach (string m in modes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+            switch (m.ToLowerInvariant()) {
+                case "train": parsed |= OpenTransit.Core.TransportModeMask.Train; break;
+                case "bus":   parsed |= OpenTransit.Core.TransportModeMask.Bus; break;
+                case "tram":  parsed |= OpenTransit.Core.TransportModeMask.Tram; break;
+                case "metro": parsed |= OpenTransit.Core.TransportModeMask.Metro; break;
+                case "other": parsed |= OpenTransit.Core.TransportModeMask.Other; break;
+            }
+        }
+        if (parsed != OpenTransit.Core.TransportModeMask.None) allowedModes = parsed;
+    }
+    int clampedMaxTransfers = maxTransfers is >= 0 ? Math.Clamp(maxTransfers.Value, 0, 5) : -1;
+    double clampedWalkSpeed = walkSpeed is > 0 ? Math.Clamp(walkSpeed.Value, 0.5, 2.0) : 1.0;
+    bool allowBikes   = includeBikes ?? true;
+    bool allowRunning = includeRunning ?? true;
+
     OpenTransit.Core.RouteOptions options = new(
         MaxWalkMinutes:           Math.Clamp(maxWalk ?? 15, 2, 30),
         MinTransferMinutes:       Math.Clamp(minTransfer ?? 2, 0, 30),
-        WheelchairAccessibleOnly: wheelchair ?? false);
+        WheelchairAccessibleOnly: wheelchair ?? false,
+        WalkSpeedFactor:          clampedWalkSpeed,
+        AllowedModes:             allowedModes,
+        MaxTransfers:             clampedMaxTransfers);
 
     List<object> journeys = [ ];
     List<(ushort Dep, ushort Arr, int Transfers)> journeyMeta = [ ];
@@ -1588,7 +1615,7 @@ app.MapGet("/api/routes", async (
 
     // "Během to stihneš": after normal walking speed, try normal jogging speed (~9 km/h, WalkSpeedFactor = 0.5)
     // and surface it at the top ONLY if running lets you arrive strictly earlier than walking.
-    if (!arriveBy && viaStops.Count == 0 && !options.WheelchairAccessibleOnly && journeyMeta.Count > 0) {
+    if (allowRunning && !arriveBy && viaStops.Count == 0 && !options.WheelchairAccessibleOnly && journeyMeta.Count > 0) {
         OpenTransit.Core.RouteOptions runOptions = options with {
             WalkSpeedFactor    = 0.5,
             MinTransferMinutes = Math.Min(options.MinTransferMinutes, 1)
@@ -1726,7 +1753,7 @@ app.MapGet("/api/routes", async (
 
     // Shared bike / scooter pass (Nextbike, Lime, Voi, Velospot, Vel'OH!, Donkey Republic, Dott, Dublinbikes, Check):
     // check if riding a public bike/scooter (up to 4.5 km) across a transfer hub catches a strictly earlier arrival.
-    if (!arriveBy && !options.WheelchairAccessibleOnly && mobility.StationCount > 0 && journeyMeta.Count > 0) {
+    if (allowBikes && !arriveBy && !options.WheelchairAccessibleOnly && mobility.StationCount > 0 && journeyMeta.Count > 0) {
         ushort bestArrSoFar = journeyMeta[0].Arr;
         BikeAssistedResult? bikeRes = BikeTransferHelper.FindBikeAssistedJourney(
             from, to, viaStops, fromStopIds, toStopIds,

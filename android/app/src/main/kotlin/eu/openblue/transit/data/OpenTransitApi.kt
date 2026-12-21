@@ -335,7 +335,12 @@ class OpenTransitApi(
         maxWalk: Int,
         minTransfer: Int,
         wheelchair: Boolean,
-        vias: List<StopItem>
+        vias: List<StopItem>,
+        allowedModes: Set<String> = emptySet(),
+        maxTransfers: Int = -1,
+        walkSpeed: Double = 1.0,
+        includeBikes: Boolean = true,
+        includeRunning: Boolean = true
     ): RoutesResponse {
         val sb = StringBuilder("/api/routes?from=$fromIndex&to=$toIndex&country=${encode(countryCode)}")
         sb.append("&departure=${encode(departureIso)}")
@@ -344,6 +349,21 @@ class OpenTransitApi(
         sb.append("&maxWalk=$maxWalk")
         sb.append("&minTransfer=$minTransfer")
         sb.append("&wheelchair=$wheelchair")
+        if (allowedModes.isNotEmpty() && allowedModes.size < 4) {
+            sb.append("&modes=${encode(allowedModes.joinToString(","))}")
+        }
+        if (maxTransfers >= 0) {
+            sb.append("&maxTransfers=$maxTransfers")
+        }
+        if (walkSpeed != 1.0) {
+            sb.append("&walkSpeed=$walkSpeed")
+        }
+        if (!includeBikes) {
+            sb.append("&includeBikes=false")
+        }
+        if (!includeRunning) {
+            sb.append("&includeRunning=false")
+        }
         if (vias.isNotEmpty()) {
             sb.append("&via=${encode(vias.joinToString(",") { it.index.toString() })}")
         }

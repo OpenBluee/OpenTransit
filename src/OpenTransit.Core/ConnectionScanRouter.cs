@@ -8,11 +8,24 @@ public readonly record struct JourneyLeg(
     uint   TripId,
     bool   IsTransfer);
 
+[Flags]
+public enum TransportModeMask : byte {
+    None  = 0,
+    Train = 1 << 0,
+    Bus   = 1 << 1,
+    Tram  = 1 << 2,
+    Metro = 1 << 3,
+    Other = 1 << 4,
+    All   = Train | Bus | Tram | Metro | Other
+}
+
 public sealed record RouteOptions(
-    int    MaxWalkMinutes           = 15,
-    int    MinTransferMinutes       = 2,
-    bool   WheelchairAccessibleOnly = false,
-    double WalkSpeedFactor          = 1.0);
+    int               MaxWalkMinutes           = 15,
+    int               MinTransferMinutes       = 2,
+    bool              WheelchairAccessibleOnly = false,
+    double            WalkSpeedFactor          = 1.0,
+    TransportModeMask AllowedModes             = TransportModeMask.All,
+    int               MaxTransfers             = -1);
 
 public sealed class ConnectionScanRouter(TimetableContext context) {
     readonly TimetableContext _context = context;
@@ -48,6 +61,15 @@ public sealed class ConnectionScanRouter(TimetableContext context) {
         if (originStopIds.Count == 0 || targetStopIds.Count == 0) return null;
 
         options ??= new RouteOptions();
+        if (options.MaxTransfers >= 0) {
+            return FindFewestTransfers(
+                originStopIds,
+                targetStopIds,
+                departureDateTime,
+                maxTransfers: options.MaxTransfers,
+                options: options with { MaxTransfers = -1 },
+                earliestAcrossRounds: true);
+        }
         ReadOnlySpan<Stop>       stops       = _context.Stops.Span;
         ReadOnlySpan<Transfer>   transfers   = _context.Transfers.Span;
         ReadOnlySpan<ulong>      tripMasks   = _context.TripMasks.Span;
@@ -132,7 +154,7 @@ public sealed class ConnectionScanRouter(TimetableContext context) {
 
                 if (depTime >= bestTargetArrival) break;
                 if ((tripMasks[(int)c.TripId] & dayBit) == 0) continue;
-                if (options.WheelchairAccessibleOnly && meta is not null && !meta.GetTrip(c.TripId).WheelchairAccessible) continue;
+                if (!IsTripAllowed(c.TripId, meta, options)) continue;
 
                 bool alreadyInTrip = tripFirstConn[c.TripId] != -1;
                 bool isFromOrigin  = originSet.Contains(c.DepartureStopId) ||
@@ -292,7 +314,7 @@ public sealed class ConnectionScanRouter(TimetableContext context) {
 
             if (c.DepartureTime <= bestOriginDep) break;
             if ((tripMasks[(int)c.TripId] & dayBit) == 0) continue;
-            if (options.WheelchairAccessibleOnly && meta is not null && !meta.GetTrip(c.TripId).WheelchairAccessible) continue;
+            if (!IsTripAllowed(c.TripId, meta, options)) continue;
 
             bool alreadyInTrip = tripLastConn[c.TripId] != -1;
             int  minTransfer   = (!alreadyInTrip && nextEdge[c.ArrivalStopId].ConnectionIndex != -1) ? options.MinTransferMinutes : 0;
@@ -394,12 +416,22 @@ public sealed class ConnectionScanRouter(TimetableContext context) {
         IReadOnlyList<uint> targetStopIds,
         DateTime            departureDateTime,
         int                 maxTransfers,
-        RouteOptions?       options = null
+        RouteOptions?       options              = null,
+        bool                earliestAcrossRounds = false
     ) {
         if (originStopIds.Count == 0 || targetStopIds.Count == 0 || maxTransfers < 0) return null;
-        int maxRounds = Math.Min(maxTransfers, 2) + 1; // 1 = direct (0 transfers), 2 = <=1 transfer, 3 = <=2 transfers
+        int maxRounds = Math.Min(maxTransfers, 5) + 1;
 
         options ??= new RouteOptions();
+        if (options.MaxTransfers >= 0) {
+            return FindFewestTransfers(
+                originStopIds,
+                targetStopIds,
+                departureDateTime,
+                maxTransfers: options.MaxTransfers,
+                options: options with { MaxTransfers = -1 },
+                earliestAcrossRounds: true);
+        }
         ReadOnlySpan<Stop>       stops       = _context.Stops.Span;
         ReadOnlySpan<Transfer>   transfers   = _context.Transfers.Span;
         ReadOnlySpan<ulong>      tripMasks   = _context.TripMasks.Span;
@@ -446,6 +478,10 @@ public sealed class ConnectionScanRouter(TimetableContext context) {
 
         int firstPass = (departureMinutes < 360 && dayOffset > 0) ? -1 : 0;
 
+        ushort overallBestArr    = ushort.MaxValue;
+        uint   overallBestStop   = uint.MaxValue;
+        int    overallBestRound  = -1;
+
         for (int round = 1; round <= maxRounds; round++) {
             ushort[]        prevArr = roundArr[round - 1];
             ushort[]        curArr  = new ushort[stops.Length];
@@ -487,7 +523,7 @@ public sealed class ConnectionScanRouter(TimetableContext context) {
                     if (depTime >= bestTargetArrival) break;
                     if (round == 1 && tripBoardConn[c.TripId] == -1 && depTime > maxDepWindow) continue;
                     if ((tripMasks[(int)c.TripId] & dayBit) == 0) continue;
-                    if (options.WheelchairAccessibleOnly && meta is not null && !meta.GetTrip(c.TripId).WheelchairAccessible) continue;
+                    if (!IsTripAllowed(c.TripId, meta, options)) continue;
 
                     bool alreadyInTrip = tripBoardConn[c.TripId] != -1;
                     ushort prevStopArr = prevArr[c.DepartureStopId];
@@ -523,54 +559,88 @@ public sealed class ConnectionScanRouter(TimetableContext context) {
             }
 
             if (bestTargetArrival != ushort.MaxValue && bestTargetStopId != uint.MaxValue) {
-                // Reconstruct across rounds from round down to 0
-                List<JourneyLeg> legs = [ ];
-                uint currStop = bestTargetStopId;
-                int  r        = round;
-                int  safety   = 20;
-
-                while (r >= 0 && !originSet.Contains(currStop) && safety-- > 0) {
-                    BacktrackEdge edge = roundBack[r][currStop];
-                    if (edge.IsTransfer) {
-                        ushort arrT = roundArr[r][currStop];
-                        ushort depT = (ushort)(arrT - edge.WalkDuration);
-                        legs.Add(new(
-                            DepartureStopId: edge.WalkFromStopId,
-                            ArrivalStopId:   currStop,
-                            DepartureTime:   depT,
-                            ArrivalTime:     arrT,
-                            TripId:          uint.MaxValue,
-                            IsTransfer:      true
-                        ));
-                        currStop = edge.WalkFromStopId;
-                    } else if (edge.ConnectionIndex != -1) {
-                        ref readonly Connection alightConn = ref connections[edge.ConnectionIndex];
-                        int boardIdx = edge.BoardConnectionIndex != -1 ? edge.BoardConnectionIndex : edge.ConnectionIndex;
-                        ref readonly Connection boardConn = ref connections[boardIdx];
-                        short boardOff = edge.BoardDayOffsetMinutes;
-
-                        legs.Add(new(
-                            DepartureStopId: boardConn.DepartureStopId,
-                            ArrivalStopId:   alightConn.ArrivalStopId,
-                            DepartureTime:   (ushort)(boardConn.DepartureTime + boardOff),
-                            ArrivalTime:     (ushort)(alightConn.ArrivalTime   + edge.DayOffsetMinutes),
-                            TripId:          alightConn.TripId,
-                            IsTransfer:      false
-                        ));
-                        currStop = boardConn.DepartureStopId;
-                        r--;
-                    } else {
-                        break;
+                if (earliestAcrossRounds) {
+                    if (bestTargetArrival < overallBestArr) {
+                        overallBestArr   = bestTargetArrival;
+                        overallBestStop  = bestTargetStopId;
+                        overallBestRound = round;
                     }
+                } else {
+                    overallBestArr   = bestTargetArrival;
+                    overallBestStop  = bestTargetStopId;
+                    overallBestRound = round;
+                    break;
                 }
-
-                legs.Reverse();
-                return MergeConsecutiveSameTripLegs(legs);
             }
+        }
+
+        if (overallBestRound > 0 && overallBestStop != uint.MaxValue) {
+            List<JourneyLeg> legs = [ ];
+            uint currStop = overallBestStop;
+            int  r        = overallBestRound;
+            int  safety   = 20;
+
+            while (r >= 0 && !originSet.Contains(currStop) && safety-- > 0) {
+                BacktrackEdge edge = roundBack[r][currStop];
+                if (edge.IsTransfer) {
+                    ushort arrT = roundArr[r][currStop];
+                    ushort depT = (ushort)(arrT - edge.WalkDuration);
+                    legs.Add(new(
+                        DepartureStopId: edge.WalkFromStopId,
+                        ArrivalStopId:   currStop,
+                        DepartureTime:   depT,
+                        ArrivalTime:     arrT,
+                        TripId:          uint.MaxValue,
+                        IsTransfer:      true
+                    ));
+                    currStop = edge.WalkFromStopId;
+                } else if (edge.ConnectionIndex != -1) {
+                    ref readonly Connection alightConn = ref connections[edge.ConnectionIndex];
+                    int boardIdx = edge.BoardConnectionIndex != -1 ? edge.BoardConnectionIndex : edge.ConnectionIndex;
+                    ref readonly Connection boardConn = ref connections[boardIdx];
+                    short boardOff = edge.BoardDayOffsetMinutes;
+
+                    legs.Add(new(
+                        DepartureStopId: boardConn.DepartureStopId,
+                        ArrivalStopId:   alightConn.ArrivalStopId,
+                        DepartureTime:   (ushort)(boardConn.DepartureTime + boardOff),
+                        ArrivalTime:     (ushort)(alightConn.ArrivalTime   + edge.DayOffsetMinutes),
+                        TripId:          alightConn.TripId,
+                        IsTransfer:      false
+                    ));
+                    currStop = boardConn.DepartureStopId;
+                    r--;
+                } else {
+                    break;
+                }
+            }
+
+            legs.Reverse();
+            return MergeConsecutiveSameTripLegs(legs);
         }
 
         return null;
     }
+
+    static bool IsTripAllowed(uint tripId, MetadataContext? meta, RouteOptions options) {
+        if (meta is null) return true;
+        if (!options.WheelchairAccessibleOnly && options.AllowedModes == TransportModeMask.All) return true;
+        TripMetadata tr = meta.GetTrip(tripId);
+        if (options.WheelchairAccessibleOnly && !tr.WheelchairAccessible) return false;
+        if (options.AllowedModes != TransportModeMask.All) {
+            TransportModeMask mode = ClassifyMode(tr.RouteType);
+            if ((options.AllowedModes & mode) == 0) return false;
+        }
+        return true;
+    }
+
+    static TransportModeMask ClassifyMode(int routeType) => routeType switch {
+        2 or (>= 100 and <= 117) => TransportModeMask.Train,
+        1 or (>= 400 and <= 405) => TransportModeMask.Metro,
+        0 or (>= 900 and <= 999) => TransportModeMask.Tram,
+        3 or (>= 700 and <= 800) => TransportModeMask.Bus,
+        _                        => TransportModeMask.Other
+    };
 
     static List<JourneyLeg> MergeConsecutiveSameTripLegs(List<JourneyLeg> legs) {
         if (legs.Count <= 1) return legs;

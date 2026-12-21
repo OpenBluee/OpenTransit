@@ -1639,6 +1639,98 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    // Transport modes filter
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            tr("DOPRAVNÍ PROSTŘEDKY", "TRANSPORT MODES"),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = WebColors.TextSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val modeChips = listOf(
+                                Triple("train", tr("Vlak", "Train"), CoolIcons.Train),
+                                Triple("bus", tr("Bus", "Bus"), CoolIcons.Bus),
+                                Triple("tram", tr("Tram", "Tram"), CoolIcons.Tram),
+                                Triple("metro", tr("Metro", "Metro"), CoolIcons.Subway)
+                            )
+                            modeChips.forEach { (key, label, icon) ->
+                                val active = key in state.allowedModes
+                                Surface(
+                                    color = if (active) WebColors.Accent else WebColors.Surface2,
+                                    border = BorderStroke(1.dp, if (active) WebColors.Accent else WebColors.Border),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                        .clickable { vm.toggleTransportMode(key) }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(icon),
+                                            contentDescription = null,
+                                            tint = if (active) Color.White else WebColors.TextSecondary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            label,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (active) Color.White else WebColors.TextSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        WebSelectField(
+                            label = tr("MAX. PŘESTUPŮ", "MAX TRANSFERS"),
+                            selectedLabel = when (state.maxTransfers) {
+                                0 -> tr("Jen přímé", "Direct only")
+                                1 -> tr("Max. 1 přestup", "Max 1")
+                                2 -> tr("Max. 2 přestupy", "Max 2")
+                                3 -> tr("Max. 3 přestupy", "Max 3")
+                                else -> tr("Bez omezení", "Any")
+                            },
+                            options = listOf(
+                                -1 to tr("Bez omezení", "Any"),
+                                0 to tr("Jen přímé", "Direct only"),
+                                1 to tr("Max. 1 přestup", "Max 1"),
+                                2 to tr("Max. 2 přestupy", "Max 2"),
+                                3 to tr("Max. 3 přestupy", "Max 3")
+                            ),
+                            onSelect = vm::setMaxTransfers,
+                            modifier = Modifier.weight(1f)
+                        )
+                        WebSelectField(
+                            label = tr("RYCHLOST CHŮZE", "WALK SPEED"),
+                            selectedLabel = when {
+                                state.walkSpeed > 1.1 -> tr("Pomalá", "Slow")
+                                state.walkSpeed < 0.9 -> tr("Rychlá", "Fast")
+                                else -> tr("Normální", "Normal")
+                            },
+                            options = listOf(
+                                1.35 to tr("Pomalá", "Slow"),
+                                1.0 to tr("Normální", "Normal"),
+                                0.75 to tr("Rychlá", "Fast")
+                            ),
+                            onSelect = vm::setWalkSpeed,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         WebSelectField(
                             label = tr("POČET SPOJŮ", "RESULTS"),
@@ -1658,11 +1750,6 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                             onSelect = vm::setMaxWalk,
                             modifier = Modifier.weight(1f)
                         )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
                         WebSelectField(
                             label = tr("MIN. PŘESTUP", "MIN TRANSFER"),
                             selectedLabel = "${state.minTransfer} min",
@@ -1670,43 +1757,75 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                             onSelect = vm::setMinTransfer,
                             modifier = Modifier.weight(1f)
                         )
-                        Surface(
-                            color = if (state.wheelchair) Color(0x240099FF) else WebColors.Surface2,
-                            border = BorderStroke(1.dp, if (state.wheelchair) WebColors.Accent else WebColors.Border),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .clickable { vm.setWheelchair(!state.wheelchair) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    }
+
+                    // Extra toggles: Wheelchair, Shared bikes, Catchable by running
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val toggleChips = listOf(
+                            Triple(CoolIcons.Wheelchair, tr("Bezbariérové", "Wheelchair"), state.wheelchair to { vm.setWheelchair(!state.wheelchair) }),
+                            Triple(CoolIcons.Bike, tr("Kola", "Bikes"), state.includeBikes to { vm.setIncludeBikes(!state.includeBikes) }),
+                            Triple(CoolIcons.Running, tr("Doběhnutím", "Running"), state.includeRunning to { vm.setIncludeRunning(!state.includeRunning) })
+                        )
+                        toggleChips.forEach { (icon, label, pair) ->
+                            val (checked, onToggle) = pair
+                            Surface(
+                                color = if (checked) WebColors.AccentBg else WebColors.Surface2,
+                                border = BorderStroke(1.dp, if (checked) WebColors.Accent else WebColors.Border),
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clickable(onClick = onToggle)
                             ) {
-                                Checkbox(
-                                    checked = state.wheelchair,
-                                    onCheckedChange = vm::setWheelchair,
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = WebColors.Accent,
-                                        uncheckedColor = WebColors.TextTertiary
-                                    ),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Icon(
-                                    painter = painterResource(CoolIcons.Wheelchair),
-                                    contentDescription = null,
-                                    tint = if (state.wheelchair) WebColors.TextPrimary else WebColors.TextSecondary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Text(
-                                    tr("Bezbariérové", "Wheelchair"),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (state.wheelchair) WebColors.TextPrimary else WebColors.TextSecondary,
-                                    maxLines = 1
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(icon),
+                                        contentDescription = null,
+                                        tint = if (checked) WebColors.Accent else WebColors.TextSecondary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (checked) WebColors.TextPrimary else WebColors.TextSecondary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
+                        }
+                    }
+
+                    if (state.hasCustomFilters) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { vm.resetFilters() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(CoolIcons.Close),
+                                contentDescription = null,
+                                tint = WebColors.TextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                tr("Obnovit výchozí filtry", "Reset filters"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = WebColors.TextSecondary
+                            )
                         }
                     }
                 }

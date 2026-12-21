@@ -79,6 +79,11 @@ data class MainUiState(
     val maxWalk: Int = 15,
     val minTransfer: Int = 2,
     val wheelchair: Boolean = false,
+    val allowedModes: Set<String> = setOf("train", "bus", "tram", "metro"),
+    val maxTransfers: Int = -1,
+    val walkSpeed: Double = 1.0,
+    val includeBikes: Boolean = true,
+    val includeRunning: Boolean = true,
     val showFilters: Boolean = false,
     val recentRoutes: List<RecentRoute> = emptyList(),
     val favoriteRoutes: List<RecentRoute> = emptyList(),
@@ -130,7 +135,9 @@ data class MainUiState(
     val selectedCountry: String = "cz"
 ) {
     val hasCustomFilters: Boolean
-        get() = count != 3 || maxWalk != 15 || minTransfer != 2 || wheelchair
+        get() = count != 3 || maxWalk != 15 || minTransfer != 2 || wheelchair ||
+            allowedModes.size < 4 || maxTransfers >= 0 || walkSpeed != 1.0 ||
+            !includeBikes || !includeRunning
 
     val selectedVias: List<StopItem>
         get() = viaSlots.mapNotNull { it.selectedStop }
@@ -727,6 +734,31 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     fun setMaxWalk(walk: Int) = _uiState.update { it.copy(maxWalk = walk) }
     fun setMinTransfer(transfer: Int) = _uiState.update { it.copy(minTransfer = transfer) }
     fun setWheelchair(wheelchair: Boolean) = _uiState.update { it.copy(wheelchair = wheelchair) }
+    fun toggleTransportMode(mode: String) = _uiState.update {
+        val next = if (mode in it.allowedModes) {
+            if (it.allowedModes.size > 1) it.allowedModes - mode else it.allowedModes
+        } else {
+            it.allowedModes + mode
+        }
+        it.copy(allowedModes = next)
+    }
+    fun setMaxTransfers(maxTransfers: Int) = _uiState.update { it.copy(maxTransfers = maxTransfers) }
+    fun setWalkSpeed(walkSpeed: Double) = _uiState.update { it.copy(walkSpeed = walkSpeed) }
+    fun setIncludeBikes(include: Boolean) = _uiState.update { it.copy(includeBikes = include) }
+    fun setIncludeRunning(include: Boolean) = _uiState.update { it.copy(includeRunning = include) }
+    fun resetFilters() = _uiState.update {
+        it.copy(
+            count = 3,
+            maxWalk = 15,
+            minTransfer = 2,
+            wheelchair = false,
+            allowedModes = setOf("train", "bus", "tram", "metro"),
+            maxTransfers = -1,
+            walkSpeed = 1.0,
+            includeBikes = true,
+            includeRunning = true
+        )
+    }
 
     fun search() {
         val state = _uiState.value
@@ -791,7 +823,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                         maxWalk = state.maxWalk,
                         minTransfer = state.minTransfer,
                         wheelchair = state.wheelchair,
-                        vias = resolvedVias
+                        vias = resolvedVias,
+                        allowedModes = state.allowedModes,
+                        maxTransfers = state.maxTransfers,
+                        walkSpeed = state.walkSpeed,
+                        includeBikes = state.includeBikes,
+                        includeRunning = state.includeRunning
                     )
                 }.getOrElse { netErr ->
                     if (OfflineTimetableEngine.isDownloaded(ctx)) {
@@ -863,7 +900,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     maxWalk = state.maxWalk,
                     minTransfer = state.minTransfer,
                     wheelchair = state.wheelchair,
-                    vias = state.selectedVias
+                    vias = state.selectedVias,
+                    allowedModes = state.allowedModes,
+                    maxTransfers = state.maxTransfers,
+                    walkSpeed = state.walkSpeed,
+                    includeBikes = state.includeBikes,
+                    includeRunning = state.includeRunning
                 )
                 val existing = resp.journeys.map { "${it.departureTime}|${it.arrivalTime}" }.toSet()
                 val fresh = extra.journeys.filterNot { "${it.departureTime}|${it.arrivalTime}" in existing }.reversed()
@@ -897,7 +939,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     maxWalk = state.maxWalk,
                     minTransfer = state.minTransfer,
                     wheelchair = state.wheelchair,
-                    vias = state.selectedVias
+                    vias = state.selectedVias,
+                    allowedModes = state.allowedModes,
+                    maxTransfers = state.maxTransfers,
+                    walkSpeed = state.walkSpeed,
+                    includeBikes = state.includeBikes,
+                    includeRunning = state.includeRunning
                 )
                 val existing = resp.journeys.map { "${it.departureTime}|${it.arrivalTime}" }.toSet()
                 val fresh = extra.journeys.filterNot { "${it.departureTime}|${it.arrivalTime}" in existing }

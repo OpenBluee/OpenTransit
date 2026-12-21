@@ -74,6 +74,24 @@ const TRANSLATIONS = {
         count_3: '3 spoje',
         count_5: '5 spojů',
         max_walk: 'Max. chůze',
+        transport_modes: 'Dopravní prostředky',
+        mode_train: 'Vlak',
+        mode_bus: 'Bus',
+        mode_tram: 'Tramvaj',
+        mode_metro: 'Metro',
+        max_transfers: 'Max. přestupů',
+        transfers_any: 'Bez omezení',
+        transfers_direct: 'Jen přímé',
+        transfers_1: 'Max. 1 přestup',
+        transfers_2: 'Max. 2 přestupy',
+        transfers_3: 'Max. 3 přestupy',
+        walk_speed: 'Rychlost chůze',
+        walk_slow: 'Pomalá',
+        walk_normal: 'Normální',
+        walk_fast: 'Rychlá',
+        include_bikes: 'Sdílená kola',
+        include_running: 'Doběhnutím',
+        reset_filters: 'Obnovit filtry',
         min_transfer: 'Min. přestup',
         wheelchair_only_title: 'Pouze bezbariérové spoje',
         wheelchair: 'Bezbariérové',
@@ -323,6 +341,24 @@ const TRANSLATIONS = {
         count_3: '3 connections',
         count_5: '5 connections',
         max_walk: 'Max. walk',
+        transport_modes: 'Transport modes',
+        mode_train: 'Train',
+        mode_bus: 'Bus',
+        mode_tram: 'Tram',
+        mode_metro: 'Metro',
+        max_transfers: 'Max transfers',
+        transfers_any: 'Any',
+        transfers_direct: 'Direct only',
+        transfers_1: 'Max 1 transfer',
+        transfers_2: 'Max 2 transfers',
+        transfers_3: 'Max 3 transfers',
+        walk_speed: 'Walk speed',
+        walk_slow: 'Slow',
+        walk_normal: 'Normal',
+        walk_fast: 'Fast',
+        include_bikes: 'Shared bikes',
+        include_running: 'Catch by running',
+        reset_filters: 'Reset filters',
         min_transfer: 'Min. transfer',
         wheelchair_only_title: 'Wheelchair-accessible connections only',
         wheelchair: 'Wheelchair accessible',
@@ -563,6 +599,12 @@ const ageSelect = document.getElementById('age-select');
 const walkSelect = document.getElementById('walk-select');
 const transferSelect = document.getElementById('transfer-select');
 const wheelchairCheck = document.getElementById('wheelchair-check');
+const maxTransfersSelect = document.getElementById('max-transfers-select');
+const walkSpeedSelect = document.getElementById('walk-speed-select');
+const bikesCheck = document.getElementById('bikes-check');
+const runningCheck = document.getElementById('running-check');
+const modeChipsGroup = document.getElementById('mode-chips-group');
+const resetFiltersBtn = document.getElementById('reset-filters-btn');
 const nowBtn = document.getElementById('now-btn');
 const countSelect = document.getElementById('count-select');
 const filtersToggleBtn = document.getElementById('filters-toggle-btn');
@@ -823,12 +865,42 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;');
 }
 
+function getSelectedModes() {
+    if (!modeChipsGroup) return ['train', 'bus', 'tram', 'metro'];
+    return [...modeChipsGroup.querySelectorAll('.mode-chip.active')].map(b => b.dataset.mode);
+}
+
+function appendExtraFilterParams(params) {
+    const activeModes = getSelectedModes();
+    if (activeModes.length > 0 && activeModes.length < 4) {
+        params.set('modes', activeModes.join(','));
+    }
+    if (maxTransfersSelect && Number(maxTransfersSelect.value) >= 0) {
+        params.set('maxTransfers', maxTransfersSelect.value);
+    }
+    if (walkSpeedSelect && walkSpeedSelect.value !== '1.0') {
+        params.set('walkSpeed', walkSpeedSelect.value);
+    }
+    if (bikesCheck && !bikesCheck.checked) {
+        params.set('includeBikes', 'false');
+    }
+    if (runningCheck && !runningCheck.checked) {
+        params.set('includeRunning', 'false');
+    }
+}
+
 function updateFiltersDot() {
     const dirty = countSelect.value !== '3'
         || walkSelect.value !== '15'
         || transferSelect.value !== '2'
-        || wheelchairCheck.checked;
+        || wheelchairCheck.checked
+        || (maxTransfersSelect && maxTransfersSelect.value !== '-1')
+        || (walkSpeedSelect && walkSpeedSelect.value !== '1.0')
+        || (bikesCheck && !bikesCheck.checked)
+        || (runningCheck && !runningCheck.checked)
+        || getSelectedModes().length < 4;
     filtersDot.classList.toggle('hidden', !dirty);
+    if (resetFiltersBtn) resetFiltersBtn.classList.toggle('hidden', !dirty);
 }
 
 filtersToggleBtn.addEventListener('click', () => {
@@ -836,9 +908,35 @@ filtersToggleBtn.addEventListener('click', () => {
     filtersToggleBtn.setAttribute('aria-expanded', String(isOpen));
 });
 
-[countSelect, walkSelect, transferSelect, wheelchairCheck].forEach(el => {
+[countSelect, walkSelect, transferSelect, wheelchairCheck, maxTransfersSelect, walkSpeedSelect, bikesCheck, runningCheck].filter(Boolean).forEach(el => {
     el.addEventListener('change', updateFiltersDot);
 });
+
+if (modeChipsGroup) {
+    modeChipsGroup.querySelectorAll('.mode-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const activeCount = modeChipsGroup.querySelectorAll('.mode-chip.active').length;
+            if (btn.classList.contains('active') && activeCount <= 1) return;
+            btn.classList.toggle('active');
+            updateFiltersDot();
+        });
+    });
+}
+
+if (resetFiltersBtn) {
+    resetFiltersBtn.addEventListener('click', () => {
+        countSelect.value = '3';
+        walkSelect.value = '15';
+        transferSelect.value = '2';
+        wheelchairCheck.checked = false;
+        if (maxTransfersSelect) maxTransfersSelect.value = '-1';
+        if (walkSpeedSelect) walkSpeedSelect.value = '1.0';
+        if (bikesCheck) bikesCheck.checked = true;
+        if (runningCheck) runningCheck.checked = true;
+        if (modeChipsGroup) modeChipsGroup.querySelectorAll('.mode-chip').forEach(b => b.classList.add('active'));
+        updateFiltersDot();
+    });
+}
 
 function setupAutocomplete(input, dropdown, onSelect) {
     let timer = null;
@@ -1251,6 +1349,7 @@ async function runSearch() {
         if (selectedVias.length) {
             params.set('via', selectedVias.map(v => v.index).join(','));
         }
+        appendExtraFilterParams(params);
 
         const res = await fetch(`/api/routes?${params}`);
         if (!res.ok) {

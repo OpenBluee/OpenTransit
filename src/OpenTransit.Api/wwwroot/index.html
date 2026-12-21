@@ -47,7 +47,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-    <link rel="stylesheet" href="styles.css?v=20261221b">
+    <link rel="stylesheet" href="styles.css?v=20261221c">
 </head>
 
 <body>
@@ -176,7 +176,7 @@
                     aria-label="Přepnout jazyk">
                     <span id="lang-btn-label">CZ</span>
                 </button>
-                <a href="/download/OpenTransit.apk?v=73" download="OpenTransit.apk" class="download-app-btn"
+                <a href="/download/OpenTransit.apk?v=74" download="OpenTransit.apk" class="download-app-btn"
                     title="Stáhnout Android aplikaci (APK)" data-i18n-title="download_apk_title">
                     <svg class="icon" aria-hidden="true">
                         <use href="coolicons.svg#ci-download"></use>
@@ -303,7 +303,48 @@
 
                 <div id="filters-panel" class="accordion">
                     <div class="accordion-inner">
+                        <div class="filter-modes-row">
+                            <span class="filter-section-label" data-i18n="transport_modes">Dopravní prostředky</span>
+                            <div class="mode-chips-group" id="mode-chips-group">
+                                <button type="button" class="mode-chip active" data-mode="train">
+                                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-train"></use></svg>
+                                    <span data-i18n="mode_train">Vlak</span>
+                                </button>
+                                <button type="button" class="mode-chip active" data-mode="bus">
+                                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-bus"></use></svg>
+                                    <span data-i18n="mode_bus">Bus</span>
+                                </button>
+                                <button type="button" class="mode-chip active" data-mode="tram">
+                                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-tram"></use></svg>
+                                    <span data-i18n="mode_tram">Tramvaj</span>
+                                </button>
+                                <button type="button" class="mode-chip active" data-mode="metro">
+                                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-subway"></use></svg>
+                                    <span data-i18n="mode_metro">Metro</span>
+                                </button>
+                            </div>
+                        </div>
                         <div class="filters-grid">
+                            <div class="field-group">
+                                <label for="max-transfers-select" data-i18n="max_transfers">Max. přestupů</label>
+                                <select id="max-transfers-select">
+                                    <option value="-1" selected data-i18n="transfers_any">Bez omezení</option>
+                                    <option value="0" data-i18n="transfers_direct">Jen přímé</option>
+                                    <option value="1" data-i18n="transfers_1">Max. 1 přestup</option>
+                                    <option value="2" data-i18n="transfers_2">Max. 2 přestupy</option>
+                                    <option value="3" data-i18n="transfers_3">Max. 3 přestupy</option>
+                                </select>
+                            </div>
+
+                            <div class="field-group">
+                                <label for="walk-speed-select" data-i18n="walk_speed">Rychlost chůze</label>
+                                <select id="walk-speed-select">
+                                    <option value="1.35" data-i18n="walk_slow">Pomalá</option>
+                                    <option value="1.0" selected data-i18n="walk_normal">Normální</option>
+                                    <option value="0.75" data-i18n="walk_fast">Rychlá</option>
+                                </select>
+                            </div>
+
                             <div class="field-group">
                                 <label for="count-select" data-i18n="connections_count">Počet spojů</label>
                                 <select id="count-select">
@@ -332,18 +373,32 @@
                                     <option value="10">10 min</option>
                                 </select>
                             </div>
+                        </div>
 
-                            <div class="field-group">
-                                <label>&nbsp;</label>
-                                <label class="checkbox-pill" title="Pouze bezbariérové spoje"
-                                    data-i18n-title="wheelchair_only_title">
-                                    <input type="checkbox" id="wheelchair-check">
-                                    <svg class="icon" aria-hidden="true">
-                                        <use href="coolicons.svg#ci-wheelchair"></use>
-                                    </svg>
-                                    <span data-i18n="wheelchair">Bezbariérové</span>
-                                </label>
-                            </div>
+                        <div class="filter-toggles-row">
+                            <label class="checkbox-pill" title="Pouze bezbariérové spoje"
+                                data-i18n-title="wheelchair_only_title">
+                                <input type="checkbox" id="wheelchair-check">
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="coolicons.svg#ci-wheelchair"></use>
+                                </svg>
+                                <span data-i18n="wheelchair">Bezbariérové</span>
+                            </label>
+                            <label class="checkbox-pill">
+                                <input type="checkbox" id="bikes-check" checked>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="coolicons.svg#ci-bike"></use>
+                                </svg>
+                                <span data-i18n="include_bikes">Sdílená kola</span>
+                            </label>
+                            <label class="checkbox-pill">
+                                <input type="checkbox" id="running-check" checked>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="coolicons.svg#ci-running"></use>
+                                </svg>
+                                <span data-i18n="include_running">Doběhnutím</span>
+                            </label>
+                            <button type="button" id="reset-filters-btn" class="reset-filters-btn hidden" data-i18n="reset_filters">Obnovit filtry</button>
                         </div>
                     </div>
                 </div>
@@ -551,7 +606,7 @@
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-    <script src="app.js?v=20261221g"></script>
+    <script src="app.js?v=20261221h"></script>
     <script src="trip-planner.js?v=20261216e"></script>
 </body>
 
