@@ -15,6 +15,10 @@ const TRANSLATIONS = {
         country_cz: 'Česko',
         country_nl: 'Nizozemsko',
         country_ch: 'Švýcarsko',
+        country_lu: 'Lucembursko',
+        country_dk: 'Dánsko',
+        country_ee: 'Estonsko',
+        country_ie: 'Irsko',
         tab_connections: 'Spojení',
         tab_planner: 'Plánovač cesty',
         switch_lang_title: 'Switch to English',
@@ -34,6 +38,14 @@ const TRANSLATIONS = {
         placeholder_nl_to: 'Např. Rotterdam Centraal',
         placeholder_ch_from: 'Např. Zürich HB',
         placeholder_ch_to: 'Např. Bern',
+        placeholder_lu_from: 'Např. Luxembourg, Gare Centrale',
+        placeholder_lu_to: 'Např. Esch-sur-Alzette',
+        placeholder_dk_from: 'Např. København H',
+        placeholder_dk_to: 'Např. Aarhus H',
+        placeholder_ee_from: 'Např. Balti jaam',
+        placeholder_ee_to: 'Např. Tartu',
+        placeholder_ie_from: 'Např. Dublin Heuston',
+        placeholder_ie_to: 'Např. Cork',
         via_placeholder: 'Přes zastávku (nepovinné, např. Hradec Králové)',
         via_prefix: 'Přes: {name}',
         remove: 'Odebrat',
@@ -252,6 +264,10 @@ const TRANSLATIONS = {
         country_cz: 'Czechia',
         country_nl: 'Netherlands',
         country_ch: 'Switzerland',
+        country_lu: 'Luxembourg',
+        country_dk: 'Denmark',
+        country_ee: 'Estonia',
+        country_ie: 'Ireland',
         tab_connections: 'Connections',
         tab_planner: 'Trip planner',
         switch_lang_title: 'Přepnout do češtiny',
@@ -271,6 +287,14 @@ const TRANSLATIONS = {
         placeholder_nl_to: 'e.g. Rotterdam Centraal',
         placeholder_ch_from: 'e.g. Zürich HB',
         placeholder_ch_to: 'e.g. Bern',
+        placeholder_lu_from: 'e.g. Luxembourg, Gare Centrale',
+        placeholder_lu_to: 'e.g. Esch-sur-Alzette',
+        placeholder_dk_from: 'e.g. København H',
+        placeholder_dk_to: 'e.g. Aarhus H',
+        placeholder_ee_from: 'e.g. Balti jaam',
+        placeholder_ee_to: 'e.g. Tartu',
+        placeholder_ie_from: 'e.g. Dublin Heuston',
+        placeholder_ie_to: 'e.g. Cork',
         via_placeholder: 'Via stop (optional, e.g. Hradec Králové)',
         via_prefix: 'Via: {name}',
         remove: 'Remove',
@@ -626,6 +650,38 @@ const COUNTRIES = {
         fromPlaceholderKey: 'placeholder_ch_from',
         toPlaceholderKey: 'placeholder_ch_to',
         flagSvg: '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect width="16" height="16" fill="#ff002b"/><rect x="6.5" y="3" width="3" height="10" fill="#ffffff"/><rect x="3" y="6.5" width="10" height="3" fill="#ffffff"/></svg>'
+    },
+    lu: {
+        code: 'lu',
+        nameKey: 'country_lu',
+        isBeta: true,
+        fromPlaceholderKey: 'placeholder_lu_from',
+        toPlaceholderKey: 'placeholder_lu_to',
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="5.33" fill="#ff002b"/><rect y="5.33" width="24" height="5.34" fill="#ffffff"/><rect y="10.67" width="24" height="5.33" fill="#008cff"/></svg>'
+    },
+    dk: {
+        code: 'dk',
+        nameKey: 'country_dk',
+        isBeta: true,
+        fromPlaceholderKey: 'placeholder_dk_from',
+        toPlaceholderKey: 'placeholder_dk_to',
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="16" fill="#ff002b"/><rect x="7" width="3" height="16" fill="#ffffff"/><rect y="6.5" width="24" height="3" fill="#ffffff"/></svg>'
+    },
+    ee: {
+        code: 'ee',
+        nameKey: 'country_ee',
+        isBeta: true,
+        fromPlaceholderKey: 'placeholder_ee_from',
+        toPlaceholderKey: 'placeholder_ee_to',
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="5.33" fill="#0044ff"/><rect y="5.33" width="24" height="5.34" fill="#101012"/><rect y="10.67" width="24" height="5.33" fill="#ffffff"/></svg>'
+    },
+    ie: {
+        code: 'ie',
+        nameKey: 'country_ie',
+        isBeta: true,
+        fromPlaceholderKey: 'placeholder_ie_from',
+        toPlaceholderKey: 'placeholder_ie_to',
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="8" height="16" fill="#00ff66"/><rect x="8" width="8" height="16" fill="#ffffff"/><rect x="16" width="8" height="16" fill="#ff5514"/></svg>'
     }
 };
 let selectedCountry = COUNTRIES[localStorage.getItem(COUNTRY_KEY)] ? localStorage.getItem(COUNTRY_KEY) : 'cz';
@@ -1313,7 +1369,9 @@ const COUNTRY_POLYGONS = {
     gb: [[58.65,-5.00],[58.65,-2.00],[55.80,-1.80],[52.90,1.75],[51.10,1.45],[50.05,-5.70],[54.80,-5.50]],
     it: [[46.70,12.38],[46.52,13.71],[45.65,13.90],[44.00,12.60],[40.00,18.50],[37.90,15.65],[40.50,14.00],[44.40,8.90],[44.10,7.55],[45.88,7.00],[46.00,7.80],[45.82,9.02],[46.24,10.12],[46.85,10.47],[47.00,11.50]],
     si: [[46.87,16.11],[46.48,16.60],[45.55,15.30],[45.45,13.60],[46.52,13.71],[46.42,14.65],[46.65,15.30]],
-    hr: [[46.48,16.60],[45.74,18.45],[45.20,19.40],[44.80,15.80],[42.40,18.50],[44.80,13.80],[45.45,13.60],[45.55,15.30]]
+    hr: [[46.48,16.60],[45.74,18.45],[45.20,19.40],[44.80,15.80],[42.40,18.50],[44.80,13.80],[45.45,13.60],[45.55,15.30]],
+    ee: [[59.68,24.75],[59.45,28.20],[57.52,27.35],[57.88,24.36],[58.40,21.80],[59.10,22.00]],
+    ie: [[55.38,-7.35],[54.05,-6.15],[52.20,-6.30],[51.45,-9.80],[53.50,-10.25],[55.15,-8.50]]
 };
 
 const COUNTRY_NAMES = {
@@ -1332,7 +1390,9 @@ const COUNTRY_NAMES = {
     dk: { cs: 'Dánsko', en: 'Denmark' },
     it: { cs: 'Itálie', en: 'Italy' },
     si: { cs: 'Slovinsko', en: 'Slovenia' },
-    hr: { cs: 'Chorvatsko', en: 'Croatia' }
+    hr: { cs: 'Chorvatsko', en: 'Croatia' },
+    ee: { cs: 'Estonsko', en: 'Estonia' },
+    ie: { cs: 'Irsko', en: 'Ireland' }
 };
 
 function pointInPoly(lat, lon, poly) {
@@ -1381,6 +1441,8 @@ function flagSvgInner(code) {
         case 'it': return '<rect width="8" height="16" fill="#00ff66"/><rect x="8" width="8" height="16" fill="#ffffff"/><rect x="16" width="8" height="16" fill="#ff002b"/>';
         case 'si': return '<rect width="24" height="5.33" fill="#ffffff"/><rect y="5.33" width="24" height="5.34" fill="#0044ff"/><rect y="10.67" width="24" height="5.33" fill="#ff002b"/>';
         case 'hr': return '<rect width="24" height="5.33" fill="#ff002b"/><rect y="5.33" width="24" height="5.34" fill="#ffffff"/><rect y="10.67" width="24" height="5.33" fill="#0044ff"/>';
+        case 'ee': return '<rect width="24" height="5.33" fill="#0044ff"/><rect y="5.33" width="24" height="5.34" fill="#101012"/><rect y="10.67" width="24" height="5.33" fill="#ffffff"/>';
+        case 'ie': return '<rect width="8" height="16" fill="#00ff66"/><rect x="8" width="8" height="16" fill="#ffffff"/><rect x="16" width="8" height="16" fill="#ff5514"/>';
         default: return '';
     }
 }

@@ -27,34 +27,27 @@ public sealed class CountryTimetableRegistry {
         Default = cz;
 
         string dir = Path.GetDirectoryName(czTimetablePath) ?? "cache";
-        string nlPath = Environment.GetEnvironmentVariable("OPENTRANSIT_NL_TIMETABLE_PATH")
-                        ?? Path.Combine(dir, "timetable_nl.bin");
-        if (File.Exists(nlPath) && File.Exists(Path.ChangeExtension(nlPath, ".meta.bin"))) {
-            try {
-                CountryDataset nl = Load("nl", "Nizozemsko", isBeta: true, nlPath);
-                _datasets["nl"] = nl;
-                _ordered.Add(nl);
-                Console.WriteLine($"[Countries] Loaded NL timetable: {nl.Context.Header.StopCount:N0} stops, {nl.Context.Header.ConnectionCount:N0} connections");
-            } catch (Exception ex) {
-                Console.WriteLine($"[Countries] Failed to load NL timetable at '{nlPath}': {ex.Message}");
-            }
-        } else {
-            Console.WriteLine($"[Countries] NL timetable not found at '{nlPath}' — running without NL");
-        }
+        TryLoadOptional("nl", "Nizozemsko", "OPENTRANSIT_NL_TIMETABLE_PATH", "timetable_nl.bin", dir);
+        TryLoadOptional("ch", "Švýcarsko",  "OPENTRANSIT_CH_TIMETABLE_PATH", "timetable_ch.bin", dir);
+        TryLoadOptional("lu", "Lucembursko","OPENTRANSIT_LU_TIMETABLE_PATH", "timetable_lu.bin", dir);
+        TryLoadOptional("dk", "Dánsko",     "OPENTRANSIT_DK_TIMETABLE_PATH", "timetable_dk.bin", dir);
+        TryLoadOptional("ee", "Estonsko",   "OPENTRANSIT_EE_TIMETABLE_PATH", "timetable_ee.bin", dir);
+        TryLoadOptional("ie", "Irsko",      "OPENTRANSIT_IE_TIMETABLE_PATH", "timetable_ie.bin", dir);
+    }
 
-        string chPath = Environment.GetEnvironmentVariable("OPENTRANSIT_CH_TIMETABLE_PATH")
-                        ?? Path.Combine(dir, "timetable_ch.bin");
-        if (File.Exists(chPath) && File.Exists(Path.ChangeExtension(chPath, ".meta.bin"))) {
+    private void TryLoadOptional(string code, string name, string envVar, string fileName, string dir) {
+        string path = Environment.GetEnvironmentVariable(envVar) ?? Path.Combine(dir, fileName);
+        if (File.Exists(path) && File.Exists(Path.ChangeExtension(path, ".meta.bin"))) {
             try {
-                CountryDataset ch = Load("ch", "Švýcarsko", isBeta: true, chPath);
-                _datasets["ch"] = ch;
-                _ordered.Add(ch);
-                Console.WriteLine($"[Countries] Loaded CH timetable: {ch.Context.Header.StopCount:N0} stops, {ch.Context.Header.ConnectionCount:N0} connections");
+                CountryDataset ds = Load(code, name, isBeta: true, path);
+                _datasets[code] = ds;
+                _ordered.Add(ds);
+                Console.WriteLine($"[Countries] Loaded {code.ToUpperInvariant()} timetable: {ds.Context.Header.StopCount:N0} stops, {ds.Context.Header.ConnectionCount:N0} connections");
             } catch (Exception ex) {
-                Console.WriteLine($"[Countries] Failed to load CH timetable at '{chPath}': {ex.Message}");
+                Console.WriteLine($"[Countries] Failed to load {code.ToUpperInvariant()} timetable at '{path}': {ex.Message}");
             }
         } else {
-            Console.WriteLine($"[Countries] CH timetable not found at '{chPath}' — running without CH");
+            Console.WriteLine($"[Countries] {code.ToUpperInvariant()} timetable not found at '{path}' — running without {code.ToUpperInvariant()}");
         }
     }
 

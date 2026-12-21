@@ -212,11 +212,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     fun closeConnectionInfo() = _uiState.update { it.copy(activeConnectionInfo = null) }
 
     fun prefillForPlanner(fromStop: StopItem?, departureIso: String?, country: String) {
-        val normalized = when (country.lowercase()) {
-            "nl" -> "nl"
-            "ch" -> "ch"
-            else -> "cz"
-        }
+        val normalized = normalizeCountry(country)
         if (normalized != _uiState.value.selectedCountry) {
             setCountry(normalized)
         }
@@ -236,12 +232,13 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun normalizeCountry(code: String): String = when (code.lowercase()) {
+        "nl", "ch", "lu", "dk", "ee", "ie" -> code.lowercase()
+        else -> "cz"
+    }
+
     fun setCountry(code: String) {
-        val normalized = when (code.lowercase()) {
-            "nl" -> "nl"
-            "ch" -> "ch"
-            else -> "cz"
-        }
+        val normalized = normalizeCountry(code)
         if (normalized == _uiState.value.selectedCountry) return
         prefs.edit().putString("selected_country", normalized).apply()
         api.countryCode = normalized

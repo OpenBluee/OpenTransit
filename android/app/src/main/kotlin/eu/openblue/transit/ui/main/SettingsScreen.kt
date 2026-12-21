@@ -228,6 +228,38 @@ fun SettingsScreen(
                     selected = state.selectedCountry == "ch",
                     onClick = { vm.setCountry("ch") }
                 )
+                HorizontalDivider(color = WebColors.Border)
+                CountryOptionRow(
+                    countryCode = "lu",
+                    title = tr("Lucembursko", "Luxembourg"),
+                    isBeta = true,
+                    selected = state.selectedCountry == "lu",
+                    onClick = { vm.setCountry("lu") }
+                )
+                HorizontalDivider(color = WebColors.Border)
+                CountryOptionRow(
+                    countryCode = "dk",
+                    title = tr("Dánsko", "Denmark"),
+                    isBeta = true,
+                    selected = state.selectedCountry == "dk",
+                    onClick = { vm.setCountry("dk") }
+                )
+                HorizontalDivider(color = WebColors.Border)
+                CountryOptionRow(
+                    countryCode = "ee",
+                    title = tr("Estonsko", "Estonia"),
+                    isBeta = true,
+                    selected = state.selectedCountry == "ee",
+                    onClick = { vm.setCountry("ee") }
+                )
+                HorizontalDivider(color = WebColors.Border)
+                CountryOptionRow(
+                    countryCode = "ie",
+                    title = tr("Irsko", "Ireland"),
+                    isBeta = true,
+                    selected = state.selectedCountry == "ie",
+                    onClick = { vm.setCountry("ie") }
+                )
             }
 
             // Section 0b: Language selection
@@ -779,6 +811,25 @@ private fun CountryFlag(countryCode: String) {
             drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, stripe))
             drawRect(color = Color.White, topLeft = Offset(0f, stripe), size = Size(w, stripe))
             drawRect(color = Color(0xFF0044FF), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
+        } else if (countryCode == "lu") {
+            val stripe = h / 3f
+            drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, stripe))
+            drawRect(color = Color.White, topLeft = Offset(0f, stripe), size = Size(w, stripe))
+            drawRect(color = Color(0xFF008CFF), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
+        } else if (countryCode == "dk") {
+            drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, h))
+            drawRect(color = Color.White, topLeft = Offset(w * 0.29f, 0f), size = Size(w * 0.13f, h))
+            drawRect(color = Color.White, topLeft = Offset(0f, h * 0.41f), size = Size(w, h * 0.18f))
+        } else if (countryCode == "ee") {
+            val stripe = h / 3f
+            drawRect(color = Color(0xFF0044FF), topLeft = Offset(0f, 0f), size = Size(w, stripe))
+            drawRect(color = Color(0xFF101012), topLeft = Offset(0f, stripe), size = Size(w, stripe))
+            drawRect(color = Color.White, topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
+        } else if (countryCode == "ie") {
+            val stripe = w / 3f
+            drawRect(color = Color(0xFF00FF66), topLeft = Offset(0f, 0f), size = Size(stripe, h))
+            drawRect(color = Color.White, topLeft = Offset(stripe, 0f), size = Size(stripe, h))
+            drawRect(color = Color(0xFFFF5514), topLeft = Offset(stripe * 2f, 0f), size = Size(stripe, h))
         } else {
             drawRect(color = Color.White, topLeft = Offset(0f, 0f), size = Size(w, h / 2f))
             drawRect(color = Color(0xFFD7141A), topLeft = Offset(0f, h / 2f), size = Size(w, h / 2f))

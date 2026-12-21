@@ -32,10 +32,11 @@ public static class ConnectionParser {
         uint    currentTripIndex = 0;
         bool    isTripValid      = false;
 
-        uint   previousStopIndex     = 0;
-        ushort previousDepartureTime = 0;
-        bool   hasPreviousStop       = false;
-        long   rowsProcessed         = 0;
+        int      tripCap               = Math.Max(tripIdMap.Count, 1);
+        uint[]   previousStopByTrip    = new uint[tripCap];
+        ushort[] previousDepByTrip     = new ushort[tripCap];
+        bool[]   hasPreviousByTrip     = new bool[tripCap];
+        long     rowsProcessed         = 0;
 
         while (csv.Read()) {
             if (++rowsProcessed % 1_500_000 == 0)
@@ -51,9 +52,8 @@ public static class ConnectionParser {
             if (string.IsNullOrEmpty(tripId) || string.IsNullOrEmpty(stopId)) continue;
 
             if (tripId != currentTripId) {
-                currentTripId   = tripId;
-                hasPreviousStop = false;
-                isTripValid     = tripIdMap.TryGetValue(tripId, out currentTripIndex);
+                currentTripId = tripId;
+                isTripValid   = tripIdMap.TryGetValue(tripId, out currentTripIndex);
                 if (!isTripValid) continue;
             }
             else if (!isTripValid) continue;
@@ -73,7 +73,8 @@ public static class ConnectionParser {
             }
 
             if (!stopIdMap.TryGetValue(stopId, out uint currentStopIndex)) {
-                hasPreviousStop = false;
+                if (currentTripIndex < hasPreviousByTrip.Length)
+                    hasPreviousByTrip[currentTripIndex] = false;
                 continue;
             }
 
@@ -94,18 +95,25 @@ public static class ConnectionParser {
                 continue;
             }
 
-            if (hasPreviousStop && arrivalTime >= previousDepartureTime) {
+            if (currentTripIndex >= previousStopByTrip.Length) {
+                int newLen = Math.Max((int)currentTripIndex + 1, previousStopByTrip.Length * 2);
+                Array.Resize(ref previousStopByTrip, newLen);
+                Array.Resize(ref previousDepByTrip,  newLen);
+                Array.Resize(ref hasPreviousByTrip,  newLen);
+            }
+
+            if (hasPreviousByTrip[currentTripIndex] && arrivalTime >= previousDepByTrip[currentTripIndex]) {
                 connections.Add(new(
-                                    DepartureStopId: previousStopIndex,
+                                    DepartureStopId: previousStopByTrip[currentTripIndex],
                                     ArrivalStopId: currentStopIndex,
-                                    DepartureTime: previousDepartureTime,
+                                    DepartureTime: previousDepByTrip[currentTripIndex],
                                     ArrivalTime: arrivalTime,
                                     TripId: currentTripIndex));
             }
 
-            previousStopIndex     = currentStopIndex;
-            previousDepartureTime = departureTime;
-            hasPreviousStop       = true;
+            previousStopByTrip[currentTripIndex] = currentStopIndex;
+            previousDepByTrip[currentTripIndex]  = departureTime;
+            hasPreviousByTrip[currentTripIndex]  = true;
         }
 
         Console.WriteLine($"Extracted {connections.Count:N0} connections. Sorting by departure time...");

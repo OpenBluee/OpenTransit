@@ -144,6 +144,14 @@ private val COUNTRY_POLYGONS: Map<String, Array<FloatArray>> = mapOf(
         floatArrayOf(46.48f, 16.60f), floatArrayOf(45.74f, 18.45f), floatArrayOf(45.20f, 19.40f),
         floatArrayOf(44.80f, 15.80f), floatArrayOf(42.40f, 18.50f), floatArrayOf(44.80f, 13.80f),
         floatArrayOf(45.45f, 13.60f), floatArrayOf(45.55f, 15.30f)
+    ),
+    "ee" to arrayOf(
+        floatArrayOf(59.68f, 24.75f), floatArrayOf(59.45f, 28.20f), floatArrayOf(57.52f, 27.35f),
+        floatArrayOf(57.88f, 24.36f), floatArrayOf(58.40f, 21.80f), floatArrayOf(59.10f, 22.00f)
+    ),
+    "ie" to arrayOf(
+        floatArrayOf(55.38f, -7.35f), floatArrayOf(54.05f, -6.15f), floatArrayOf(52.20f, -6.30f),
+        floatArrayOf(51.45f, -9.80f), floatArrayOf(53.50f, -10.25f), floatArrayOf(55.15f, -8.50f)
     )
 )
 
@@ -287,6 +295,16 @@ fun ForeignStopFlag(
                 drawRect(obRed, size = Size(w, h3))
                 drawRect(Color.White, topLeft = Offset(0f, h3), size = Size(w, h3))
                 drawRect(obBlue, topLeft = Offset(0f, h3 * 2f), size = Size(w, h3))
+            }
+            "ee" -> {
+                drawRect(obBlue, size = Size(w, h3))
+                drawRect(obBlack, topLeft = Offset(0f, h3), size = Size(w, h3))
+                drawRect(Color.White, topLeft = Offset(0f, h3 * 2f), size = Size(w, h3))
+            }
+            "ie" -> {
+                drawRect(obGreen, size = Size(w3, h))
+                drawRect(Color.White, topLeft = Offset(w3, 0f), size = Size(w3, h))
+                drawRect(Color(0xFFFF5514), topLeft = Offset(w3 * 2f, 0f), size = Size(w3, h))
             }
         }
     }

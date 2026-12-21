@@ -33,6 +33,30 @@ if (country == "nl") {
     outputPath      = $"{CacheDir}/timetable_ch.bin";
     verifyFromQuery = "Zürich HB";
     verifyToQuery   = "Bern";
+} else if (country == "lu") {
+    feedUrl         = "https://data.public.lu/fr/datasets/r/5bbe453f-c111-48e4-8a8a-93d321e450f9";
+    zipFileName     = "mobiliteit-lu-gtfs.zip";
+    outputPath      = $"{CacheDir}/timetable_lu.bin";
+    verifyFromQuery = "Luxembourg, Gare Centrale";
+    verifyToQuery   = "Esch-sur-Alzette";
+} else if (country == "dk") {
+    feedUrl         = "https://www.rejseplanen.info/labs/GTFS.zip";
+    zipFileName     = "rejseplanen-dk-gtfs.zip";
+    outputPath      = $"{CacheDir}/timetable_dk.bin";
+    verifyFromQuery = "København H";
+    verifyToQuery   = "Aarhus H";
+} else if (country == "ee") {
+    feedUrl         = "https://eu-gtfs.remix.com/estonia_unified_gtfs.zip";
+    zipFileName     = "peatus-ee-gtfs.zip";
+    outputPath      = $"{CacheDir}/timetable_ee.bin";
+    verifyFromQuery = "Balti jaam";
+    verifyToQuery   = "Tartu";
+} else if (country == "ie") {
+    feedUrl         = "https://www.transportforireland.ie/transitData/Data/GTFS_All.zip";
+    zipFileName     = "tfi-ie-gtfs.zip";
+    outputPath      = $"{CacheDir}/timetable_ie.bin";
+    verifyFromQuery = "Heuston";
+    verifyToQuery   = "Cork";
 } else {
     feedUrl         = "https://www.spojenka.cz/jrdata/jizdnirady-gtfs.zip";
     zipFileName     = "spojenka-gtfs.zip";
@@ -71,14 +95,20 @@ if (country == "cz") {
         tripIdMap, tripServiceMasks, tripMetadata, connections);
 }
 
-await CrossBorderGtfsMerger.MergeAsync(
-    country, CacheDir, baseDate, csvConfig,
-    stops, stopMetadata, stopIdMap,
-    tripIdMap, tripServiceMasks, tripMetadata, connections);
+if (country is "cz" or "nl" or "ch" or "lu" or "dk") {
+    await CrossBorderGtfsMerger.MergeAsync(
+        country, CacheDir, baseDate, csvConfig,
+        stops, stopMetadata, stopIdMap,
+        tripIdMap, tripServiceMasks, tripMetadata, connections);
+}
 
 string osmPbfPath = country switch {
     "nl" => $"{CacheDir}/netherlands-latest.osm.pbf",
     "ch" => $"{CacheDir}/switzerland-latest.osm.pbf",
+    "lu" => $"{CacheDir}/luxembourg-latest.osm.pbf",
+    "dk" => $"{CacheDir}/denmark-latest.osm.pbf",
+    "ee" => $"{CacheDir}/estonia-latest.osm.pbf",
+    "ie" => $"{CacheDir}/ireland-and-northern-ireland-latest.osm.pbf",
     _    => $"{CacheDir}/czech-republic-latest.osm.pbf"
 };
 
