@@ -2188,6 +2188,7 @@ function renderTransitLegCardHtml(leg, opts = {}) {
                     ${extraRightHtml}
                 </div>
             </div>
+            ${tripId !== undefined ? `<div class="leg-reports-strip hidden" data-trip-id="${tripId}" data-country="${escapeHtml(cc)}"></div>` : ''}
             <div class="leg-endpoints">
                 <div class="leg-stop-row">
                     <span class="leg-stop-time">${depTimeHtml}</span>
@@ -2227,6 +2228,8 @@ function renderTransitLegCardHtml(leg, opts = {}) {
 
 function wireLegCardInteractions(container, getLegFn) {
     if (!container) return;
+
+    loadBatchReportsForContainer(container);
 
     container.querySelectorAll('.leg-info-btn, .leg-disruption-pill').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -2867,7 +2870,16 @@ function renderInlineServiceInfo(container, trip, extra) {
         <div class="leg-service-info-list">
             ${buildTripInfoRowsHtml(trip, extra)}
         </div>
+        <div class="leg-reports-panel" data-trip-id="${trip?.tripId || ''}"></div>
     `;
+    const repPanel = container.querySelector('.leg-reports-panel');
+    if (repPanel && trip?.tripId) {
+        const card = container.closest('.leg-card');
+        const cc = (card?.querySelector('.leg-reports-strip')?.dataset.country || selectedCountry || 'cz').toLowerCase();
+        const list = extra?.reports || tripReportsCache.get(`${cc}:${trip.tripId}`) || [];
+        if (extra?.reports) tripReportsCache.set(`${cc}:${trip.tripId}`, extra.reports);
+        renderInlineReportsPanel(repPanel, trip, cc, list);
+    }
     container.classList.remove('hidden');
 }
 
@@ -4156,3 +4168,367 @@ window.OpenTransitSearchPrefill = async ({ fromStop, departureIso, country }) =>
         fromInput.focus();
     }
 };
+
+
+// === Community Connection Reports (Waze 2-step circular icon system) ===
+const tripReportsCache = new Map();
+const myReportVotes = new Map();
+
+function getClientVoterId() {
+    try {
+        let id = localStorage.getItem('ot_client_id');
+        if (!id) {
+            id = 'web-' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+            localStorage.setItem('ot_client_id', id);
+        }
+        return id;
+    } catch {
+        return 'web-anon';
+    }
+}
+
+const WAZE_ICONS = {
+    crowded: '<path d="M5 13v-2a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v2"/><path d="M3 13h18v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4z"/><path d="M6 19v2m12-2v2"/>',
+    no_wifi: '<path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.6a10 10 0 0 1 14 0"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><line x1="3" y1="3" x2="21" y2="21"/>',
+    no_power: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a6 6 0 0 1-12 0V8z"/>',
+    ac_issue: '<line x1="12" y1="2" x2="12" y2="22"/><line x1="4.93" y1="7" x2="19.07" y2="17"/><line x1="19.07" y1="7" x2="4.93" y2="17"/>',
+    platform_change: '<path d="M8 7l-5 5 5 5"/><path d="M3 12h18"/><path d="M16 7l5 5-5 5"/>',
+    disruption: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    passenger_issue: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+    staff_issue: '<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
+    sub_stand: '<circle cx="12" cy="5" r="2"/><path d="M12 7v8m0-5l-3 3m3-3l3 3m-3 2l-2 5m2-5l2 5"/>',
+    sub_full: '<circle cx="12" cy="12" r="9"/><line x1="8" y1="8" x2="16" y2="16"/><line x1="16" y1="8" x2="8" y2="16"/>',
+    sub_back: '<path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/>',
+    sub_slow: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    sub_globe_x: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><line x1="4" y1="4" x2="20" y2="20"/>',
+    sub_hot: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M19.1 4.9l-2.1 2.1m-10 10l-2.1 2.1"/>',
+    sub_wind: '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h8"/>',
+    sub_pin: '<path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
+    sub_stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    sub_bus: '<rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M8 17v3m8-3v3"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/>',
+    sub_wc: '<path d="M7 5v6a5 5 0 0 0 10 0V5"/><path d="M12 16v4m-4 0h8"/>',
+    sub_loud: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>',
+    sub_help: '<path d="M12 5v14M5 12h14"/>',
+    sub_speed: '<path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/>',
+    sub_door: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="15" cy="12" r="1"/>'
+};
+
+const WAZE_REPORT_CATS = [
+    {
+        id: 'crowded', cs: 'Plný spoj', en: 'Crowded', bg: '#FF5514', fg: '#101012',
+        subs: [
+            { id: 'few_seats', cs: 'Málo míst', en: 'Few seats', icon: 'crowded' },
+            { id: 'standing', cs: 'Jen stání', en: 'Standing only', icon: 'sub_stand' },
+            { id: 'packed', cs: 'Narváno', en: 'Packed full', icon: 'sub_full' },
+            { id: 'free_back', cs: 'Vzadu volno', en: 'Space in back', icon: 'sub_back' }
+        ]
+    },
+    {
+        id: 'no_wifi', cs: 'Wi-Fi', en: 'Wi-Fi', bg: '#FFD000', fg: '#101012',
+        subs: [
+            { id: 'down', cs: 'Nejde vůbec', en: 'Completely down', icon: 'no_wifi' },
+            { id: 'no_net', cs: 'Bez internetu', en: 'No internet', icon: 'sub_globe_x' },
+            { id: 'slow', cs: 'Pomalá', en: 'Very slow', icon: 'sub_slow' }
+        ]
+    },
+    {
+        id: 'no_power', cs: 'Zásuvky', en: 'Sockets', bg: '#00F0FF', fg: '#101012',
+        subs: [
+            { id: 'dead', cs: 'Bez proudu', en: 'No power', icon: 'no_power' },
+            { id: 'partial', cs: 'Jen část', en: 'Some broken', icon: 'disruption' },
+            { id: 'missing', cs: 'Nejsou tu', en: 'Not equipped', icon: 'sub_full' }
+        ]
+    },
+    {
+        id: 'ac_issue', cs: 'Klima', en: 'AC / Heat', bg: '#008CFF', fg: '#ffffff',
+        subs: [
+            { id: 'hot', cs: 'Vedro', en: 'Too hot', icon: 'sub_hot' },
+            { id: 'cold', cs: 'Zima', en: 'Too cold', icon: 'ac_issue' },
+            { id: 'stuffy', cs: 'Nedýchatelno', en: 'Stuffy air', icon: 'sub_wind' }
+        ]
+    },
+    {
+        id: 'platform_change', cs: 'Nástupiště', en: 'Platform', bg: '#BB00FF', fg: '#ffffff',
+        subs: [
+            { id: 'track', cs: 'Jiná kolej', en: 'Changed track', icon: 'platform_change' },
+            { id: 'moved', cs: 'Posunuto', en: 'Stop moved', icon: 'sub_pin' },
+            { id: 'side', cs: 'Jiná strana', en: 'Other side', icon: 'sub_door' }
+        ]
+    },
+    {
+        id: 'disruption', cs: 'Porucha', en: 'Incident', bg: '#FF002B', fg: '#ffffff',
+        subs: [
+            { id: 'stopped', cs: 'Stojíme', en: 'Stopped on line', icon: 'sub_stop' },
+            { id: 'fault', cs: 'Závada', en: 'Vehicle fault', icon: 'disruption' },
+            { id: 'replacement', cs: 'Náhradní bus', en: 'Replacement bus', icon: 'sub_bus' },
+            { id: 'wc_closed', cs: 'Zavřené WC', en: 'WC closed', icon: 'sub_wc' }
+        ]
+    },
+    {
+        id: 'passenger_issue', cs: 'Cestující', en: 'Passenger', bg: '#FF0088', fg: '#ffffff',
+        subs: [
+            { id: 'loud', cs: 'Hluk', en: 'Loud / disruptive', icon: 'sub_loud' },
+            { id: 'aggressive', cs: 'Agresivita', en: 'Aggressive', icon: 'passenger_issue' },
+            { id: 'help', cs: 'Potřebuje pomoc', en: 'Needs help', icon: 'sub_help' }
+        ]
+    },
+    {
+        id: 'staff_issue', cs: 'Posádka', en: 'Crew', bg: '#5500FF', fg: '#ffffff',
+        subs: [
+            { id: 'rude', cs: 'Nepříjemný', en: 'Unpleasant', icon: 'staff_issue' },
+            { id: 'unsafe', cs: 'Rychlá jízda', en: 'Reckless driving', icon: 'sub_speed' },
+            { id: 'doors', cs: 'Neotevřel dveře', en: 'Missed doors', icon: 'sub_door' }
+        ]
+    }
+];
+
+function wazeIconSvg(key) {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true">${WAZE_ICONS[key] || WAZE_ICONS.disruption}</svg>`;
+}
+
+function getReportCat(catId) {
+    return WAZE_REPORT_CATS.find(c => c.id === catId) || WAZE_REPORT_CATS[0];
+}
+
+function formatReportSubLabel(cat, subId) {
+    if (!subId) return '';
+    const found = cat.subs.find(s => s.id === subId || s.cs === subId || s.en === subId);
+    if (!found) return subId;
+    return currentLang === 'en' ? found.en : found.cs;
+}
+
+function formatReportAge(iso) {
+    const ms = Date.now() - new Date(iso).getTime();
+    const min = Math.max(0, Math.floor(ms / 60000));
+    if (min < 1) return currentLang === 'en' ? 'just now' : 'právě teď';
+    if (min < 60) return currentLang === 'en' ? `${min}m ago` : `před ${min} min`;
+    const h = Math.floor(min / 60);
+    return currentLang === 'en' ? `${h}h ago` : `před ${h} h`;
+}
+
+function renderLegReportStrip(stripEl, reports) {
+    if (!stripEl) return;
+    if (!reports || reports.length === 0) {
+        stripEl.innerHTML = '';
+        stripEl.classList.add('hidden');
+        return;
+    }
+    const isEn = currentLang === 'en';
+    stripEl.innerHTML = reports.slice(0, 4).map(r => {
+        const cat = getReportCat(r.category);
+        const subLbl = formatReportSubLabel(cat, r.subCategory);
+        const lbl = subLbl ? `${isEn ? cat.en : cat.cs} · ${subLbl}` : (isEn ? cat.en : cat.cs);
+        return `
+            <span class="leg-report-pill" style="background:${cat.bg};color:${cat.fg}" title="${escapeHtml(r.note || lbl)}">
+                <span class="leg-report-pill-ic">${wazeIconSvg(cat.id)}</span>
+                <span>${escapeHtml(lbl)} (${r.confirms})</span>
+            </span>
+        `;
+    }).join('');
+    stripEl.classList.remove('hidden');
+}
+
+async function loadBatchReportsForContainer(container) {
+    const strips = Array.from(container.querySelectorAll('.leg-reports-strip[data-trip-id]'));
+    if (!strips.length) return;
+    const byCountry = new Map();
+    for (const s of strips) {
+        const tid = Number(s.dataset.tripId);
+        const cc = (s.dataset.country || selectedCountry || 'cz').toLowerCase();
+        if (!tid) continue;
+        if (!byCountry.has(cc)) byCountry.set(cc, new Set());
+        byCountry.get(cc).add(tid);
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    for (const [cc, idSet] of byCountry.entries()) {
+        try {
+            const ids = Array.from(idSet).join(',');
+            const res = await fetch(`/api/reports?tripIds=${encodeURIComponent(ids)}&country=${encodeURIComponent(cc)}&date=${encodeURIComponent(today)}`);
+            if (!res.ok) continue;
+            const data = await res.json();
+            const map = data?.reports || {};
+            for (const s of strips) {
+                if ((s.dataset.country || selectedCountry || 'cz').toLowerCase() !== cc) continue;
+                const tid = s.dataset.tripId;
+                const list = map[tid] || [];
+                tripReportsCache.set(`${cc}:${tid}`, list);
+                renderLegReportStrip(s, list);
+            }
+        } catch { /* ignore */ }
+    }
+}
+
+function renderInlineReportsPanel(panelEl, trip, cc, reports) {
+    if (!panelEl) return;
+    const isEn = currentLang === 'en';
+    const list = Array.isArray(reports) ? reports : [];
+    const itemsHtml = list.length ? list.map(r => {
+        const cat = getReportCat(r.category);
+        const subLbl = formatReportSubLabel(cat, r.subCategory);
+        const title = subLbl ? `${isEn ? cat.en : cat.cs} · ${subLbl}` : (isEn ? cat.en : cat.cs);
+        const subObj = cat.subs.find(s => s.id === r.subCategory);
+        const iconKey = subObj ? subObj.icon : cat.id;
+        const myVote = myReportVotes.get(r.id);
+        return `
+            <div class="trip-report-card">
+                <div class="trip-report-top">
+                    <div class="trip-report-left">
+                        <span class="trip-report-ic" style="background:${cat.bg};color:${cat.fg}">${wazeIconSvg(iconKey)}</span>
+                        <span class="trip-report-label">${escapeHtml(title)}</span>
+                        ${r.onSite ? `<span class="trip-report-onsite">${isEn ? 'On-site' : 'Z místa'}</span>` : ''}
+                    </div>
+                    <span class="trip-report-age">${escapeHtml(formatReportAge(r.createdAtUtc))}</span>
+                </div>
+                ${r.note ? `<div class="trip-report-note">${escapeHtml(r.note)}</div>` : ''}
+                <div class="trip-report-actions">
+                    <button type="button" class="trip-report-vote${myVote === 'confirm' ? ' voted' : ''}" data-rep-id="${escapeHtml(r.id)}" data-vote="confirm">${isEn ? 'Confirm' : 'Potvrdit'} (${r.confirms})</button>
+                    <button type="button" class="trip-report-vote ok${myVote === 'resolve' ? ' voted' : ''}" data-rep-id="${escapeHtml(r.id)}" data-vote="resolve">${isEn ? 'Resolved' : 'Už OK'} (${r.resolved})</button>
+                </div>
+            </div>
+        `;
+    }).join('') : `<div class="trip-report-empty">${isEn ? 'No active passenger reports on this connection.' : 'Zatím žádná aktivní hlášení na tomto spoji.'}</div>`;
+
+    panelEl.innerHTML = `
+        <div class="leg-reports-panel-head">
+            <span class="leg-reports-panel-title">${isEn ? 'Passenger reports' : 'Hlášení cestujících'}</span>
+            <button type="button" class="leg-report-add-btn">+ ${isEn ? 'Report' : 'Nahlásit'}</button>
+        </div>
+        ${itemsHtml}
+    `;
+
+    panelEl.querySelector('.leg-report-add-btn')?.addEventListener('click', () => {
+        openWazeReportModal(trip, cc, (newRep) => {
+            const cur = (tripReportsCache.get(`${cc}:${trip.tripId}`) || []).filter(x => x.id !== newRep.id);
+            const updated = [newRep, ...cur];
+            tripReportsCache.set(`${cc}:${trip.tripId}`, updated);
+            renderInlineReportsPanel(panelEl, trip, cc, updated);
+            const strip = panelEl.closest('.leg-card')?.querySelector('.leg-reports-strip');
+            if (strip) renderLegReportStrip(strip, updated);
+        });
+    });
+
+    panelEl.querySelectorAll('.trip-report-vote').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const repId = btn.dataset.repId;
+            const action = btn.dataset.vote;
+            btn.disabled = true;
+            try {
+                const res = await fetch(`/api/reports/${encodeURIComponent(repId)}/vote`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Client-Id': getClientVoterId() },
+                    body: JSON.stringify({ action })
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                myReportVotes.set(repId, action);
+                let cur = tripReportsCache.get(`${cc}:${trip.tripId}`) || [];
+                if (data.hidden) {
+                    cur = cur.filter(x => x.id !== repId);
+                } else if (data.report) {
+                    cur = cur.map(x => x.id === repId ? data.report : x);
+                }
+                tripReportsCache.set(`${cc}:${trip.tripId}`, cur);
+                renderInlineReportsPanel(panelEl, trip, cc, cur);
+                const strip = panelEl.closest('.leg-card')?.querySelector('.leg-reports-strip');
+                if (strip) renderLegReportStrip(strip, cur);
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    });
+}
+
+function openWazeReportModal(trip, cc, onCreated) {
+    document.querySelector('.waze-modal-backdrop')?.remove();
+    const isEn = currentLang === 'en';
+    const backdrop = document.createElement('div');
+    backdrop.className = 'waze-modal-backdrop';
+    let selCat = null;
+    let selSub = null;
+    let showNote = false;
+    let noteVal = '';
+    let errText = '';
+
+    function renderModal() {
+        const cat = selCat ? getReportCat(selCat) : null;
+        backdrop.innerHTML = `
+            <div class="waze-modal" role="dialog" aria-modal="true">
+                <div class="waze-modal-head">
+                    <div class="waze-modal-head-left">
+                        ${cat ? `<button type="button" class="waze-modal-back">← ${isEn ? 'Back' : 'Zpět'}</button>` : ''}
+                        <span class="waze-modal-title">${cat ? escapeHtml(isEn ? cat.en : cat.cs) : (isEn ? 'Report connection status' : 'Co se děje ve spoji?')}</span>
+                    </div>
+                    <button type="button" class="waze-modal-close" aria-label="Close">✕</button>
+                </div>
+                ${!cat ? `
+                    <div class="waze-icon-grid">
+                        ${WAZE_REPORT_CATS.map(c => `
+                            <button type="button" class="waze-icon-btn" data-cat="${c.id}">
+                                <span class="waze-circle" style="background:${c.bg};color:${c.fg}">${wazeIconSvg(c.id)}</span>
+                                <span>${escapeHtml(isEn ? c.en : c.cs)}</span>
+                            </button>
+                        `).join('')}
+                    </div>
+                ` : `
+                    <div class="waze-icon-grid subs">
+                        ${cat.subs.map(s => `
+                            <button type="button" class="waze-icon-btn${selSub === s.id ? ' sel' : ''}" data-sub="${s.id}">
+                                <span class="waze-circle" style="background:${cat.bg};color:${cat.fg}">${wazeIconSvg(s.icon)}</span>
+                                <span>${escapeHtml(isEn ? s.en : s.cs)}</span>
+                            </button>
+                        `).join('')}
+                    </div>
+                    ${!showNote ? `<button type="button" class="waze-note-toggle">+ ${isEn ? 'Add optional note' : 'Přidat volitelnou poznámku'}</button>` : `
+                        <textarea class="waze-note-input" rows="2" maxlength="120" placeholder="${isEn ? 'Short note (optional, max 120 chars)…' : 'Krátká poznámka (volitelné, max 120 znaků)…'}">${escapeHtml(noteVal)}</textarea>
+                    `}
+                    ${errText ? `<div class="waze-err">${escapeHtml(errText)}</div>` : ''}
+                    <button type="button" class="waze-send-btn">${isEn ? 'Send report' : 'Odeslat hlášení'}</button>
+                `}
+            </div>
+        `;
+
+        backdrop.querySelector('.waze-modal-close')?.addEventListener('click', () => backdrop.remove());
+        backdrop.querySelector('.waze-modal-back')?.addEventListener('click', () => { selCat = null; selSub = null; showNote = false; errText = ''; renderModal(); });
+        backdrop.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => { selCat = b.dataset.cat; selSub = null; showNote = false; errText = ''; renderModal(); }));
+        backdrop.querySelectorAll('[data-sub]').forEach(b => b.addEventListener('click', () => { selSub = (selSub === b.dataset.sub) ? null : b.dataset.sub; renderModal(); }));
+        backdrop.querySelector('.waze-note-toggle')?.addEventListener('click', () => { showNote = true; renderModal(); backdrop.querySelector('.waze-note-input')?.focus(); });
+        backdrop.querySelector('.waze-note-input')?.addEventListener('input', (e) => { noteVal = e.target.value; });
+        backdrop.querySelector('.waze-send-btn')?.addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            errText = '';
+            try {
+                const today = new Date().toISOString().slice(0, 10);
+                const res = await fetch('/api/reports', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Client-Id': getClientVoterId() },
+                    body: JSON.stringify({
+                        country: cc || selectedCountry || 'cz',
+                        tripId: Number(trip.tripId),
+                        date: today,
+                        category: selCat,
+                        subCategory: selSub,
+                        note: noteVal.trim() || null,
+                        onSite: false
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    errText = data?.error || (isEn ? 'Could not submit report.' : 'Nepodařilo se odeslat hlášení.');
+                    renderModal();
+                    return;
+                }
+                myReportVotes.set(data.id, 'confirm');
+                backdrop.remove();
+                if (onCreated) onCreated(data);
+            } catch {
+                errText = isEn ? 'Network error.' : 'Chyba sítě.';
+                renderModal();
+            }
+        });
+    }
+
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) backdrop.remove(); });
+    document.body.appendChild(backdrop);
+    renderModal();
+}

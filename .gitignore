@@ -26,6 +26,7 @@ cache/
 *.zip
 custom_layouts.json
 planned_trips.json
+trip_reports.json
 
 # IDE & OS
 .idea/
@@ -37,3 +38,4 @@ Thumbs.db
 openblue-site/
 benchmark_*
 opentransit_ad_portrait.png
+

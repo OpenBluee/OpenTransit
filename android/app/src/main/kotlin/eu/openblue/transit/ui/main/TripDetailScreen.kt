@@ -53,9 +53,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import eu.openblue.transit.data.TripReportItem
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -914,6 +918,74 @@ fun TripDetailScreen(
                     extraInfo = tripExtraInfo,
                     loadingExtra = loadingTripExtra
                 )
+
+                // Live community passenger reports on this connection
+                val repScope = rememberCoroutineScope()
+                val repApi = remember(ActiveCountryState.code) {
+                    OpenTransitApi().apply { countryCode = ActiveCountryState.code }
+                }
+                val repClientId = remember { getAnonymousClientId(context) }
+                var tripReports by remember(trip.tripId, baseDateStr) { mutableStateOf<List<TripReportItem>>(emptyList()) }
+                var loadingReports by remember(trip.tripId, baseDateStr) { mutableStateOf(true) }
+                var showReportDlg by remember { mutableStateOf(false) }
+                val repVotes = remember { mutableStateMapOf<String, String>() }
+
+                LaunchedEffect(trip.tripId, baseDateStr) {
+                    loadingReports = true
+                    runCatching { repApi.getTripReports(trip.tripId, ActiveCountryState.code, baseDateStr) }
+                        .onSuccess { tripReports = it }
+                    loadingReports = false
+                }
+
+                TripReportsSection(
+                    reports = tripReports,
+                    isLoading = loadingReports,
+                    myVotes = repVotes,
+                    onVote = { rep, action ->
+                        repScope.launch {
+                            runCatching { repApi.voteTripReport(rep.id, action, repClientId) }
+                                .onSuccess { (updated, hidden) ->
+                                    repVotes[rep.id] = action
+                                    tripReports = if (hidden) {
+                                        tripReports.filterNot { it.id == rep.id }
+                                    } else if (updated != null) {
+                                        tripReports.map { if (it.id == rep.id) updated else it }
+                                    } else tripReports
+                                }
+                        }
+                    },
+                    onAddClick = { showReportDlg = true }
+                )
+
+                if (showReportDlg) {
+                    val isCurrentlyTracking = TripTrackingController.activeTrip.collectAsState().value?.tripId == trip.tripId
+                    WazeReportDialog(
+                        isOnSite = isCurrentlyTracking,
+                        onDismiss = { showReportDlg = false },
+                        onSubmit = { catId, subId, note, onErr ->
+                            repScope.launch {
+                                runCatching {
+                                    repApi.submitTripReport(
+                                        tripId = trip.tripId,
+                                        category = catId,
+                                        subCategory = subId,
+                                        note = note,
+                                        onSite = isCurrentlyTracking,
+                                        clientId = repClientId,
+                                        country = ActiveCountryState.code,
+                                        date = baseDateStr
+                                    )
+                                }.onSuccess { created ->
+                                    repVotes[created.id] = "confirm"
+                                    tripReports = listOf(created) + tripReports.filterNot { it.id == created.id }
+                                    showReportDlg = false
+                                }.onFailure { e ->
+                                    onErr(e.message ?: trStatic("Nepodařilo se odeslat hlášení.", "Could not send report."))
+                                }
+                            }
+                        }
+                    )
+                }
             }
 
             // Subtle "Copy connection code" button at the very bottom (for /edit-layout)

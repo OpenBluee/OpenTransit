@@ -35,6 +35,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<DisruptionService>
 builder.Services.AddSingleton<TrainAmenitiesService>();
 builder.Services.AddSingleton(new CustomLayoutStore(Path.Combine(AppContext.BaseDirectory, "cache")));
 builder.Services.AddSingleton(new PlannedTripStore(Path.Combine(AppContext.BaseDirectory, "cache")));
+builder.Services.AddSingleton(new TripReportStore(Path.Combine(AppContext.BaseDirectory, "cache")));
 
 WebApplication app = builder.Build();
 
@@ -792,6 +793,76 @@ app.MapGet("/api/shared-trips/{id}", (string id, PlannedTripStore store) => {
     return found.HasValue ? Results.Ok(found.Value) : Results.NotFound(new { error = "Shared trip not found." });
 });
 
+app.MapGet("/api/reports", (string? tripIds, string? country, string? date, TripReportStore store) => {
+    string cc = string.IsNullOrWhiteSpace(country) ? "cz" : country.Trim().ToLowerInvariant();
+    string d = string.IsNullOrWhiteSpace(date) ? DateTime.Now.ToString("yyyy-MM-dd") : date.Trim();
+    if (string.IsNullOrWhiteSpace(tripIds)) return Results.Ok(new { reports = new Dictionary<int, List<TripReportDto>>() });
+    List<int> ids = tripIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(s => int.TryParse(s, out int v) ? v : -1)
+        .Where(v => v > 0)
+        .Distinct()
+        .Take(80)
+        .ToList();
+    return Results.Ok(new { reports = store.GetBatch(cc, ids, d) });
+});
+
+app.MapPost("/api/reports", (HttpContext http, TripReportCreateRequest req, TripReportStore store, CountryTimetableRegistry reg) => {
+    string cc = string.IsNullOrWhiteSpace(req.Country) ? "cz" : req.Country.Trim().ToLowerInvariant();
+    string clientHint = http.Request.Headers["X-Client-Id"].FirstOrDefault()
+        ?? http.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
+        ?? http.Connection.RemoteIpAddress?.ToString()
+        ?? "anon";
+    string voterHash = TripReportStore.HashVoter(clientHint);
+
+    bool verifiedOnSite = req.OnSite;
+    int? ttlMin = req.TtlMinutes;
+    if (req.TripId > 0) {
+        CountryDataset dataset = reg.Get(cc);
+        TimetableContext ctx = dataset.Context;
+        MetadataContext? meta = ctx.Metadata;
+        if (meta != null && req.TripId < ctx.Header.TripCount) {
+            uint tidU = (uint)req.TripId;
+            ushort maxArr = 0;
+            ReadOnlySpan<Connection> conns = ctx.Connections.Span;
+            double uLat = req.Lat ?? 0, uLon = req.Lon ?? 0;
+            bool checkGps = !verifiedOnSite && req.Lat.HasValue && req.Lon.HasValue;
+            double cosLat = checkGps ? Math.Cos(uLat * Math.PI / 180.0) : 1.0;
+
+            for (int i = 0; i < conns.Length; i++) {
+                if (conns[i].TripId != tidU) continue;
+                if (conns[i].ArrivalTime > maxArr) maxArr = conns[i].ArrivalTime;
+                if (checkGps && !verifiedOnSite) {
+                    StopMetadata st = meta.GetStop(conns[i].ArrivalStopId);
+                    double dLat = (st.Latitude - uLat) * 111_000.0;
+                    double dLon = (st.Longitude - uLon) * 111_000.0 * cosLat;
+                    if (dLat * dLat + dLon * dLon <= 900.0 * 900.0) verifiedOnSite = true;
+                }
+            }
+            if (!ttlMin.HasValue && maxArr > 0) {
+                int nowMin = (int)DateTime.Now.TimeOfDay.TotalMinutes;
+                int rem = maxArr - nowMin;
+                if (rem > 15 && rem <= 180) ttlMin = rem + 20;
+            }
+        }
+    }
+
+    var adjusted = req with { TtlMinutes = ttlMin };
+    var (report, error, code) = store.Create(adjusted, voterHash, verifiedOnSite);
+    if (error != null) return Results.Json(new { error }, statusCode: code);
+    return Results.Ok(report);
+});
+
+app.MapPost("/api/reports/{id}/vote", (HttpContext http, string id, TripReportVoteRequest req, TripReportStore store) => {
+    string clientHint = http.Request.Headers["X-Client-Id"].FirstOrDefault()
+        ?? http.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
+        ?? http.Connection.RemoteIpAddress?.ToString()
+        ?? "anon";
+    string voterHash = TripReportStore.HashVoter(clientHint);
+    var (report, hidden, error, code) = store.Vote(id, req.Action, voterHash);
+    if (error != null) return Results.Json(new { error }, statusCode: code);
+    return Results.Ok(new { report, hidden });
+});
+
 app.MapGet("/.well-known/assetlinks.json", () => {
     const string json = """
         [
@@ -942,10 +1013,12 @@ app.MapGet("/api/custom-layouts/resolve", (
 app.MapGet("/api/trip-info", async (
     long                     tripId,
     string?                  country,
+    string?                  date,
     CountryTimetableRegistry reg,
     TrainAmenitiesService    trainAmenities,
     DisruptionService        disruptionsSvc,
     CustomLayoutStore        customLayouts,
+    TripReportStore          reportStore,
     CancellationToken        ct
 ) => {
     CountryDataset dataset = reg.Get(country);
@@ -977,6 +1050,7 @@ app.MapGet("/api/trip-info", async (
     }
     if (minDep != ushort.MaxValue) firstDepStr = FormatMinutes(minDep);
     CustomVehicleLayout? customLayout = customLayouts.FindForTrip(dataset.Code, tripId, tr, firstDepStr);
+    List<TripReportDto> reports = reportStore.GetForTrip(dataset.Code, (int)tripId, date ?? DateTime.Now.ToString("yyyy-MM-dd"));
 
     return Results.Ok(new {
         tripId,
@@ -986,6 +1060,7 @@ app.MapGet("/api/trip-info", async (
         amenities = amenities.Select(a => new { icon = a.Icon, text = a.Text, isRestriction = a.IsRestriction }),
         disruptions = disruptions.Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url }),
         customLayout,
+        reports,
         composition = composition is null ? null : new {
             unitName = composition.UnitName,
             direction = composition.Direction,

@@ -165,11 +165,21 @@ fun MainScreen(
     val activeConnectionInfo = state.activeConnectionInfo
     val activeDetail = state.activeTripDetail
     val autoDetectState by AutoDetectController.state.collectAsState()
+    val trackedTrip by TripTrackingController.activeTrip.collectAsState()
+    val trackedStatus by TripTrackingController.status.collectAsState()
 
-    var activeBottomTab by remember { mutableIntStateOf(0) } // 0 = Search, 1 = Plan
+    var activeBottomTab by remember { mutableIntStateOf(if (TripTrackingController.activeTrip.value != null) 2 else 0) } // 0 = Search, 1 = Plan, 2 = Active trip
     var pickingForPlanner by remember { mutableStateOf(false) }
     var plannerMapJourney by remember { mutableStateOf<JourneyItem?>(null) }
     LaunchedEffect(Unit) { TripPlannerStore.ensureLoaded(context) }
+    LaunchedEffect(trackedTrip?.trackingKey) {
+        if (trackedTrip != null) {
+            pickingForPlanner = false
+            activeBottomTab = 2
+        } else if (activeBottomTab == 2) {
+            activeBottomTab = 0
+        }
+    }
     val pendingDeepLink = TripPlannerStore.pendingDeepLinkCode
     LaunchedEffect(pendingDeepLink) {
         if (!pendingDeepLink.isNullOrBlank()) {
@@ -199,6 +209,7 @@ fun MainScreen(
                 MainBottomNavBar(
                     activeTab = activeBottomTab,
                     planLegsCount = activePlanTrip.legs.size,
+                    hasActiveTrip = trackedTrip != null,
                     onSelectTab = { tab ->
                         if (tab == 1) pickingForPlanner = false
                         activeBottomTab = tab
@@ -206,6 +217,16 @@ fun MainScreen(
                 )
             }
         ) { innerPadding ->
+            if (activeBottomTab == 2 && trackedTrip != null) {
+                ActiveTripScreen(
+                    trip = trackedTrip!!,
+                    status = trackedStatus,
+                    nowMillis = nowMillis,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            } else {
             LazyColumn(
                 state = mainListState,
                 modifier = Modifier
@@ -324,6 +345,7 @@ fun MainScreen(
                         Text("OpenBlue", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = WebColors.TextSecondary)
                     }
                 }
+            }
             }
 
             plannerMapJourney?.let { mj ->
@@ -5245,6 +5267,7 @@ private fun formatCzk(value: Double): String {
 private fun MainBottomNavBar(
     activeTab: Int,
     planLegsCount: Int,
+    hasActiveTrip: Boolean,
     onSelectTab: (Int) -> Unit
 ) {
     Surface(
@@ -5257,14 +5280,16 @@ private fun MainBottomNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf(
-                Triple(0, tr("Vyhledat", "Search"), CoolIcons.Search),
-                Triple(1, tr("Plánovač", "Plan"), CoolIcons.Route)
-            ).forEach { (idx, label, iconRes) ->
+            val items = buildList {
+                add(Triple(0, tr("Vyhledat", "Search"), CoolIcons.Search))
+                add(Triple(1, tr("Plánovač", "Plan"), CoolIcons.Route))
+                if (hasActiveTrip) add(Triple(2, tr("Aktuální", "Live"), CoolIcons.Train))
+            }
+            items.forEach { (idx, label, iconRes) ->
                 val selected = activeTab == idx
                 Surface(
                     color = if (selected) WebColors.Accent else Color.Transparent,
@@ -5279,21 +5304,31 @@ private fun MainBottomNavBar(
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        Icon(
-                            painter = painterResource(iconRes),
-                            contentDescription = label,
-                            tint = if (selected) Color.White else WebColors.TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(7.dp))
+                        if (idx == 2) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF00FF66))
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(iconRes),
+                                contentDescription = label,
+                                tint = if (selected) Color.White else WebColors.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = label,
-                            fontSize = 13.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (selected) Color.White else WebColors.TextSecondary
+                            color = if (selected) Color.White else WebColors.TextSecondary,
+                            maxLines = 1
                         )
                         if (idx == 1 && planLegsCount > 0) {
-                            Spacer(Modifier.width(7.dp))
+                            Spacer(Modifier.width(5.dp))
                             Surface(
                                 color = WebColors.Orange,
                                 shape = RoundedCornerShape(10.dp)

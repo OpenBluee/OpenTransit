@@ -534,3 +534,18 @@ data class AppVersionInfo(
     val apkSizeBytes: Long,
     val downloadUrl: String
 )
+
+
+data class TripReportItem(
+    val id: String,
+    val country: String,
+    val tripId: Long,
+    val date: String,
+    val category: String,
+    val subCategory: String? = null,
+    val note: String? = null,
+    val onSite: Boolean = false,
+    val createdAtUtc: String = "",
+    val confirms: Int = 1,
+    val resolved: Int = 0
+)

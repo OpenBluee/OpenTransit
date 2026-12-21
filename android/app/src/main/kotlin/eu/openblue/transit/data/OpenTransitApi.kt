@@ -899,4 +899,94 @@ class OpenTransitApi(
         }
         return distM to pts
     }
+
+    suspend fun getTripReports(
+        tripId: Long,
+        country: String = countryCode,
+        date: String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    ): List<TripReportItem> {
+        val obj = JSONObject(getString("/api/reports?tripIds=$tripId&country=${encode(country)}&date=${encode(date)}"))
+        val map = obj.optJSONObject("reports") ?: return emptyList()
+        val arr = map.optJSONArray(tripId.toString()) ?: return emptyList()
+        return List(arr.length()) { i -> parseTripReport(arr.getJSONObject(i)) }
+    }
+
+    suspend fun submitTripReport(
+        tripId: Long,
+        category: String,
+        subCategory: String?,
+        note: String?,
+        onSite: Boolean,
+        clientId: String,
+        country: String = countryCode,
+        date: String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    ): TripReportItem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("country", country)
+            put("tripId", tripId)
+            put("date", date)
+            put("category", category)
+            if (!subCategory.isNullOrBlank()) put("subCategory", subCategory)
+            if (!note.isNullOrBlank()) put("note", note)
+            put("onSite", onSite)
+        }
+        val conn = (java.net.URL("$baseUrl/api/reports").openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 8000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("X-Client-Id", clientId)
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+        val json = JSONObject(text)
+        if (code !in 200..299) {
+            throw RuntimeException(json.optString("error", "HTTP $code"))
+        }
+        parseTripReport(json)
+    }
+
+    suspend fun voteTripReport(
+        reportId: String,
+        action: String,
+        clientId: String
+    ): Pair<TripReportItem?, Boolean> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val body = JSONObject().apply { put("action", action) }
+        val conn = (java.net.URL("$baseUrl/api/reports/${encode(reportId)}/vote").openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 8000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("X-Client-Id", clientId)
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+        val json = JSONObject(text)
+        if (code !in 200..299) {
+            throw RuntimeException(json.optString("error", "HTTP $code"))
+        }
+        val hidden = json.optBoolean("hidden", false)
+        val repObj = json.optJSONObject("report")
+        (if (repObj != null) parseTripReport(repObj) else null) to hidden
+    }
+
+    private fun parseTripReport(o: JSONObject): TripReportItem = TripReportItem(
+        id = o.optString("id", ""),
+        country = o.optString("country", "cz"),
+        tripId = o.optLong("tripId", 0L),
+        date = o.optString("date", ""),
+        category = o.optString("category", "disruption"),
+        subCategory = o.optString("subCategory", "").ifBlank { null },
+        note = o.optString("note", "").ifBlank { null },
+        onSite = o.optBoolean("onSite", false),
+        createdAtUtc = o.optString("createdAtUtc", ""),
+        confirms = o.optInt("confirms", 1),
+        resolved = o.optInt("resolved", 0)
+    )
 }

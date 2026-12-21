@@ -3939,3 +3939,374 @@ input[type="datetime-local"] {
 .cl-stairs-jump:hover rect:first-child {
     fill: rgba(255, 85, 20, 0.32);
 }
+
+/* === Community Connection Reports (Waze-style circular icons) === */
+.leg-reports-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+}
+
+.leg-report-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px 3px 4px;
+    border-radius: 99px;
+    font-size: 11px;
+    font-weight: 800;
+    border: 0;
+    cursor: pointer;
+    line-height: 1.2;
+}
+
+.leg-report-pill-ic {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.22);
+    flex-shrink: 0;
+}
+
+.leg-report-pill-ic svg {
+    width: 11px;
+    height: 11px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.leg-reports-panel {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.leg-reports-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.leg-reports-panel-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+}
+
+.leg-report-add-btn {
+    background: #FF5514;
+    color: #101012;
+    border: 0;
+    border-radius: 8px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.leg-report-add-btn:hover {
+    background: #ff6b33;
+}
+
+.trip-report-card {
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.trip-report-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.trip-report-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+}
+
+.trip-report-ic {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.trip-report-ic svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.trip-report-label {
+    font-size: 13px;
+    font-weight: 750;
+    color: var(--text-primary);
+}
+
+.trip-report-onsite {
+    background: #00FF66;
+    color: #101012;
+    font-size: 10px;
+    font-weight: 850;
+    padding: 2px 6px;
+    border-radius: 5px;
+    text-transform: uppercase;
+}
+
+.trip-report-age {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    font-weight: 600;
+}
+
+.trip-report-note {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    padding-left: 39px;
+}
+
+.trip-report-actions {
+    display: flex;
+    gap: 7px;
+    padding-left: 39px;
+    margin-top: 2px;
+}
+
+.trip-report-vote {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+    border-radius: 7px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.trip-report-vote:hover {
+    border-color: #0044FF;
+    color: #ffffff;
+}
+
+.trip-report-vote.voted {
+    background: #0044FF;
+    border-color: #0044FF;
+    color: #ffffff;
+}
+
+.trip-report-vote.ok:hover {
+    border-color: #00FF66;
+    color: #00FF66;
+}
+
+.trip-report-empty {
+    font-size: 12px;
+    color: var(--text-tertiary);
+}
+
+/* 2-Step Waze Report Modal */
+.waze-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.waze-modal {
+    width: 100%;
+    max-width: 420px;
+    background: #141418;
+    border: 1px solid #30303c;
+    border-radius: 18px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.waze-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.waze-modal-head-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.waze-modal-back {
+    background: #1f1f27;
+    border: 1px solid #32323e;
+    color: #ececf4;
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 12px;
+    font-weight: 750;
+    cursor: pointer;
+}
+
+.waze-modal-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.waze-modal-close {
+    background: none;
+    border: 0;
+    color: #8b8b9c;
+    font-size: 20px;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.waze-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px 6px;
+}
+
+.waze-icon-grid.subs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.waze-icon-btn {
+    background: transparent;
+    border: 0;
+    padding: 4px 2px;
+    color: #d6d6e4;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    cursor: pointer;
+    line-height: 1.2;
+}
+
+.waze-circle {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2.5px solid transparent;
+    transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.waze-circle svg {
+    width: 24px;
+    height: 24px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.waze-icon-btn:hover .waze-circle {
+    transform: scale(1.06);
+}
+
+.waze-icon-btn.sel .waze-circle {
+    border-color: #ffffff;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25);
+    transform: scale(1.08);
+}
+
+.waze-note-toggle {
+    background: transparent;
+    border: 1px dashed #353543;
+    color: #9e9eb0;
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.waze-note-toggle:hover {
+    border-color: #0044FF;
+    color: #ffffff;
+}
+
+.waze-note-input {
+    width: 100%;
+    background: #0e0e12;
+    border: 1px solid #2f2f3c;
+    border-radius: 9px;
+    color: #ffffff;
+    padding: 9px 11px;
+    font-family: inherit;
+    font-size: 12.5px;
+    resize: none;
+}
+
+.waze-send-btn {
+    background: #0044FF;
+    color: #ffffff;
+    border: 0;
+    border-radius: 10px;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.waze-send-btn:hover {
+    background: #1a58ff;
+}
+
+.waze-err {
+    font-size: 12px;
+    color: #FF002B;
+    font-weight: 650;
+}
