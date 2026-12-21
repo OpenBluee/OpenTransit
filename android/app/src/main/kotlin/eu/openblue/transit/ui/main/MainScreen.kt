@@ -456,6 +456,14 @@ fun MainScreen(
             )
         }
 
+        if (state.showOnboarding) {
+            OnboardingScreen(
+                state = state,
+                vm = vm,
+                onFinish = vm::completeOnboarding
+            )
+        }
+
         if (activeDetail != null) {
             val tid = activeDetail.leg.trip?.tripId ?: -1L
             TripDetailScreen(

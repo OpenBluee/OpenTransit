@@ -115,6 +115,7 @@ data class MainUiState(
     val updateError: String? = null,
     val updateCheckMessage: String? = null,
     val showSettings: Boolean = false,
+    val showOnboarding: Boolean = false,
     val showResultsScreen: Boolean = false,
     val activeConnectionInfo: TripInfo? = null,
     val vibrateBeforeAlighting: Boolean = true,
@@ -159,7 +160,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             compensateExitTime = prefs.getBoolean("compensate_exit_time", true),
             offlineEnabled = prefs.getBoolean("offline_enabled", false) && OfflineTimetableEngine.isDownloaded(application),
             offlineInfo = OfflineTimetableEngine.getLocalInfo(application),
-            selectedCountry = prefs.getString("selected_country", "cz") ?: "cz"
+            selectedCountry = prefs.getString("selected_country", "cz") ?: "cz",
+            showOnboarding = !prefs.getBoolean("onboarding_completed", false)
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -207,6 +209,13 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
     fun openSettings() = _uiState.update { it.copy(showSettings = true, updateCheckMessage = null) }
     fun closeSettings() = _uiState.update { it.copy(showSettings = false) }
+    fun openOnboarding() = _uiState.update { it.copy(showOnboarding = true, showSettings = false) }
+    fun completeOnboarding() {
+        prefs.edit().putBoolean("onboarding_completed", true).apply()
+        _uiState.update { it.copy(showOnboarding = false) }
+    }
+    suspend fun searchStopsForOnboarding(query: String): List<StopItem> =
+        runCatching { api.searchStops(query).take(6) }.getOrDefault(emptyList())
     fun closeResults() = _uiState.update { it.copy(showResultsScreen = false) }
     fun openConnectionInfo(trip: TripInfo) = _uiState.update { it.copy(activeConnectionInfo = trip) }
     fun closeConnectionInfo() = _uiState.update { it.copy(activeConnectionInfo = null) }
@@ -544,9 +553,19 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         if (_uiState.value.selectedFrom != null) search()
     }
 
+    fun setHomeStopDirect(stop: StopItem?) {
+        _uiState.update { it.copy(homeStop = stop) }
+        saveQuickStop("home_stop", stop)
+    }
+
     fun clearHomeStop() {
         _uiState.update { it.copy(homeStop = null) }
         saveQuickStop("home_stop", null)
+    }
+
+    fun setWorkStopDirect(stop: StopItem?) {
+        _uiState.update { it.copy(workStop = stop) }
+        saveQuickStop("work_stop", stop)
     }
 
     fun onWorkShortcutClick() {

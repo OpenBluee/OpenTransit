@@ -631,6 +631,43 @@ fun SettingsScreen(
                 }
             }
 
+            SettingsSection(title = tr("PRŮVODCE NASTAVENÍM", "SETUP WIZARD")) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { vm.openOnboarding() }
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(CoolIcons.Route),
+                        contentDescription = null,
+                        tint = WebColors.Accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            tr("Spustit úvodního průvodce znovu", "Re-run first-start setup"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WebColors.TextPrimary
+                        )
+                        Text(
+                            tr("Země, tarif, rychlé zastávky, sledování, GPS a offline data", "Country, fares, quick stops, tracking, GPS & offline data"),
+                            fontSize = 12.sp,
+                            color = WebColors.TextSecondary
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(CoolIcons.ChevronRight),
+                        contentDescription = null,
+                        tint = WebColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
         }
     }
@@ -777,7 +814,7 @@ private fun CountryOptionRow(
 }
 
 @Composable
-private fun CountryFlag(countryCode: String) {
+internal fun CountryFlag(countryCode: String) {
     val shape = RoundedCornerShape(10.dp)
     if (countryCode == "ch") {
         Box(
