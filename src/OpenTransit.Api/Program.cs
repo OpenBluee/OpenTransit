@@ -157,6 +157,9 @@ app.MapGet("/api/health", (TimetableContext ctx, LiveDelayStore liveStore, Realt
             czptt = rt.LastCzpttMatched,
             pid = rt.LastPidMatched,
             jdf = rt.LastJdfMatched,
+            nl = rt.LastNlMatched,
+            ch = rt.LastChMatched,
+            ie = rt.LastIeMatched,
             lastPollUtc = rt.LastPollUtc
         }
     });
@@ -179,21 +182,25 @@ app.MapPost("/api/live-delay", (LiveDelaySubmission req, LiveDelayStore store) =
         (int)Math.Round(clampedSec / 60.0),
         req.Latitude,
         req.Longitude,
-        DateTime.UtcNow
+        DateTime.UtcNow,
+        Source: "gps",
+        Country: string.IsNullOrWhiteSpace(req.Country) ? "cz" : req.Country.Trim().ToLowerInvariant()
     ));
     return Results.Ok(report);
 });
 
-app.MapGet("/api/live-delay", (long tripId, string? date, LiveDelayStore store) => {
+app.MapGet("/api/live-delay", (long tripId, string? date, string? country, LiveDelayStore store) => {
     string day = string.IsNullOrWhiteSpace(date) ? GetPragueNow().ToString("yyyy-MM-dd") : date.Trim();
-    LiveDelayReport? report = store.TryGet(day, tripId);
+    string cc  = string.IsNullOrWhiteSpace(country) ? "cz" : country.Trim().ToLowerInvariant();
+    LiveDelayReport? report = store.TryGet(day, tripId, cc);
     return report is null ? Results.NotFound() : Results.Ok(report);
 });
 
-app.MapGet("/api/live-delays", (string? date, LiveDelayStore store) => {
+app.MapGet("/api/live-delays", (string? date, string? country, LiveDelayStore store) => {
     string? day = string.IsNullOrWhiteSpace(date) ? null : date.Trim();
+    string? cc  = string.IsNullOrWhiteSpace(country) ? null : country.Trim().ToLowerInvariant();
     return Results.Ok(new {
-        delays = store.GetActive(day)
+        delays = store.GetActive(day, cc)
     });
 });
 
@@ -348,7 +355,7 @@ app.MapGet("/api/stops/{stopIndex:long}/departures", (
             if (c.TripId >= tripMasks.Length || (tripMasks[(int)c.TripId] & dayBit) == 0) continue;
             if (!seenTrips.Add((c.TripId, pass))) continue;
 
-            LiveDelayReport? live = liveDelays.TryGet(depDateStr, c.TripId);
+            LiveDelayReport? live = liveDelays.TryGet(depDateStr, c.TripId, ds.Code);
             int liveDelayMin = live?.DelayMinutes ?? 0;
             int absDepMin = c.DepartureTime + minuteOffset;
             int effectiveDepMin = absDepMin + liveDelayMin;
@@ -1290,10 +1297,11 @@ app.MapGet("/api/routes", async (
     CancellationToken        ct
 ) => {
     CountryDataset       ds        = reg.Get(country);
+    string               dsCode    = ds.Code;
     ConnectionScanRouter router    = ds.Router;
     StopSearchIndex      stopIndex = ds.StopIndex;
     TimetableContext     ctx       = ds.Context;
-    bool                 isCz      = ds.Code == "cz";
+    bool                 isCz      = dsCode == "cz";
     MetadataContext?     meta      = ctx.Metadata;
     if (meta is null) {
         return Results.Problem("MetadataContext is not loaded.");
@@ -1380,9 +1388,7 @@ app.MapGet("/api/routes", async (
             ? ResolveTariffsFast(tripLegs, searchTime, ctx, meta, iredo, idol, rj)
             : (null, null, null, 0, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
-        object? delayWarning = isCz
-            ? BuildDelayTransferWarning(trimmed, searchTime, toStopIds, router, meta, liveDelays, options)
-            : null;
+        object? delayWarning = BuildDelayTransferWarning(trimmed, searchTime, toStopIds, router, meta, liveDelays, options, ds.Code);
 
         object journeyObj = new {
             departureTime = FormatMinutes(depMinutes),
@@ -1414,7 +1420,7 @@ app.MapGet("/api/routes", async (
                 StopMetadata as_ = meta.GetStop(leg.ArrivalStopId);
                 TripMetadata? tr = leg.IsTransfer ? null : meta.GetTrip(leg.TripId);
                 string legDateStr = searchTime.Date.AddDays(leg.DepartureTime / 1440).ToString("yyyy-MM-dd");
-                LiveDelayReport? liveDelay = leg.IsTransfer ? null : liveDelays.TryGet(legDateStr, leg.TripId);
+                LiveDelayReport? liveDelay = leg.IsTransfer ? null : liveDelays.TryGet(legDateStr, leg.TripId, dsCode);
 
                 return new {
                     isTransfer = leg.IsTransfer,
@@ -1492,9 +1498,7 @@ app.MapGet("/api/routes", async (
                             ? ResolveTariffsFast(fewTripLegs, initialSearchTime, ctx, meta, iredo, idol, rj)
                             : (null, null, null, 0, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
-                        object? fewDelayWarning = isCz
-                            ? BuildDelayTransferWarning(fewTrimmed, initialSearchTime, toStopIds, router, meta, liveDelays, options)
-                            : null;
+                        object? fewDelayWarning = BuildDelayTransferWarning(fewTrimmed, initialSearchTime, toStopIds, router, meta, liveDelays, options, ds.Code);
 
                         object fewJourneyObj = new {
                             departureTime = FormatMinutes(fewDep),
@@ -1526,7 +1530,7 @@ app.MapGet("/api/routes", async (
                                 StopMetadata as_ = meta.GetStop(leg.ArrivalStopId);
                                 TripMetadata? tr = leg.IsTransfer ? null : meta.GetTrip(leg.TripId);
                                 string legDateStr = initialSearchTime.Date.AddDays(leg.DepartureTime / 1440).ToString("yyyy-MM-dd");
-                                LiveDelayReport? liveDelay = leg.IsTransfer ? null : liveDelays.TryGet(legDateStr, leg.TripId);
+                                LiveDelayReport? liveDelay = leg.IsTransfer ? null : liveDelays.TryGet(legDateStr, leg.TripId, dsCode);
 
                                 return new {
                                     isTransfer = leg.IsTransfer,
@@ -1672,7 +1676,7 @@ app.MapGet("/api/routes", async (
                             StopMetadata as_ = meta.GetStop(leg.ArrivalStopId);
                             TripMetadata? tr = leg.IsTransfer ? null : meta.GetTrip(leg.TripId);
                             string legDateStr = initialSearchTime.Date.AddDays(leg.DepartureTime / 1440).ToString("yyyy-MM-dd");
-                            LiveDelayReport? liveDelay = leg.IsTransfer ? null : liveDelays.TryGet(legDateStr, leg.TripId);
+                            LiveDelayReport? liveDelay = leg.IsTransfer ? null : liveDelays.TryGet(legDateStr, leg.TripId, dsCode);
 
                             return new {
                                 isTransfer = leg.IsTransfer,
@@ -1766,7 +1770,7 @@ app.MapGet("/api/routes", async (
                         StopMetadata as_ = meta.GetStop(leg.ArrivalStopId);
                         TripMetadata? tr = leg.IsTransfer ? null : meta.GetTrip(leg.TripId);
                         string legDateStr = initialSearchTime.Date.AddDays(leg.DepartureTime / 1440).ToString("yyyy-MM-dd");
-                        LiveDelayReport? liveDelay = leg.IsTransfer ? null : liveDelays.TryGet(legDateStr, leg.TripId);
+                        LiveDelayReport? liveDelay = leg.IsTransfer ? null : liveDelays.TryGet(legDateStr, leg.TripId, dsCode);
                         bool isBikeLeg = legIdx == bikeRes.BikeLegIndex;
 
                         return new {
@@ -1955,14 +1959,15 @@ static object? BuildDelayTransferWarning(
     ConnectionScanRouter router,
     MetadataContext      meta,
     LiveDelayStore       liveDelays,
-    OpenTransit.Core.RouteOptions options
+    OpenTransit.Core.RouteOptions options,
+    string               countryCode = "cz"
 ) {
     // Walk through consecutive transit legs and check if live delay on leg i breaks transfer to leg i+1
     for (int i = 0; i < legs.Count; i++) {
         if (legs[i].IsTransfer) continue;
         JourneyLeg curr = legs[i];
         string currDate = searchTime.Date.AddDays(curr.DepartureTime / 1440).ToString("yyyy-MM-dd");
-        LiveDelayReport? currDelay = liveDelays.TryGet(currDate, curr.TripId);
+        LiveDelayReport? currDelay = liveDelays.TryGet(currDate, curr.TripId, countryCode);
         int currDelayMin = currDelay is not null ? (int)Math.Round(currDelay.DelaySeconds / 60.0) : 0;
         if (currDelayMin <= 0) continue;
 
@@ -1981,7 +1986,7 @@ static object? BuildDelayTransferWarning(
 
         JourneyLeg next = legs[nextIdx];
         string nextDate = searchTime.Date.AddDays(next.DepartureTime / 1440).ToString("yyyy-MM-dd");
-        LiveDelayReport? nextDelay = liveDelays.TryGet(nextDate, next.TripId);
+        LiveDelayReport? nextDelay = liveDelays.TryGet(nextDate, next.TripId, countryCode);
         int nextDelayMin = nextDelay is not null ? (int)Math.Round(nextDelay.DelaySeconds / 60.0) : 0;
 
         int adjArr = curr.ArrivalTime + currDelayMin;
@@ -2541,7 +2546,8 @@ sealed record LiveDelaySubmission(
     int     DelaySeconds,
     double? Latitude,
     double? Longitude,
-    string? EventType = null
+    string? EventType = null,
+    string? Country = null
 );
 
 public sealed record LiveDelayReport(
@@ -2556,7 +2562,8 @@ public sealed record LiveDelayReport(
     double?  Latitude,
     double?  Longitude,
     DateTime UpdatedAtUtc,
-    string   Source = "gps"
+    string   Source = "gps",
+    string   Country = "cz"
 );
 
 public sealed class LiveDelayStore {
@@ -2564,13 +2571,14 @@ public sealed class LiveDelayStore {
     static readonly TimeSpan FeedTtl = TimeSpan.FromMinutes(10);
     static readonly TimeSpan GpsPriorityWindow = TimeSpan.FromMinutes(15);
     const int MaxEvents = 500;
-    readonly ConcurrentDictionary<(string Date, long TripId), LiveDelayReport> _items = new();
+    readonly ConcurrentDictionary<(string Country, string Date, long TripId), LiveDelayReport> _items = new();
     readonly ConcurrentQueue<LiveDelayReport> _events = new();
 
     public int ActiveCount => _items.Count;
 
     public LiveDelayReport Upsert(LiveDelayReport report) {
-        _items[(report.Date, report.TripId)] = report;
+        string cc = string.IsNullOrWhiteSpace(report.Country) ? "cz" : report.Country.Trim().ToLowerInvariant();
+        _items[(cc, report.Date, report.TripId)] = report;
         _events.Enqueue(report);
         while (_events.Count > MaxEvents) {
             _events.TryDequeue(out _);
@@ -2580,7 +2588,8 @@ public sealed class LiveDelayStore {
     }
 
     public void UpsertFeed(LiveDelayReport report) {
-        var key = (report.Date, report.TripId);
+        string cc = string.IsNullOrWhiteSpace(report.Country) ? "cz" : report.Country.Trim().ToLowerInvariant();
+        var key = (cc, report.Date, report.TripId);
         if (_items.TryGetValue(key, out LiveDelayReport? existing) &&
             string.Equals(existing.Source, "gps", StringComparison.OrdinalIgnoreCase) &&
             DateTime.UtcNow - existing.UpdatedAtUtc < GpsPriorityWindow) {
@@ -2590,26 +2599,28 @@ public sealed class LiveDelayStore {
         _items[key] = report;
     }
 
-    public LiveDelayReport? TryGet(string date, long tripId) {
-        if (!_items.TryGetValue((date, tripId), out LiveDelayReport? report)) return null;
+    public LiveDelayReport? TryGet(string date, long tripId, string country = "cz") {
+        string cc = string.IsNullOrWhiteSpace(country) ? "cz" : country.Trim().ToLowerInvariant();
+        if (!_items.TryGetValue((cc, date, tripId), out LiveDelayReport? report)) return null;
         TimeSpan ttl = string.Equals(report.Source, "gps", StringComparison.OrdinalIgnoreCase) ? GpsTtl : FeedTtl;
         if (DateTime.UtcNow - report.UpdatedAtUtc > ttl) {
-            _items.TryRemove((date, tripId), out _);
+            _items.TryRemove((cc, date, tripId), out _);
             return null;
         }
         return report;
     }
 
-    public IReadOnlyList<LiveDelayReport> GetActive(string? date) {
+    public IReadOnlyList<LiveDelayReport> GetActive(string? date, string? country = null) {
         DateTime now = DateTime.UtcNow;
         List<LiveDelayReport> list = [ ];
-        foreach (KeyValuePair<(string Date, long TripId), LiveDelayReport> kv in _items) {
+        foreach (KeyValuePair<(string Country, string Date, long TripId), LiveDelayReport> kv in _items) {
             TimeSpan ttl = string.Equals(kv.Value.Source, "gps", StringComparison.OrdinalIgnoreCase) ? GpsTtl : FeedTtl;
             if (now - kv.Value.UpdatedAtUtc > ttl) {
                 _items.TryRemove(kv.Key, out _);
                 continue;
             }
-            if (date is null || string.Equals(kv.Value.Date, date, StringComparison.Ordinal)) {
+            if ((date is null || string.Equals(kv.Value.Date, date, StringComparison.Ordinal)) &&
+                (country is null || string.Equals(kv.Key.Country, country, StringComparison.OrdinalIgnoreCase))) {
                 list.Add(kv.Value);
             }
         }
@@ -2626,7 +2637,7 @@ public sealed class LiveDelayStore {
 
     void PruneExpired() {
         DateTime now = DateTime.UtcNow;
-        foreach (KeyValuePair<(string Date, long TripId), LiveDelayReport> kv in _items) {
+        foreach (KeyValuePair<(string Country, string Date, long TripId), LiveDelayReport> kv in _items) {
             TimeSpan ttl = string.Equals(kv.Value.Source, "gps", StringComparison.OrdinalIgnoreCase) ? GpsTtl : FeedTtl;
             if (now - kv.Value.UpdatedAtUtc > ttl) _items.TryRemove(kv.Key, out _);
         }

@@ -4,14 +4,19 @@ using OpenTransit.Core;
 namespace OpenTransit.Api;
 
 public sealed class RealtimeFeedService(
-    TimetableContext            ctx,
-    LiveDelayStore              store,
-    IHttpClientFactory          httpFactory,
+    TimetableContext             ctx,
+    CountryTimetableRegistry     registry,
+    LiveDelayStore               store,
+    IHttpClientFactory           httpFactory,
     ILogger<RealtimeFeedService> logger
 ) : BackgroundService {
-    const string CzpttUrl = "https://motis.obehy.cz/get-feeds/cz-czptt-gtfs-rt.pb";
-    const string PidUrl   = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/pid_feed.pb";
-    const string JdfUrl   = "https://motis.obehy.cz/get-feeds/cz-jdf-gtfs-rt.pb";
+    const string CzpttUrl      = "https://motis.obehy.cz/get-feeds/cz-czptt-gtfs-rt.pb";
+    const string PidUrl        = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/pid_feed.pb";
+    const string JdfUrl        = "https://motis.obehy.cz/get-feeds/cz-jdf-gtfs-rt.pb";
+    const string NlTripUrl     = "https://gtfs.ovapi.nl/nl/tripUpdates.pb";
+    const string NlTrainUrl    = "https://gtfs.ovapi.nl/nl/trainUpdates.pb";
+    const string ChTripUrl     = "https://api.opentransportdata.swiss/la/gtfs-rt";
+    const string IeTripUrl     = "https://api.nationaltransport.ie/gtfsr/v2/TripUpdates";
 
     static readonly TimeZoneInfo PragueTz = ResolvePragueTz();
 
@@ -30,11 +35,15 @@ public sealed class RealtimeFeedService(
     Dictionary<string, List<TripSummary>>             _trainsByShortName = new(StringComparer.OrdinalIgnoreCase);
     Dictionary<(string, ushort), List<TripSummary>>   _tripsByRouteStart = new();
     Dictionary<string, List<TripSummary>>             _tripsByRoute      = new(StringComparer.OrdinalIgnoreCase);
+    Dictionary<string, Dictionary<string, uint>>      _gtfsTripIdMaps    = new(StringComparer.OrdinalIgnoreCase);
     bool _indexed;
 
     public int LastCzpttMatched { get; private set; }
     public int LastPidMatched   { get; private set; }
     public int LastJdfMatched   { get; private set; }
+    public int LastNlMatched    { get; private set; }
+    public int LastChMatched    { get; private set; }
+    public int LastIeMatched    { get; private set; }
     public DateTime? LastPollUtc { get; private set; }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
@@ -151,26 +160,132 @@ public sealed class RealtimeFeedService(
         }
 
         _indexed = true;
+
+        // Build direct GtfsTripId -> TripIndex maps for active international GTFS-RT countries
+        BuildDirectTripIdMap("nl");
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENTRANSIT_CH_RT_API_KEY"))) {
+            BuildDirectTripIdMap("ch");
+        }
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENTRANSIT_IE_RT_API_KEY"))) {
+            BuildDirectTripIdMap("ie");
+        }
+
         logger.LogInformation(
-            "Realtime index built: {Trains} train numbers, {Routes} routes",
-            _trainsByShortName.Count, _tripsByRoute.Count);
+            "Realtime index built: {Trains} train numbers, {Routes} routes, {IntlCountries} intl RT maps",
+            _trainsByShortName.Count, _tripsByRoute.Count, _gtfsTripIdMaps.Count);
+    }
+
+    void BuildDirectTripIdMap(string countryCode) {
+        if (!registry.TryGet(countryCode, out CountryDataset ds) || ds.Context.Metadata is null) return;
+        TripMetadata[] trips = ds.Context.Metadata.Trips;
+        var map = new Dictionary<string, uint>(trips.Length, StringComparer.Ordinal);
+        for (int i = 0; i < trips.Length; i++) {
+            string gid = trips[i].GtfsTripId;
+            if (!string.IsNullOrEmpty(gid)) {
+                map[gid] = (uint)i;
+            }
+        }
+        _gtfsTripIdMaps[countryCode] = map;
+        logger.LogInformation("Built direct GTFS-RT trip map for {Country}: {Count:N0} trips", countryCode.ToUpperInvariant(), map.Count);
     }
 
     async Task PollAllFeedsAsync(CancellationToken ct) {
         HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
-        Task<int> tCzptt = PollCzpttAsync(http, ct);
-        Task<int> tPid   = PollPidAsync(http, ct);
-        Task<int> tJdf   = PollJdfAsync(http, ct);
-        await Task.WhenAll(tCzptt, tPid, tJdf);
+        Task<int> tCzptt   = PollCzpttAsync(http, ct);
+        Task<int> tPid     = PollPidAsync(http, ct);
+        Task<int> tJdf     = PollJdfAsync(http, ct);
+        Task<int> tNlTrip  = PollDirectGtfsRtAsync(http, "nl", NlTripUrl,  "ovapi-nl",      null, null, ct);
+        Task<int> tNlTrain = PollDirectGtfsRtAsync(http, "nl", NlTrainUrl, "ovapi-nl-rail", null, null, ct);
+
+        string? chKey = Environment.GetEnvironmentVariable("OPENTRANSIT_CH_RT_API_KEY");
+        string? ieKey = Environment.GetEnvironmentVariable("OPENTRANSIT_IE_RT_API_KEY");
+        Task<int> tCh = !string.IsNullOrWhiteSpace(chKey)
+            ? PollDirectGtfsRtAsync(http, "ch", ChTripUrl, "sbb-ch", "Authorization", chKey.Trim(), ct)
+            : Task.FromResult(0);
+        Task<int> tIe = !string.IsNullOrWhiteSpace(ieKey)
+            ? PollDirectGtfsRtAsync(http, "ie", IeTripUrl, "tfi-ie", "x-api-key", ieKey.Trim(), ct)
+            : Task.FromResult(0);
+
+        await Task.WhenAll(tCzptt, tPid, tJdf, tNlTrip, tNlTrain, tCh, tIe);
 
         LastCzpttMatched = await tCzptt;
         LastPidMatched   = await tPid;
         LastJdfMatched   = await tJdf;
+        LastNlMatched    = (await tNlTrip) + (await tNlTrain);
+        LastChMatched    = await tCh;
+        LastIeMatched    = await tIe;
         LastPollUtc      = DateTime.UtcNow;
 
         logger.LogInformation(
-            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}",
-            LastCzpttMatched, LastPidMatched, LastJdfMatched);
+            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}, NL={Nl}, CH={Ch}, IE={Ie}",
+            LastCzpttMatched, LastPidMatched, LastJdfMatched, LastNlMatched, LastChMatched, LastIeMatched);
+    }
+
+    async Task<int> PollDirectGtfsRtAsync(
+        HttpClient http,
+        string countryCode,
+        string url,
+        string sourceName,
+        string? authHeader,
+        string? authValue,
+        CancellationToken ct
+    ) {
+        if (!_gtfsTripIdMaps.TryGetValue(countryCode, out Dictionary<string, uint>? tripMap)) return 0;
+        if (!registry.TryGet(countryCode, out CountryDataset ds) || ds.Context.Metadata is null) return 0;
+
+        byte[]? bytes = await FetchBytesSafeAsync(http, url, ct, authHeader, authValue);
+        if (bytes is null || bytes.Length == 0) return 0;
+
+        RtFeedResult feed = GtfsRtReader.Parse(bytes);
+        MetadataContext meta = ds.Context.Metadata;
+        DateTime baseDate = new(ds.Context.Header.BaseDateUtcTicks, DateTimeKind.Utc);
+        ReadOnlySpan<ulong> tripMasks = ds.Context.TripMasks.Span;
+        int matched = 0;
+
+        foreach (RtTripUpdate tu in feed.TripUpdates) {
+            if (string.IsNullOrEmpty(tu.TripId)) continue;
+            if (!tripMap.TryGetValue(tu.TripId, out uint tid)) continue;
+
+            int? delaySec = tu.Delay;
+            if (!delaySec.HasValue && tu.StopTimeUpdates.Count > 0) {
+                for (int i = tu.StopTimeUpdates.Count - 1; i >= 0; i--) {
+                    RtStopTimeUpdate stu = tu.StopTimeUpdates[i];
+                    delaySec = stu.DepartureDelay ?? stu.ArrivalDelay;
+                    if (delaySec.HasValue) break;
+                }
+            }
+            if (!delaySec.HasValue) continue;
+            int clamped = delaySec.Value;
+            if (clamped < -600 || clamped > 7200) continue;
+
+            DateTime serviceDate = ParseServiceDate(tu.StartDate);
+            int dayOffset = (serviceDate.Date - baseDate.Date).Days;
+            if (dayOffset is < 0 or >= 64) continue;
+            if (tid >= tripMasks.Length || (tripMasks[(int)tid] & (1UL << dayOffset)) == 0) continue;
+
+            TripMetadata tr = meta.GetTrip(tid);
+            string lineLabel = !string.IsNullOrEmpty(tr.RouteShortName) ? tr.RouteShortName : tr.ShortName;
+            string dayStr = serviceDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            store.UpsertFeed(new LiveDelayReport(
+                TripId:       tid,
+                Date:         dayStr,
+                LineLabel:    lineLabel,
+                StopIndex:    0,
+                StopName:     tr.Headsign ?? "",
+                EventType:    "feed",
+                DelaySeconds: clamped,
+                DelayMinutes: (int)Math.Round(clamped / 60.0),
+                Latitude:     null,
+                Longitude:    null,
+                UpdatedAtUtc: DateTime.UtcNow,
+                Source:       sourceName,
+                Country:      countryCode
+            ));
+            matched++;
+        }
+
+        return matched;
     }
 
     async Task<int> PollCzpttAsync(HttpClient http, CancellationToken ct) {
@@ -430,10 +545,19 @@ public sealed class RealtimeFeedService(
         return matched;
     }
 
-    static async Task<byte[]?> FetchBytesSafeAsync(HttpClient http, string url, CancellationToken ct) {
+    static async Task<byte[]?> FetchBytesSafeAsync(
+        HttpClient http,
+        string url,
+        CancellationToken ct,
+        string? authHeader = null,
+        string? authValue = null
+    ) {
         try {
             using HttpRequestMessage req = new(HttpMethod.Get, url);
             req.Headers.UserAgent.ParseAdd("OpenTransit/1.0");
+            if (!string.IsNullOrEmpty(authHeader) && !string.IsNullOrEmpty(authValue)) {
+                req.Headers.TryAddWithoutValidation(authHeader, authValue);
+            }
             using HttpResponseMessage resp = await http.SendAsync(req, ct);
             if (!resp.IsSuccessStatusCode) return null;
             return await resp.Content.ReadAsByteArrayAsync(ct);
