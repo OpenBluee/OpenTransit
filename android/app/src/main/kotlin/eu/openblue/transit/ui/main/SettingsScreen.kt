@@ -220,6 +220,14 @@ fun SettingsScreen(
                     selected = state.selectedCountry == "nl",
                     onClick = { vm.setCountry("nl") }
                 )
+                HorizontalDivider(color = WebColors.Border)
+                CountryOptionRow(
+                    countryCode = "ch",
+                    title = tr("Švýcarsko", "Switzerland"),
+                    isBeta = true,
+                    selected = state.selectedCountry == "ch",
+                    onClick = { vm.setCountry("ch") }
+                )
             }
 
             // Section 0b: Language selection
@@ -749,9 +757,13 @@ private fun CountryFlag(countryCode: String) {
         val h = size.height
         if (countryCode == "nl") {
             val stripe = h / 3f
-            drawRect(color = Color(0xFFAE1C28), topLeft = Offset(0f, 0f), size = Size(w, stripe))
+            drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, stripe))
             drawRect(color = Color.White, topLeft = Offset(0f, stripe), size = Size(w, stripe))
-            drawRect(color = Color(0xFF21468B), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
+            drawRect(color = Color(0xFF0044FF), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
+        } else if (countryCode == "ch") {
+            drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, h))
+            drawRect(color = Color.White, topLeft = Offset(w * 0.42f, h * 0.2f), size = Size(w * 0.16f, h * 0.6f))
+            drawRect(color = Color.White, topLeft = Offset(w * 0.3f, h * 0.38f), size = Size(w * 0.4f, h * 0.24f))
         } else {
             drawRect(color = Color.White, topLeft = Offset(0f, 0f), size = Size(w, h / 2f))
             drawRect(color = Color(0xFFD7141A), topLeft = Offset(0f, h / 2f), size = Size(w, h / 2f))

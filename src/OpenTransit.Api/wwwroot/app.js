@@ -14,6 +14,7 @@ const TRANSLATIONS = {
         select_country: 'Vybrat zemi',
         country_cz: 'Česko',
         country_nl: 'Nizozemsko',
+        country_ch: 'Švýcarsko',
         switch_lang_title: 'Switch to English',
         switch_lang_aria: 'Přepnout jazyk',
         download_apk_title: 'Stáhnout Android aplikaci (APK)',
@@ -29,6 +30,8 @@ const TRANSLATIONS = {
         placeholder_cz_to: 'Např. Hořice, autobusová stanice',
         placeholder_nl_from: 'Např. Amsterdam Centraal',
         placeholder_nl_to: 'Např. Rotterdam Centraal',
+        placeholder_ch_from: 'Např. Zürich HB',
+        placeholder_ch_to: 'Např. Bern',
         via_placeholder: 'Přes zastávku (nepovinné, např. Hradec Králové)',
         via_prefix: 'Přes: {name}',
         remove: 'Odebrat',
@@ -246,6 +249,7 @@ const TRANSLATIONS = {
         select_country: 'Select country',
         country_cz: 'Czechia',
         country_nl: 'Netherlands',
+        country_ch: 'Switzerland',
         switch_lang_title: 'Přepnout do češtiny',
         switch_lang_aria: 'Switch language',
         download_apk_title: 'Download Android app (APK)',
@@ -261,6 +265,8 @@ const TRANSLATIONS = {
         placeholder_cz_to: 'e.g. Hořice, autobusová stanice',
         placeholder_nl_from: 'e.g. Amsterdam Centraal',
         placeholder_nl_to: 'e.g. Rotterdam Centraal',
+        placeholder_ch_from: 'e.g. Zürich HB',
+        placeholder_ch_to: 'e.g. Bern',
         via_placeholder: 'Via stop (optional, e.g. Hradec Králové)',
         via_prefix: 'Via: {name}',
         remove: 'Remove',
@@ -606,7 +612,15 @@ const COUNTRIES = {
         isBeta: true,
         fromPlaceholderKey: 'placeholder_nl_from',
         toPlaceholderKey: 'placeholder_nl_to',
-        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="5.33" fill="#ae1c28"/><rect y="5.33" width="24" height="5.34" fill="#ffffff"/><rect y="10.67" width="24" height="5.33" fill="#21468b"/></svg>'
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="5.33" fill="#ff002b"/><rect y="5.33" width="24" height="5.34" fill="#ffffff"/><rect y="10.67" width="24" height="5.33" fill="#0044ff"/></svg>'
+    },
+    ch: {
+        code: 'ch',
+        nameKey: 'country_ch',
+        isBeta: true,
+        fromPlaceholderKey: 'placeholder_ch_from',
+        toPlaceholderKey: 'placeholder_ch_to',
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="16" fill="#ff002b"/><rect x="10.2" y="3.2" width="3.6" height="9.6" fill="#ffffff"/><rect x="7.2" y="6.2" width="9.6" height="3.6" fill="#ffffff"/></svg>'
     }
 };
 let selectedCountry = COUNTRIES[localStorage.getItem(COUNTRY_KEY)] ? localStorage.getItem(COUNTRY_KEY) : 'cz';

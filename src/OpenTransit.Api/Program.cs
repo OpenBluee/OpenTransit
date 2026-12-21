@@ -1036,7 +1036,7 @@ app.MapGet("/api/trip-info", async (
     List<DisruptionInfo> disruptions = isCz
         ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName)
         : [ ];
-    TrainCompositionInfo? composition = TrainCompositionService.BuildComposition(tr, amenities, isCz);
+    TrainCompositionInfo? composition = TrainCompositionService.BuildComposition(tr, amenities, isCz, dataset.Code);
 
     // Find first departure time of this trip for same_time_daily custom layout matching
     string? firstDepStr = null;

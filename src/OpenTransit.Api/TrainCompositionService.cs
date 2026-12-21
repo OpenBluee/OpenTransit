@@ -32,7 +32,8 @@ public static class TrainCompositionService {
     public static TrainCompositionInfo? BuildComposition(
         TripMetadata           trip,
         List<TrainAmenityItem> amenities,
-        bool                   isCz
+        bool                   isCz,
+        string                 countryCode = "cz"
     ) {
         bool isMetro = trip.RouteType == 1 || (trip.RouteType >= 400 && trip.RouteType <= 405);
         bool isRail = trip.RouteType == 2 || (trip.RouteType >= 100 && trip.RouteType <= 199);
@@ -60,8 +61,11 @@ public static class TrainCompositionService {
         bool hasWifi   = amIcons.Contains("wifi");
         bool hasPower  = amIcons.Contains("power");
 
-        // 1. Netherlands trains (NS Intercity / Sprinter / regional)
+        // 1. Non-Czech trains (Switzerland SBB / Netherlands NS)
         if (!isCz) {
+            if (string.Equals(countryCode, "ch", StringComparison.OrdinalIgnoreCase)) {
+                return BuildSwitzerlandComposition(line, num, dir);
+            }
             return BuildNetherlandsComposition(line, num, dir);
         }
 
@@ -254,6 +258,50 @@ public static class TrainCompositionService {
             Cars: [
                 new("2", "B", "2. třída", 2, "#4ADE80", "dmu_945", null, "A", 60, regBike),
                 new("1", "A", "2. třída", 2, "#38BDF8", "dmu_845", null, "B", 68, regStd)
+            ]);
+    }
+
+    static TrainCompositionInfo BuildSwitzerlandComposition(string line, string num, string dir) {
+        string up = $"{line} {num}".ToUpperInvariant();
+        if (up.StartsWith("IC") || up.StartsWith("EC") || up.StartsWith("ICE") || up.StartsWith("TGV") || up.StartsWith("RJX")) {
+            return new TrainCompositionInfo(
+                UnitName: "SBB IC2000 / Giruno",
+                Direction: dir,
+                HasLocomotive: false,
+                LocomotiveLabel: null,
+                IsEstimated: true,
+                Cars: [
+                    new("5", "B",  "2nd class", 2, "#60A5FA", "bike_accessible", null,           "A", 64, ["tally_2", "pedal_bike", "wc", "accessible", "wifi", "power"]),
+                    new("4", "B",  "2nd class", 2, "#60A5FA", "open_2plus2",     null,           "B", 76, ["tally_2", "wifi", "power"]),
+                    new("3", "WR", "Bistro",    2, "#F59E0B", "bistro",          null,           "C", 32, ["restaurant", "wifi", "power", "wc"]),
+                    new("2", "A",  "1st Quiet", 1, "#C084FC", "relax_2plus1",    "quiet",        "D", 44, ["tally_1", "volume_off", "wifi", "power", "wc"]),
+                    new("1", "A",  "1st class", 1, "#FACC15", "relax_2plus1",    "first_2plus1", "E", 44, ["tally_1", "wifi", "power", "wc"])
+                ]);
+        }
+        if (up.StartsWith("IR") || up.StartsWith("RE")) {
+            return new TrainCompositionInfo(
+                UnitName: "SBB RABe 511 / 512 (IR-Dosto)",
+                Direction: dir,
+                HasLocomotive: false,
+                LocomotiveLabel: null,
+                IsEstimated: true,
+                Cars: [
+                    new("4", "B", "2nd class", 2, "#4ADE80", "bike_accessible", null,           "A", 60, ["tally_2", "pedal_bike", "wc", "accessible", "power"]),
+                    new("3", "B", "2nd class", 2, "#60A5FA", "open_2plus2",     null,           "B", 76, ["tally_2", "power"]),
+                    new("2", "B", "2nd class", 2, "#60A5FA", "open_2plus2",     "quiet",        "C", 72, ["tally_2", "volume_off", "power"]),
+                    new("1", "A", "1st class", 1, "#FACC15", "relax_2plus1",    "first_2plus1", "D", 40, ["tally_1", "power", "wc"])
+                ]);
+        }
+        return new TrainCompositionInfo(
+            UnitName: "SBB Stadler FLIRT",
+            Direction: dir,
+            HasLocomotive: false,
+            LocomotiveLabel: null,
+            IsEstimated: true,
+            Cars: [
+                new("3", "B", "2nd class", 2, "#60A5FA", "open_2plus2",     null,           "A", 64, ["tally_2", "power"]),
+                new("2", "B", "2nd class", 2, "#4ADE80", "bike_accessible", null,           "B", 52, ["tally_2", "pedal_bike", "wc", "accessible"]),
+                new("1", "A", "1st class", 1, "#FACC15", "relax_2plus1",    "first_2plus1", "C", 32, ["tally_1", "power"])
             ]);
     }
 

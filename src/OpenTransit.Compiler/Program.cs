@@ -27,6 +27,12 @@ if (country == "nl") {
     outputPath      = $"{CacheDir}/timetable_nl.bin";
     verifyFromQuery = "Amsterdam Centraal";
     verifyToQuery   = "Rotterdam Centraal";
+} else if (country == "ch") {
+    feedUrl         = "https://data.opentransportdata.swiss/en/dataset/timetable-2027-gtfs2020/permalink";
+    zipFileName     = "opentransportdata-ch-gtfs.zip";
+    outputPath      = $"{CacheDir}/timetable_ch.bin";
+    verifyFromQuery = "Zürich HB";
+    verifyToQuery   = "Bern";
 } else {
     feedUrl         = "https://www.spojenka.cz/jrdata/jizdnirady-gtfs.zip";
     zipFileName     = "spojenka-gtfs.zip";
@@ -70,9 +76,11 @@ await CrossBorderGtfsMerger.MergeAsync(
     stops, stopMetadata, stopIdMap,
     tripIdMap, tripServiceMasks, tripMetadata, connections);
 
-string osmPbfPath = country == "nl"
-    ? $"{CacheDir}/netherlands-latest.osm.pbf"
-    : $"{CacheDir}/czech-republic-latest.osm.pbf";
+string osmPbfPath = country switch {
+    "nl" => $"{CacheDir}/netherlands-latest.osm.pbf",
+    "ch" => $"{CacheDir}/switzerland-latest.osm.pbf",
+    _    => $"{CacheDir}/czech-republic-latest.osm.pbf"
+};
 
 List<Transfer>   transfers   = TransferParser.ParseAndAssignToStops(archive, stops, stopIdMap, childToParentMap, csvConfig, osmPbfPath, tripIdMap, tripMetadata);
 

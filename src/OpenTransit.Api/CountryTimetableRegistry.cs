@@ -39,7 +39,22 @@ public sealed class CountryTimetableRegistry {
                 Console.WriteLine($"[Countries] Failed to load NL timetable at '{nlPath}': {ex.Message}");
             }
         } else {
-            Console.WriteLine($"[Countries] NL timetable not found at '{nlPath}' — running with CZ only");
+            Console.WriteLine($"[Countries] NL timetable not found at '{nlPath}' — running without NL");
+        }
+
+        string chPath = Environment.GetEnvironmentVariable("OPENTRANSIT_CH_TIMETABLE_PATH")
+                        ?? Path.Combine(dir, "timetable_ch.bin");
+        if (File.Exists(chPath) && File.Exists(Path.ChangeExtension(chPath, ".meta.bin"))) {
+            try {
+                CountryDataset ch = Load("ch", "Švýcarsko", isBeta: true, chPath);
+                _datasets["ch"] = ch;
+                _ordered.Add(ch);
+                Console.WriteLine($"[Countries] Loaded CH timetable: {ch.Context.Header.StopCount:N0} stops, {ch.Context.Header.ConnectionCount:N0} connections");
+            } catch (Exception ex) {
+                Console.WriteLine($"[Countries] Failed to load CH timetable at '{chPath}': {ex.Message}");
+            }
+        } else {
+            Console.WriteLine($"[Countries] CH timetable not found at '{chPath}' — running without CH");
         }
     }
 
