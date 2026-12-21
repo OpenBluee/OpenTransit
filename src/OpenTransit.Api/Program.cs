@@ -144,7 +144,7 @@ app.MapGet("/api/offline/timetable.meta.bin.gz", (string? country, CountryTimeta
     return Results.File(gzPath, "application/gzip", Path.GetFileName(gzPath));
 });
 
-app.MapGet("/api/health", (TimetableContext ctx, LiveDelayStore liveStore, RealtimeFeedService rt) => {
+app.MapGet("/api/health", (TimetableContext ctx, LiveDelayStore liveStore, RealtimeFeedService rt, SharedMobilityService mobility) => {
     DateTime baseDate = new(ctx.Header.BaseDateUtcTicks, DateTimeKind.Utc);
     return Results.Ok(new {
         baseDate = baseDate.ToString("yyyy-MM-dd"),
@@ -161,6 +161,12 @@ app.MapGet("/api/health", (TimetableContext ctx, LiveDelayStore liveStore, Realt
             ch = rt.LastChMatched,
             ie = rt.LastIeMatched,
             lastPollUtc = rt.LastPollUtc
+        },
+        mobility = new {
+            stations = mobility.StationCount,
+            liveVehicles = mobility.LiveBikeCount,
+            providers = mobility.ProviderCounts,
+            lastUpdatedUtc = mobility.LastUpdatedUtc
         }
     });
 });
@@ -1718,9 +1724,9 @@ app.MapGet("/api/routes", async (
         }
     }
 
-    // Shared bike / scooter pass (Nextbike CZ): check if riding a public bike/scooter (up to 4.5 km)
-    // across a transfer hub or via-city catches a strictly earlier arrival than walking/running.
-    if (isCz && !arriveBy && !options.WheelchairAccessibleOnly && mobility.StationCount > 0 && journeyMeta.Count > 0) {
+    // Shared bike / scooter pass (Nextbike, Lime, Voi, Velospot, Vel'OH!, Donkey Republic, Dott, Dublinbikes, Check):
+    // check if riding a public bike/scooter (up to 4.5 km) across a transfer hub catches a strictly earlier arrival.
+    if (!arriveBy && !options.WheelchairAccessibleOnly && mobility.StationCount > 0 && journeyMeta.Count > 0) {
         ushort bestArrSoFar = journeyMeta[0].Arr;
         BikeAssistedResult? bikeRes = BikeTransferHelper.FindBikeAssistedJourney(
             from, to, viaStops, fromStopIds, toStopIds,
