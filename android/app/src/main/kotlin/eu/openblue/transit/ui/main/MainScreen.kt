@@ -1573,40 +1573,26 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                 }
             }
 
-            // Primary actions: [Expand arrow for advanced options] + [Vyhledat]
+            // Primary actions: clean expansion arrow + compact Search button
             val hasAdvancedActive = state.hasCustomFilters || state.selectedVias.isNotEmpty() || state.ageProfile != AgeProfile.ADULT
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = if (state.showFilters) Color(0x240099FF) else WebColors.Surface2,
-                    border = BorderStroke(1.dp, if (state.showFilters || hasAdvancedActive) WebColors.AccentBorder else WebColors.Border),
-                    shape = RoundedCornerShape(10.dp),
+                Box(
                     modifier = Modifier
-                        .height(42.dp)
-                        .clickable(onClick = vm::toggleFilters)
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = vm::toggleFilters),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(if (state.showFilters) CoolIcons.ChevronUp else CoolIcons.ChevronDown),
-                            contentDescription = tr("Další možnosti", "More options"),
-                            tint = if (state.showFilters || hasAdvancedActive) WebColors.Accent else WebColors.TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        if (hasAdvancedActive) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(WebColors.Accent)
-                            )
-                        }
-                    }
+                    Icon(
+                        painter = painterResource(if (state.showFilters) CoolIcons.ChevronUp else CoolIcons.ChevronDown),
+                        contentDescription = tr("Další možnosti", "More options"),
+                        tint = if (state.showFilters || hasAdvancedActive) WebColors.Accent else WebColors.TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
 
                 Button(
@@ -1620,25 +1606,23 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                     ),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 20.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp)
+                    modifier = Modifier.height(38.dp)
                 ) {
                     if (state.isLoading) {
                         CircularProgressIndicator(
                             color = Color.White,
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     } else {
                         Icon(
                             painter = painterResource(CoolIcons.Search),
                             contentDescription = null,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(tr("Vyhledat", "Search"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Spacer(Modifier.width(7.dp))
+                    Text(tr("Vyhledat", "Search"), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 }
             }
 
