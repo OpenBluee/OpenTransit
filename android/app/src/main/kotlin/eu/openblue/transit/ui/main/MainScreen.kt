@@ -1573,25 +1573,34 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                 }
             }
 
-            // Primary actions: clean expansion arrow + compact Search button
+            // Primary actions: clean expansion arrow + "Filtrování" label + Search button
             val hasAdvancedActive = state.hasCustomFilters || state.selectedVias.isNotEmpty() || state.ageProfile != AgeProfile.ADULT
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
+                val filterTint = if (state.showFilters || hasAdvancedActive) WebColors.Accent else WebColors.TextSecondary
+                Row(
                     modifier = Modifier
-                        .size(38.dp)
+                        .height(42.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = vm::toggleFilters),
-                    contentAlignment = Alignment.Center
+                        .clickable(onClick = vm::toggleFilters)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         painter = painterResource(if (state.showFilters) CoolIcons.ChevronUp else CoolIcons.ChevronDown),
-                        contentDescription = tr("Další možnosti", "More options"),
-                        tint = if (state.showFilters || hasAdvancedActive) WebColors.Accent else WebColors.TextSecondary,
-                        modifier = Modifier.size(22.dp)
+                        contentDescription = tr("Filtrování", "Filters"),
+                        tint = filterTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        tr("Filtrování", "Filters"),
+                        fontSize = 13.5.sp,
+                        fontWeight = if (state.showFilters || hasAdvancedActive) FontWeight.SemiBold else FontWeight.Medium,
+                        color = filterTint
                     )
                 }
 
@@ -1605,24 +1614,24 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                         disabledContentColor = Color.White
                     ),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    modifier = Modifier.height(38.dp)
+                    contentPadding = PaddingValues(horizontal = 26.dp),
+                    modifier = Modifier.height(42.dp)
                 ) {
                     if (state.isLoading) {
                         CircularProgressIndicator(
                             color = Color.White,
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     } else {
                         Icon(
                             painter = painterResource(CoolIcons.Search),
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(Modifier.width(7.dp))
-                    Text(tr("Vyhledat", "Search"), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Vyhledat", "Search"), fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
                 }
             }
 
