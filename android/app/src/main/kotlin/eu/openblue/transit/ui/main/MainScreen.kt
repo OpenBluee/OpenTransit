@@ -521,9 +521,9 @@ private fun AutoDetectExitPickerScreen(
     }
     val vehicleIcon = remember(candidate.routeType) {
         when (candidate.routeType) {
-            0 -> CoolIcons.Tram
-            1 -> CoolIcons.Subway
-            2, 100, 101, 102, 106, 109 -> CoolIcons.Train
+            0, in 900..999 -> CoolIcons.Tram
+            1, in 400..405 -> CoolIcons.Subway
+            2, in 100..199 -> CoolIcons.Train
             else -> CoolIcons.Bus
         }
     }
@@ -5348,26 +5348,27 @@ internal fun pragueMetroColor(trip: TripInfo?): Color? {
 }
 
 internal fun tripIconFor(trip: TripInfo?): Int = when (trip?.routeType) {
-    0 -> CoolIcons.Tram
-    1 -> CoolIcons.Subway
-    2 -> CoolIcons.Train
-    3, 11 -> CoolIcons.Bus
+    0, in 900..999 -> CoolIcons.Tram
+    1, in 400..405 -> CoolIcons.Subway
+    2, in 100..199 -> CoolIcons.Train
+    3, 11, in 200..299, in 700..800 -> CoolIcons.Bus
     else -> CoolIcons.Bus
 }
 
 internal fun formatTripLabel(trip: TripInfo?): String {
     if (trip == null) return trStatic("Spoj", "Trip")
-    return when (trip.routeType) {
-        2 -> when {
+    val rt = trip.routeType
+    return when {
+        rt == 2 || rt in 100..199 -> when {
             trip.routeShortName.isNotBlank() && trip.shortName.isNotBlank() -> "${trip.routeShortName} ${trip.shortName}"
             else -> trip.shortName.ifBlank { trip.routeShortName.ifBlank { trip.routeId.ifBlank { trStatic("Vlak", "Train") } } }
         }
         else -> {
-            val prefix = when (trip.routeType) {
-                0 -> "Tram "
-                1 -> "Metro "
-                3 -> "Bus "
-                11 -> trStatic("Trolejbus ", "Trolleybus ")
+            val prefix = when {
+                rt == 0 || rt in 900..999 -> "Tram "
+                rt == 1 || rt in 400..405 -> "Metro "
+                rt == 11 || rt == 800 -> trStatic("Trolejbus ", "Trolleybus ")
+                rt == 3 || rt in 200..299 || rt in 700..799 -> "Bus "
                 else -> ""
             }
             val num = trip.routeShortName.ifBlank { trip.shortName.ifBlank { trip.routeId } }

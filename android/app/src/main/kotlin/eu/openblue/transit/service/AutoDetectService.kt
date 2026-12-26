@@ -171,10 +171,11 @@ object AutoDetectController {
 
     fun formatCandidateLineLabel(cand: TripMatchCandidate): String {
         val prefix = when (cand.routeType) {
-            0 -> "Tram "
-            1 -> "Metro "
-            2, 100, 101, 102, 106, 109 -> trStatic("Vlak ", "Train ")
-            3, 700, 701, 702, 704, 800 -> "Bus "
+            0, in 900..999 -> "Tram "
+            1, in 400..405 -> "Metro "
+            2, in 100..199 -> trStatic("Vlak ", "Train ")
+            11, 800 -> trStatic("Trolejbus ", "Trolleybus ")
+            3, in 200..299, in 700..799 -> "Bus "
             else -> ""
         }
         return if (cand.line.isNotBlank()) "$prefix${cand.line}" else "$prefix${trStatic("Spoj", "Trip")}".trim()
@@ -473,10 +474,11 @@ class AutoDetectService : Service() {
 
     private fun formatCandidateLineLabel(cand: TripMatchCandidate): String {
         val prefix = when (cand.routeType) {
-            0 -> "Tram "
-            1 -> "Metro "
-            2, 100, 101, 102, 106, 109 -> trStatic("Vlak ", "Train ")
-            3, 700, 701, 702, 704, 800 -> "Bus "
+            0, in 900..999 -> "Tram "
+            1, in 400..405 -> "Metro "
+            2, in 100..199 -> trStatic("Vlak ", "Train ")
+            11, 800 -> trStatic("Trolejbus ", "Trolleybus ")
+            3, in 200..299, in 700..799 -> "Bus "
             else -> ""
         }
         return if (cand.line.isNotBlank()) "$prefix${cand.line}" else "$prefix${trStatic("Spoj", "Trip")}".trim()

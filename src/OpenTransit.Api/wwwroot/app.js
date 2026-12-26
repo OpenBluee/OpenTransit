@@ -1613,17 +1613,23 @@ function formatTripBadge(trip) {
     if (!trip) return { icon: 'directions_transit', label: t('trip_generic') };
 
     const rt = trip.routeType;
+    const isRail = rt === 2 || (rt >= 100 && rt <= 199);
+    const isMetro = rt === 1 || (rt >= 400 && rt <= 405);
+    const isTram = rt === 0 || (rt >= 900 && rt <= 999);
+    const isTrolley = rt === 11 || rt === 800;
+    const isBus = rt === 3 || (rt >= 200 && rt <= 299) || (rt >= 700 && rt <= 799);
+
     let icon = 'directions_transit';
     let prefix = '';
 
-    if (rt === 0) { icon = 'tram'; prefix = 'Tram '; }
-    else if (rt === 1) { icon = 'subway'; prefix = 'Metro '; }
-    else if (rt === 2) { icon = 'train'; }
-    else if (rt === 3) { icon = 'directions_bus'; prefix = 'Bus '; }
-    else if (rt === 11) { icon = 'directions_bus'; prefix = t('trolleybus_prefix'); }
+    if (isTram) { icon = 'tram'; prefix = 'Tram '; }
+    else if (isMetro) { icon = 'subway'; prefix = 'Metro '; }
+    else if (isRail) { icon = 'train'; }
+    else if (isTrolley) { icon = 'directions_bus'; prefix = t('trolleybus_prefix'); }
+    else if (isBus) { icon = 'directions_bus'; prefix = 'Bus '; }
 
     let label = '';
-    if (rt === 2) {
+    if (isRail) {
         if (trip.routeShortName && trip.shortName) label = `${trip.routeShortName} ${trip.shortName}`;
         else label = trip.shortName || trip.routeShortName || trip.routeId || t('train_generic');
     } else {
