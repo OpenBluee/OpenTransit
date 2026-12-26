@@ -13,6 +13,7 @@ public static class CalendarParser {
     ) {
         Console.WriteLine("Resolving calendar masks");
         Dictionary<string, ulong> masks = new();
+        List<(string ServiceId, bool[] Runs, DateTime End)> calendarEntries = [];
 
         ZipArchiveEntry? calendarFile = archive.GetEntry("calendar.txt");
         if (calendarFile is not null) {
@@ -44,6 +45,8 @@ public static class CalendarParser {
                                             DateTimeStyles.None, out DateTime start) ||
                     !DateTime.TryParseExact(strEnd, "yyyyMMdd", CultureInfo.InvariantCulture,
                                             DateTimeStyles.None, out DateTime end)) continue;
+
+                calendarEntries.Add((serviceId, runs, end));
 
                 ulong mask = 0;
                 for (int d = 0; d < 64; d++) {
@@ -86,6 +89,28 @@ public static class CalendarParser {
 
                     masks[serviceId] = mask;
                 }
+            }
+        }
+
+        // If an entire feed recently expired (e.g. GVD rollover awaiting new ZIP), project its latest active
+        // weekday/weekend schedule forward so routing keeps working until the operator publishes the new file.
+        if (calendarEntries.Count > 0 && !masks.Values.Any(m => m != 0)) {
+            DateTime maxEnd = calendarEntries.Max(e => e.End);
+            if (maxEnd < baseDate) {
+                DateTime cutoff = maxEnd.AddDays(-7);
+                int projected = 0;
+                foreach (var (serviceId, runs, end) in calendarEntries) {
+                    if (end < cutoff) continue;
+                    ulong mask = 0;
+                    for (int d = 0; d < 64; d++) {
+                        if (runs[(int)baseDate.AddDays(d).DayOfWeek]) mask |= 1UL << d;
+                    }
+                    if (mask != 0) {
+                        masks[serviceId] = mask;
+                        projected++;
+                    }
+                }
+                Console.WriteLine($"[Calendar] Feed expired on {maxEnd:yyyy-MM-dd} — projected {projected:N0} active weekday services forward.");
             }
         }
 

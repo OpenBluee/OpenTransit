@@ -533,6 +533,7 @@ private fun StepCountryAndTariff(
     Spacer(Modifier.height(14.dp))
     val countries = listOf(
         Triple("cz", tr("Česko", "Czechia"), false),
+        Triple("sk", tr("Slovensko", "Slovakia"), true),
         Triple("nl", tr("Nizozemsko", "Netherlands"), true),
         Triple("ch", tr("Švýcarsko", "Switzerland"), true),
         Triple("lu", tr("Lucembursko", "Luxembourg"), true),
@@ -1401,6 +1402,7 @@ private fun StepSummary(
 
     Spacer(Modifier.height(16.dp))
     val countryName = when (selectedCountry) {
+        "sk" -> tr("Slovensko", "Slovakia")
         "nl" -> tr("Nizozemsko", "Netherlands")
         "ch" -> tr("Švýcarsko", "Switzerland")
         "lu" -> tr("Lucembursko", "Luxembourg")

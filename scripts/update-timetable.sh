@@ -13,7 +13,7 @@ trap restart_api EXIT
 echo "[$(date -Is)] Stopping opentransit.service to free RAM & release mmap handles for compilation..."
 systemctl stop opentransit.service || true
 
-COUNTRIES=(cz nl ch lu dk ee ie)
+COUNTRIES=(cz sk nl ch lu dk ee ie)
 FAILED=()
 
 for c in "${COUNTRIES[@]}"; do
@@ -31,3 +31,4 @@ if [ ${#FAILED[@]} -gt 0 ]; then
 else
     echo "[$(date -Is)] All ${#COUNTRIES[@]} countries compiled successfully."
 fi
+

@@ -25,7 +25,7 @@ public sealed class SharedMobilityService(IHttpClientFactory httpFactory) : Back
 
     private sealed record GbfsFeedSpec(string Provider, string DefaultCity, string VehicleType, string DiscoveryUrl, bool IsFreeFloating);
 
-    private static readonly string[] NextbikeCountries = ["cz", "ch"];
+    private static readonly string[] NextbikeCountries = ["cz", "sk", "ch"];
 
     private static readonly GbfsFeedSpec[] GbfsFeeds = [
         // Switzerland (CH)

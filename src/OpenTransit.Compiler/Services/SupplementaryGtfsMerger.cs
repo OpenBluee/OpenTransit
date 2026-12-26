@@ -283,4 +283,79 @@ public static class SupplementaryGtfsMerger {
         double dLon = (lon2 - lon1) * 71500.0;
         return Math.Sqrt(dLat * dLat + dLon * dLon);
     }
+
+    public static async Task MergeFullFeedAsync(
+        string                     feedUrl,
+        string                     zipFileName,
+        string                     idPrefix,
+        string                     label,
+        string                     cacheDir,
+        DateTime                   baseDate,
+        CsvConfiguration           csvConfig,
+        List<Stop>                 stops,
+        List<StopMetadata>         stopMetadata,
+        Dictionary<string, uint>   stopIdMap,
+        Dictionary<string, string> childToParentMap,
+        Dictionary<string, uint>   tripIdMap,
+        Dictionary<uint, ulong>    tripServiceMasks,
+        List<TripMetadata>         tripMetadata,
+        List<Connection>           connections,
+        Dictionary<(uint TripId, uint StopId), byte> stopFlags
+    ) {
+        try {
+            Console.WriteLine($"[{label}] Merging supplementary GTFS feed...");
+            using ZipArchive archive = await GtfsFeedDownloader.EnsureFeedDownloadedAsync(feedUrl, cacheDir, zipFileName);
+
+            var (subStops, subStopMeta, subStopMap, subChildToParent) = StopParser.Parse(archive, csvConfig);
+            Dictionary<string, ulong> subCalMasks = CalendarParser.Parse(archive, baseDate, csvConfig);
+            var (subTripMap, subTripMasks, subTripMeta) = TripParser.Parse(archive, subCalMasks, csvConfig);
+            Dictionary<(uint TripId, uint StopId), byte> subFlags = new();
+            List<Connection> subConns = ConnectionParser.Parse(archive, subStopMap, subTripMap, csvConfig, subTripMeta, subFlags);
+
+            uint stopOffset = (uint)stops.Count;
+            uint tripOffset = (uint)tripMetadata.Count;
+
+            for (int i = 0; i < subStops.Count; i++) {
+                stops.Add(subStops[i]);
+                StopMetadata sm = subStopMeta[i];
+                uint newIdx = stopOffset + (uint)i;
+                string newGtfsId = idPrefix + sm.GtfsId;
+                string newParent = string.IsNullOrEmpty(sm.ParentGtfsId) ? "" : idPrefix + sm.ParentGtfsId;
+                stopMetadata.Add(sm with { Index = newIdx, GtfsId = newGtfsId, ParentGtfsId = newParent });
+                stopIdMap[newGtfsId] = newIdx;
+            }
+            foreach ((string childId, string parentId) in subChildToParent) {
+                childToParentMap[idPrefix + childId] = idPrefix + parentId;
+            }
+
+            for (int i = 0; i < subTripMeta.Count; i++) {
+                uint oldTid = (uint)i;
+                uint newTid = tripOffset + oldTid;
+                TripMetadata tm = subTripMeta[i];
+                string newTripGtfs = idPrefix + tm.GtfsTripId;
+                tripMetadata.Add(tm with { Index = newTid, GtfsTripId = newTripGtfs, RouteId = idPrefix + tm.RouteId });
+                tripIdMap[newTripGtfs] = newTid;
+                if (subTripMasks.TryGetValue(oldTid, out ulong mask)) {
+                    tripServiceMasks[newTid] = mask;
+                }
+            }
+
+            foreach (Connection c in subConns) {
+                connections.Add(c with {
+                    DepartureStopId = c.DepartureStopId + stopOffset,
+                    ArrivalStopId   = c.ArrivalStopId   + stopOffset,
+                    TripId          = c.TripId          + tripOffset
+                });
+            }
+
+            foreach (var ((tid, sid), fl) in subFlags) {
+                stopFlags[(tid + tripOffset, sid + stopOffset)] = fl;
+            }
+
+            connections.Sort((a, b) => a.DepartureTime.CompareTo(b.DepartureTime));
+            Console.WriteLine($"[{label}] Merged +{subStops.Count:N0} stops, +{subTripMeta.Count:N0} trips, +{subConns.Count:N0} connections.");
+        } catch (Exception ex) {
+            Console.WriteLine($"[{label}] WARNING: supplementary merge failed: {ex.Message}");
+        }
+    }
 }

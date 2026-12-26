@@ -56,6 +56,7 @@ public sealed class CountryTimetableRegistry {
         Default = cz;
 
         string dir = Path.GetDirectoryName(czTimetablePath) ?? "cache";
+        TryLoadOptional("sk", "Slovensko",  "OPENTRANSIT_SK_TIMETABLE_PATH", "timetable_sk.bin", dir);
         TryLoadOptional("nl", "Nizozemsko", "OPENTRANSIT_NL_TIMETABLE_PATH", "timetable_nl.bin", dir);
         TryLoadOptional("ch", "Švýcarsko",  "OPENTRANSIT_CH_TIMETABLE_PATH", "timetable_ch.bin", dir);
         TryLoadOptional("lu", "Lucembursko","OPENTRANSIT_LU_TIMETABLE_PATH", "timetable_lu.bin", dir);

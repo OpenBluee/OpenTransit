@@ -57,6 +57,12 @@ if (country == "nl") {
     outputPath      = $"{CacheDir}/timetable_ie.bin";
     verifyFromQuery = "Heuston";
     verifyToQuery   = "Cork";
+} else if (country == "sk") {
+    feedUrl         = "https://github.gtfs.sk/modified-zsr-feed/gtfs.zip";
+    zipFileName     = "zsr-modified-sk-gtfs.zip";
+    outputPath      = $"{CacheDir}/timetable_sk.bin";
+    verifyFromQuery = "Bratislava hl.st.";
+    verifyToQuery   = "Košice";
 } else {
     feedUrl         = "https://www.spojenka.cz/jrdata/jizdnirady-gtfs.zip";
     zipFileName     = "spojenka-gtfs.zip";
@@ -95,7 +101,22 @@ if (country == "cz") {
         tripIdMap, tripServiceMasks, tripMetadata, connections);
 }
 
-if (country is "cz" or "nl" or "ch" or "lu" or "dk") {
+if (country == "sk") {
+    await SupplementaryGtfsMerger.MergeFullFeedAsync(
+        "https://www.arcgis.com/sharing/rest/content/items/aba12fd2cbac4843bc7406151bc66106/data",
+        "dpb-bratislava-gtfs.zip", "dpb:", "DPB Bratislava",
+        CacheDir, baseDate, csvConfig,
+        stops, stopMetadata, stopIdMap, childToParentMap,
+        tripIdMap, tripServiceMasks, tripMetadata, connections, stopFlags);
+    await SupplementaryGtfsMerger.MergeFullFeedAsync(
+        "https://transiq.xhyrom.dev/gtfs/sk/ids-bk_regional.zip",
+        "idsbk-regional-gtfs.zip", "idsbk:", "IDS BK Regional",
+        CacheDir, baseDate, csvConfig,
+        stops, stopMetadata, stopIdMap, childToParentMap,
+        tripIdMap, tripServiceMasks, tripMetadata, connections, stopFlags);
+}
+
+if (country is "cz" or "sk" or "nl" or "ch" or "lu" or "dk") {
     await CrossBorderGtfsMerger.MergeAsync(
         country, CacheDir, baseDate, csvConfig,
         stops, stopMetadata, stopIdMap,
@@ -105,6 +126,7 @@ if (country is "cz" or "nl" or "ch" or "lu" or "dk") {
 string osmPbfPath = country switch {
     "nl" => $"{CacheDir}/netherlands-latest.osm.pbf",
     "ch" => $"{CacheDir}/switzerland-latest.osm.pbf",
+    "sk" => $"{CacheDir}/slovakia-latest.osm.pbf",
     "lu" => $"{CacheDir}/luxembourg-latest.osm.pbf",
     "dk" => $"{CacheDir}/denmark-latest.osm.pbf",
     "ee" => $"{CacheDir}/estonia-latest.osm.pbf",

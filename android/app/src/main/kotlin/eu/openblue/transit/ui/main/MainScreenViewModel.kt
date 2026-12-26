@@ -249,7 +249,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun normalizeCountry(code: String): String = when (code.lowercase()) {
-        "nl", "ch", "lu", "dk", "ee", "ie" -> code.lowercase()
+        "sk", "nl", "ch", "lu", "dk", "ee", "ie" -> code.lowercase()
         else -> "cz"
     }
 

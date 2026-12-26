@@ -13,6 +13,7 @@ const TRANSLATIONS = {
     cs: {
         select_country: 'Vybrat zemi',
         country_cz: 'Česko',
+        country_sk: 'Slovensko',
         country_nl: 'Nizozemsko',
         country_ch: 'Švýcarsko',
         country_lu: 'Lucembursko',
@@ -34,6 +35,8 @@ const TRANSLATIONS = {
         swap_stops: 'Prohodit zastávky',
         placeholder_cz_from: 'Např. Miletín, náměstí',
         placeholder_cz_to: 'Např. Hořice, autobusová stanice',
+        placeholder_sk_from: 'Např. Bratislava hl.st.',
+        placeholder_sk_to: 'Např. Košice',
         placeholder_nl_from: 'Např. Amsterdam Centraal',
         placeholder_nl_to: 'Např. Rotterdam Centraal',
         placeholder_ch_from: 'Např. Zürich HB',
@@ -280,6 +283,7 @@ const TRANSLATIONS = {
     en: {
         select_country: 'Select country',
         country_cz: 'Czechia',
+        country_sk: 'Slovakia',
         country_nl: 'Netherlands',
         country_ch: 'Switzerland',
         country_lu: 'Luxembourg',
@@ -301,6 +305,8 @@ const TRANSLATIONS = {
         swap_stops: 'Swap stops',
         placeholder_cz_from: 'e.g. Miletín, náměstí',
         placeholder_cz_to: 'e.g. Hořice, autobusová stanice',
+        placeholder_sk_from: 'e.g. Bratislava hl.st.',
+        placeholder_sk_to: 'e.g. Košice',
         placeholder_nl_from: 'e.g. Amsterdam Centraal',
         placeholder_nl_to: 'e.g. Rotterdam Centraal',
         placeholder_ch_from: 'e.g. Zürich HB',
@@ -675,6 +681,14 @@ const COUNTRIES = {
         fromPlaceholderKey: 'placeholder_cz_from',
         toPlaceholderKey: 'placeholder_cz_to',
         flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="8" fill="#ffffff"/><rect y="8" width="24" height="8" fill="#ff002b"/><polygon points="0,0 12,8 0,16" fill="#0044ff"/></svg>'
+    },
+    sk: {
+        code: 'sk',
+        nameKey: 'country_sk',
+        isBeta: true,
+        fromPlaceholderKey: 'placeholder_sk_from',
+        toPlaceholderKey: 'placeholder_sk_to',
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="5.33" fill="#ffffff"/><rect y="5.33" width="24" height="5.34" fill="#0044ff"/><rect y="10.67" width="24" height="5.33" fill="#ff002b"/><rect x="5" y="4.2" width="5" height="6.8" rx="1.6" fill="#ff002b" stroke="#ffffff" stroke-width="0.7"/></svg>'
     },
     nl: {
         code: 'nl',

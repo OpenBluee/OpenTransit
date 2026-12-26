@@ -214,6 +214,14 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(color = WebColors.Border)
                 CountryOptionRow(
+                    countryCode = "sk",
+                    title = tr("Slovensko", "Slovakia"),
+                    isBeta = true,
+                    selected = state.selectedCountry == "sk",
+                    onClick = { vm.setCountry("sk") }
+                )
+                HorizontalDivider(color = WebColors.Border)
+                CountryOptionRow(
                     countryCode = "nl",
                     title = tr("Nizozemsko", "Netherlands"),
                     isBeta = true,
@@ -848,6 +856,12 @@ internal fun CountryFlag(countryCode: String) {
             drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, stripe))
             drawRect(color = Color.White, topLeft = Offset(0f, stripe), size = Size(w, stripe))
             drawRect(color = Color(0xFF0044FF), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
+        } else if (countryCode == "sk") {
+            val stripe = h / 3f
+            drawRect(color = Color.White, topLeft = Offset(0f, 0f), size = Size(w, stripe))
+            drawRect(color = Color(0xFF0044FF), topLeft = Offset(0f, stripe), size = Size(w, stripe))
+            drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
+            drawRect(color = Color(0xFFFF002B), topLeft = Offset(w * 0.21f, h * 0.26f), size = Size(w * 0.22f, h * 0.44f))
         } else if (countryCode == "lu") {
             val stripe = h / 3f
             drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, stripe))
