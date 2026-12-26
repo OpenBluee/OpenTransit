@@ -13,6 +13,8 @@ public sealed class RealtimeFeedService(
     const string CzpttUrl      = "https://motis.obehy.cz/get-feeds/cz-czptt-gtfs-rt.pb";
     const string PidUrl        = "https://api.golemio.cz/v2/vehiclepositions/gtfsrt/pid_feed.pb";
     const string JdfUrl        = "https://motis.obehy.cz/get-feeds/cz-jdf-gtfs-rt.pb";
+    const string IdzkTripUrl   = "https://datahub.idzk.cz/gtfs-rt/trip_updates.pb";
+    const string IdzkPosUrl    = "https://datahub.idzk.cz/gtfs-rt/vehicle_positions.pb";
     const string NlTripUrl     = "https://gtfs.ovapi.nl/nl/tripUpdates.pb";
     const string NlTrainUrl    = "https://gtfs.ovapi.nl/nl/trainUpdates.pb";
     const string SkZsrTripUrl  = "https://jbb.ghsq.de/gtfs/zsr/TripUpdates";
@@ -42,6 +44,7 @@ public sealed class RealtimeFeedService(
     public int LastCzpttMatched { get; private set; }
     public int LastPidMatched   { get; private set; }
     public int LastJdfMatched   { get; private set; }
+    public int LastIdzkMatched  { get; private set; }
     public int LastNlMatched    { get; private set; }
     public int LastSkMatched    { get; private set; }
     public int LastChMatched    { get; private set; }
@@ -197,6 +200,7 @@ public sealed class RealtimeFeedService(
         Task<int> tCzptt   = PollCzpttAsync(http, ct);
         Task<int> tPid     = PollPidAsync(http, ct);
         Task<int> tJdf     = PollJdfAsync(http, ct);
+        Task<int> tIdzk    = PollIdzkAsync(http, ct);
         Task<int> tNlTrip  = PollDirectGtfsRtAsync(http, "nl", NlTripUrl,    "ovapi-nl",      null, null, ct);
         Task<int> tNlTrain = PollDirectGtfsRtAsync(http, "nl", NlTrainUrl,   "ovapi-nl-rail", null, null, ct);
         Task<int> tSkZsr   = PollDirectGtfsRtAsync(http, "sk", SkZsrTripUrl, "zsr-sk",        null, null, ct);
@@ -210,11 +214,12 @@ public sealed class RealtimeFeedService(
             ? PollDirectGtfsRtAsync(http, "ie", IeTripUrl, "tfi-ie", "x-api-key", ieKey.Trim(), ct)
             : Task.FromResult(0);
 
-        await Task.WhenAll(tCzptt, tPid, tJdf, tNlTrip, tNlTrain, tSkZsr, tCh, tIe);
+        await Task.WhenAll(tCzptt, tPid, tJdf, tIdzk, tNlTrip, tNlTrain, tSkZsr, tCh, tIe);
 
         LastCzpttMatched = await tCzptt;
         LastPidMatched   = await tPid;
         LastJdfMatched   = await tJdf;
+        LastIdzkMatched  = await tIdzk;
         LastNlMatched    = (await tNlTrip) + (await tNlTrain);
         LastSkMatched    = await tSkZsr;
         LastChMatched    = await tCh;
@@ -222,8 +227,8 @@ public sealed class RealtimeFeedService(
         LastPollUtc      = DateTime.UtcNow;
 
         logger.LogInformation(
-            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}, NL={Nl}, SK={Sk}, CH={Ch}, IE={Ie}",
-            LastCzpttMatched, LastPidMatched, LastJdfMatched, LastNlMatched, LastSkMatched, LastChMatched, LastIeMatched);
+            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}, IDZK={Idzk}, NL={Nl}, SK={Sk}, CH={Ch}, IE={Ie}",
+            LastCzpttMatched, LastPidMatched, LastJdfMatched, LastIdzkMatched, LastNlMatched, LastSkMatched, LastChMatched, LastIeMatched);
     }
 
     async Task<int> PollDirectGtfsRtAsync(
@@ -548,6 +553,127 @@ public sealed class RealtimeFeedService(
         }
 
         return matched;
+    }
+
+    async Task<int> PollIdzkAsync(HttpClient http, CancellationToken ct) {
+        Task<byte[]?> tTu = FetchBytesSafeAsync(http, IdzkTripUrl, ct);
+        Task<byte[]?> tVp = FetchBytesSafeAsync(http, IdzkPosUrl, ct);
+        await Task.WhenAll(tTu, tVp);
+
+        byte[]? tuBytes = await tTu;
+        if (tuBytes is null || tuBytes.Length == 0) return 0;
+
+        RtFeedResult tuFeed = GtfsRtReader.Parse(tuBytes);
+        Dictionary<string, RtVehiclePosition> vpByTrip = new(StringComparer.Ordinal);
+        byte[]? vpBytes = await tVp;
+        if (vpBytes is { Length: > 0 }) {
+            RtFeedResult vpFeed = GtfsRtReader.Parse(vpBytes);
+            foreach (RtVehiclePosition vp in vpFeed.VehiclePositions) {
+                if (!string.IsNullOrEmpty(vp.TripId)) vpByTrip[vp.TripId] = vp;
+            }
+        }
+
+        DateTime baseDate = new(ctx.Header.BaseDateUtcTicks, DateTimeKind.Utc);
+        ReadOnlySpan<ulong> tripMasks = ctx.TripMasks.Span;
+        DateTime nowPrague = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, PragueTz);
+        int nowMin = nowPrague.Hour * 60 + nowPrague.Minute;
+        int matched = 0;
+
+        foreach (RtTripUpdate tu in tuFeed.TripUpdates) {
+            if (string.IsNullOrEmpty(tu.TripId) || tu.TripId.StartsWith("VLAK", StringComparison.OrdinalIgnoreCase)) continue;
+            string? lineKey = ExtractIdzkLineKey(tu.RouteId, tu.TripId);
+            if (string.IsNullOrEmpty(lineKey)) continue;
+            if (!_tripsByRoute.TryGetValue(lineKey, out List<TripSummary>? candidates)) continue;
+
+            int? delaySec = tu.Delay;
+            if (!delaySec.HasValue && tu.StopTimeUpdates.Count > 0) {
+                for (int i = tu.StopTimeUpdates.Count - 1; i >= 0; i--) {
+                    RtStopTimeUpdate stu = tu.StopTimeUpdates[i];
+                    if (stu.DepartureDelay.HasValue || stu.ArrivalDelay.HasValue) {
+                        delaySec = stu.DepartureDelay ?? stu.ArrivalDelay;
+                        break;
+                    }
+                }
+            }
+            if (!delaySec.HasValue) continue;
+            int clampedDelay = Math.Clamp(delaySec.Value, -300, 2700);
+
+            DateTime serviceDate = ParseServiceDate(tu.StartDate);
+            int dayOffset = (serviceDate.Date - baseDate.Date).Days;
+            if (dayOffset is < 0 or >= 64) continue;
+            ulong dayBit = 1UL << dayOffset;
+            string dayStr = serviceDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            RtVehiclePosition? vp = vpByTrip.GetValueOrDefault(tu.TripId);
+
+            TripSummary? best = null;
+            int bestScore = int.MaxValue;
+            foreach (TripSummary cand in candidates) {
+                if (cand.TripId >= tripMasks.Length || (tripMasks[(int)cand.TripId] & dayBit) == 0) continue;
+                // Must be in Zlín region (48.85..49.55, 17.15..18.45)
+                if (cand.MaxLat < 48.85f || cand.MinLat > 49.55f || cand.MaxLon < 17.15f || cand.MinLon > 18.45f) continue;
+                if (vp is not null && !InBounds(cand, vp.Latitude, vp.Longitude, 0.04f)) continue;
+
+                // Must be currently active (around nowMin)
+                if (nowMin < cand.FirstDepMin - 15 || nowMin > cand.LastArrMin + 45) continue;
+                int midMin = (cand.FirstDepMin + cand.LastArrMin) / 2;
+                int score = Math.Abs(nowMin - midMin);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = cand;
+                }
+            }
+
+            if (best is not null) {
+                TripSummary b = best.Value;
+                store.UpsertFeed(new LiveDelayReport(
+                    TripId:       b.TripId,
+                    Date:         dayStr,
+                    LineLabel:    b.LineLabel,
+                    StopIndex:    0,
+                    StopName:     "IDZK live",
+                    EventType:    "feed",
+                    DelaySeconds: clampedDelay,
+                    DelayMinutes: (int)Math.Round(clampedDelay / 60.0),
+                    Latitude:     vp is not null ? vp.Latitude : null,
+                    Longitude:    vp is not null ? vp.Longitude : null,
+                    UpdatedAtUtc: DateTime.UtcNow,
+                    Source:       "idzk"
+                ));
+                matched++;
+            }
+        }
+
+        return matched;
+    }
+
+    static string? ExtractIdzkLineKey(string? routeId, string? tripId) {
+        if (!string.IsNullOrWhiteSpace(routeId)) {
+            string r = routeId.Trim();
+            if (r.Length > 1 && (r[0] == 'L' || r[0] == 'l') && char.IsDigit(r[1])) {
+                return r[1..].TrimStart('0').ToUpperInvariant();
+            }
+            // e.g. mhd_zlin_otrokovice_825015 or 805303_1
+            int lastUnderscore = r.LastIndexOf('_');
+            string tail = lastUnderscore >= 0 ? r[(lastUnderscore + 1)..] : r;
+            if (tail.Length == 6 && tail.All(char.IsDigit)) {
+                string s = tail[3..].TrimStart('0');
+                return string.IsNullOrEmpty(s) ? "0" : s;
+            }
+            string head = lastUnderscore >= 0 ? r[..lastUnderscore] : r;
+            if (head.Length == 6 && head.All(char.IsDigit)) {
+                string s = head[3..].TrimStart('0');
+                return string.IsNullOrEmpty(s) ? "0" : s;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(tripId)) {
+            int idx = tripId.IndexOf('_');
+            if (idx == 6 && tripId[..6].All(char.IsDigit)) {
+                string s = tripId[3..6].TrimStart('0');
+                return string.IsNullOrEmpty(s) ? "0" : s;
+            }
+        }
+        return null;
     }
 
     static async Task<byte[]?> FetchBytesSafeAsync(
