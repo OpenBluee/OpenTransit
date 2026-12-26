@@ -45,9 +45,15 @@ private val COUNTRY_POLYGONS: Map<String, Array<FloatArray>> = mapOf(
         floatArrayOf(48.62f, 16.94f), floatArrayOf(48.72f, 17.12f), floatArrayOf(48.95f, 17.90f),
         floatArrayOf(49.28f, 18.22f), floatArrayOf(49.55f, 18.85f), floatArrayOf(49.61f, 19.47f),
         floatArrayOf(49.40f, 20.42f), floatArrayOf(49.38f, 21.52f), floatArrayOf(49.09f, 22.56f),
-        floatArrayOf(48.42f, 22.15f), floatArrayOf(48.55f, 21.25f), floatArrayOf(48.05f, 20.25f),
-        floatArrayOf(47.76f, 18.85f), floatArrayOf(47.74f, 17.70f), floatArrayOf(48.01f, 17.16f),
-        floatArrayOf(48.20f, 16.95f)
+        floatArrayOf(48.41f, 22.16f), floatArrayOf(48.36f, 22.12f), floatArrayOf(48.34f, 21.82f),
+        floatArrayOf(48.39f, 21.66f), floatArrayOf(48.44f, 21.56f), floatArrayOf(48.40f, 21.40f),
+        floatArrayOf(48.525f, 21.27f), floatArrayOf(48.52f, 21.08f), floatArrayOf(48.54f, 20.78f),
+        floatArrayOf(48.46f, 20.47f), floatArrayOf(48.29f, 20.35f), floatArrayOf(48.20f, 20.10f),
+        floatArrayOf(48.15f, 19.95f), floatArrayOf(48.15f, 19.85f), floatArrayOf(48.14f, 19.68f),
+        floatArrayOf(48.06f, 19.32f), floatArrayOf(48.05f, 18.95f), floatArrayOf(47.82f, 18.85f),
+        floatArrayOf(47.78f, 18.73f), floatArrayOf(47.72f, 18.35f), floatArrayOf(47.73f, 18.13f),
+        floatArrayOf(47.74f, 17.85f), floatArrayOf(47.76f, 17.75f), floatArrayOf(47.82f, 17.52f),
+        floatArrayOf(48.01f, 17.16f), floatArrayOf(48.20f, 16.95f)
     ),
     "at" to arrayOf(
         floatArrayOf(47.55f, 9.53f), floatArrayOf(47.42f, 10.22f), floatArrayOf(47.57f, 11.65f),
@@ -72,11 +78,17 @@ private val COUNTRY_POLYGONS: Map<String, Array<FloatArray>> = mapOf(
         floatArrayOf(49.82f, 6.53f)
     ),
     "hu" to arrayOf(
-        floatArrayOf(48.01f, 17.16f), floatArrayOf(47.74f, 17.70f), floatArrayOf(47.76f, 18.85f),
-        floatArrayOf(48.05f, 20.25f), floatArrayOf(48.55f, 21.25f), floatArrayOf(48.42f, 22.15f),
-        floatArrayOf(48.00f, 22.90f), floatArrayOf(47.00f, 21.65f), floatArrayOf(46.17f, 20.26f),
-        floatArrayOf(45.74f, 18.45f), floatArrayOf(46.25f, 17.05f), floatArrayOf(46.87f, 16.11f),
-        floatArrayOf(47.70f, 17.10f)
+        floatArrayOf(48.01f, 17.16f), floatArrayOf(47.82f, 17.52f), floatArrayOf(47.76f, 17.75f),
+        floatArrayOf(47.74f, 17.85f), floatArrayOf(47.73f, 18.13f), floatArrayOf(47.72f, 18.35f),
+        floatArrayOf(47.78f, 18.73f), floatArrayOf(47.82f, 18.85f), floatArrayOf(48.05f, 18.95f),
+        floatArrayOf(48.06f, 19.32f), floatArrayOf(48.14f, 19.68f), floatArrayOf(48.15f, 19.85f),
+        floatArrayOf(48.15f, 19.95f), floatArrayOf(48.20f, 20.10f), floatArrayOf(48.29f, 20.35f),
+        floatArrayOf(48.46f, 20.47f), floatArrayOf(48.54f, 20.78f), floatArrayOf(48.52f, 21.08f),
+        floatArrayOf(48.525f, 21.27f), floatArrayOf(48.40f, 21.40f), floatArrayOf(48.44f, 21.56f),
+        floatArrayOf(48.39f, 21.66f), floatArrayOf(48.34f, 21.82f), floatArrayOf(48.36f, 22.12f),
+        floatArrayOf(48.41f, 22.16f), floatArrayOf(48.00f, 22.90f), floatArrayOf(47.00f, 21.65f),
+        floatArrayOf(46.17f, 20.26f), floatArrayOf(45.74f, 18.45f), floatArrayOf(46.25f, 17.05f),
+        floatArrayOf(46.87f, 16.11f), floatArrayOf(47.70f, 17.10f)
     ),
     "ch" to arrayOf(
         floatArrayOf(47.55f, 9.53f), floatArrayOf(46.85f, 10.47f), floatArrayOf(46.24f, 10.12f),
