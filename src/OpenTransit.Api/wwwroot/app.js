@@ -1630,8 +1630,27 @@ function formatTripBadge(trip) {
 
     let label = '';
     if (isRail) {
-        if (trip.routeShortName && trip.shortName) label = `${trip.routeShortName} ${trip.shortName}`;
-        else label = trip.shortName || trip.routeShortName || trip.routeId || t('train_generic');
+        const rsn = (trip.routeShortName || '').trim();
+        const sn  = (trip.shortName || '').trim();
+        if (rsn && sn) {
+            const rsnLow = rsn.toLowerCase();
+            const snLow  = sn.toLowerCase();
+            if (snLow === rsnLow || snLow.startsWith(rsnLow + ' ')) {
+                label = sn;
+            } else if (rsnLow.startsWith(snLow + ' ')) {
+                label = rsn;
+            } else {
+                const rParts = rsn.split(/\s+/);
+                const sParts = sn.split(/\s+/);
+                if (rParts.length > 1 && sParts.length > 1 && rParts[0].toLowerCase() === sParts[0].toLowerCase()) {
+                    label = `${sn} ${rParts.slice(1).join(' ')}`;
+                } else {
+                    label = `${rsn} ${sn}`;
+                }
+            }
+        } else {
+            label = sn || rsn || trip.routeId || t('train_generic');
+        }
     } else {
         const num = trip.routeShortName || trip.shortName || trip.routeId || '';
         label = num ? `${prefix}${num}` : t('trip_generic');

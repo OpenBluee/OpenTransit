@@ -5359,9 +5359,29 @@ internal fun formatTripLabel(trip: TripInfo?): String {
     if (trip == null) return trStatic("Spoj", "Trip")
     val rt = trip.routeType
     return when {
-        rt == 2 || rt in 100..199 -> when {
-            trip.routeShortName.isNotBlank() && trip.shortName.isNotBlank() -> "${trip.routeShortName} ${trip.shortName}"
-            else -> trip.shortName.ifBlank { trip.routeShortName.ifBlank { trip.routeId.ifBlank { trStatic("Vlak", "Train") } } }
+        rt == 2 || rt in 100..199 -> {
+            val rsn = trip.routeShortName.trim()
+            val sn  = trip.shortName.trim()
+            when {
+                rsn.isNotBlank() && sn.isNotBlank() -> {
+                    val rsnLow = rsn.lowercase()
+                    val snLow  = sn.lowercase()
+                    when {
+                        snLow == rsnLow || snLow.startsWith("$rsnLow ") -> sn
+                        rsnLow.startsWith("$snLow ") -> rsn
+                        else -> {
+                            val rParts = rsn.split(Regex("\\s+"))
+                            val sParts = sn.split(Regex("\\s+"))
+                            if (rParts.size > 1 && sParts.size > 1 && rParts[0].equals(sParts[0], ignoreCase = true)) {
+                                "$sn ${rParts.drop(1).joinToString(" ")}"
+                            } else {
+                                "$rsn $sn"
+                            }
+                        }
+                    }
+                }
+                else -> sn.ifBlank { rsn.ifBlank { trip.routeId.ifBlank { trStatic("Vlak", "Train") } } }
+            }
         }
         else -> {
             val prefix = when {
