@@ -102,18 +102,47 @@ if (country == "cz") {
 }
 
 if (country == "sk") {
-    await SupplementaryGtfsMerger.MergeFullFeedAsync(
-        "https://www.arcgis.com/sharing/rest/content/items/aba12fd2cbac4843bc7406151bc66106/data",
-        "dpb-bratislava-gtfs.zip", "dpb:", "DPB Bratislava",
-        CacheDir, baseDate, csvConfig,
-        stops, stopMetadata, stopIdMap, childToParentMap,
-        tripIdMap, tripServiceMasks, tripMetadata, connections, stopFlags);
-    await SupplementaryGtfsMerger.MergeFullFeedAsync(
-        "https://transiq.xhyrom.dev/gtfs/sk/ids-bk_regional.zip",
-        "idsbk-regional-gtfs.zip", "idsbk:", "IDS BK Regional",
-        CacheDir, baseDate, csvConfig,
-        stops, stopMetadata, stopIdMap, childToParentMap,
-        tripIdMap, tripServiceMasks, tripMetadata, connections, stopFlags);
+    (string Url, string ZipName, string Prefix, string Label)[] skFeeds = [
+        ("https://www.arcgis.com/sharing/rest/content/items/aba12fd2cbac4843bc7406151bc66106/data", "dpb-bratislava-gtfs.zip", "dpb:", "DPB Bratislava"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/ids-bk_regional.zip",           "idsbk-regional-gtfs.zip",    "idsbk:",   "IDS BK Regional"),
+        // IDS Východ (Košický & Prešovský kraj) + MHD Prešov
+        ("https://transiq.xhyrom.dev/gtfs/sk/eurobus-as.zip",                "sk-eurobus-gtfs.zip",        "eurobus:", "eurobus (IDS Východ)"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-presov-sk.zip",             "sk-sad-presov-gtfs.zip",     "sadpo:",   "SAD Prešov (IDS Východ)"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/arriva-michalovce-as.zip",      "sk-arriva-mi-gtfs.zip",      "arrmi:",   "ARRIVA Michalovce (IDS Východ)"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-humenne-as.zip",            "sk-sad-humenne-gtfs.zip",    "sadhe:",   "SAD Humenné (IDS Východ)"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-poprad-as.zip",             "sk-sad-poprad-gtfs.zip",     "sadpp:",   "SAD Poprad (IDS Východ)"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/dpmp.zip",                      "sk-dpmp-gtfs.zip",           "dpmp:",    "DPMP Prešov"),
+        // Remaining Slovak regional bus operators (all 8 regions)
+        ("https://transiq.xhyrom.dev/gtfs/sk/arriva-liorbus-as.zip",         "sk-arriva-liorbus-gtfs.zip", "arrlio:",  "ARRIVA Liorbus"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/arriva-nitra-as.zip",           "sk-arriva-nitra-gtfs.zip",   "arrnr:",   "ARRIVA Nitra"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/arriva-nove-zamky-as.zip",      "sk-arriva-nz-gtfs.zip",      "arrnz:",   "ARRIVA Nové Zámky"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/arriva-trnava-as.zip",          "sk-arriva-trnava-gtfs.zip",  "arrtt:",   "ARRIVA Trnava"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-dunajska-streda-as.zip",    "sk-sad-ds-gtfs.zip",         "sadds:",   "SAD Dunajská Streda"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-lucenec-as.zip",            "sk-sad-lucenec-gtfs.zip",    "sadlc:",   "SAD Lučenec"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-prievidza-as.zip",          "sk-sad-prievidza-gtfs.zip",  "sadpd:",   "SAD Prievidza"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-trencin-as.zip",            "sk-sad-trencin-gtfs.zip",    "sadtn:",   "SAD Trenčín"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-zilina-as.zip",             "sk-sad-zilina-gtfs.zip",     "sadza:",   "SAD Žilina"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/sad-zvolen-as.zip",             "sk-sad-zvolen-gtfs.zip",     "sadzv:",   "SAD Zvolen"),
+        // Long-distance & local SK feeds
+        ("https://transiq.xhyrom.dev/gtfs/sk/slovak-lines-express-as.zip",   "sk-slovak-lines-gtfs.zip",   "slexp:",   "Slovak Lines Express"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/regiojet-as.zip",               "sk-regiojet-gtfs.zip",       "rjsk:",    "RegioJet SK"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/a-express-sro.zip",             "sk-a-express-gtfs.zip",      "aexp:",    "A-Express"),
+        ("https://transiq.xhyrom.dev/gtfs/sk/cestovna-kancelaria-daka.zip",  "sk-daka-gtfs.zip",           "daka:",    "DAKA"),
+        ("https://github.gtfs.sk/kompa-vojka/gtfs.zip",                      "sk-kompa-vojka-gtfs.zip",    "kompa:",   "Kompa Vojka"),
+        ("https://github.gtfs.sk/mirror-dzk/gtfs.zip",                       "sk-dzk-gtfs.zip",            "dzk:",     "Detská železnica Košice")
+    ];
+
+    foreach (var feed in skFeeds) {
+        try {
+            await SupplementaryGtfsMerger.MergeFullFeedAsync(
+                feed.Url, feed.ZipName, feed.Prefix, feed.Label,
+                CacheDir, baseDate, csvConfig,
+                stops, stopMetadata, stopIdMap, childToParentMap,
+                tripIdMap, tripServiceMasks, tripMetadata, connections, stopFlags);
+        } catch (Exception ex) {
+            Console.WriteLine($"  [WARN] Failed to merge SK feed '{feed.Label}': {ex.Message}");
+        }
+    }
 }
 
 if (country is "cz" or "sk" or "nl" or "ch" or "lu" or "dk") {

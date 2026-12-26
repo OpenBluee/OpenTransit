@@ -48,6 +48,12 @@ public static class StopParser {
                 !float.TryParse(strLon, NumberStyles.Float, CultureInfo.InvariantCulture, out float lon))
                 continue;
 
+            // Normalize (-1, -1) missing-coordinate sentinel (used by transiq.xhyrom.dev SK feeds) to (0, 0)
+            if (Math.Abs(lat + 1f) < 0.01f && Math.Abs(lon + 1f) < 0.01f) {
+                lat = 0f;
+                lon = 0f;
+            }
+
             if (stopIdToIndex.TryAdd(strId, nextIndex)) {
                 bool   isParent   = locType == "1";
                 string parentGtfs = parent  ?? "";

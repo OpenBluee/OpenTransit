@@ -137,7 +137,8 @@ public static class TransferParser {
         Dictionary<(int, int), List<int>> grid = new();
         for (int i = 0; i < stops.Count; i++) {
             Stop s = stops[i];
-            if (s.Latitude == 0 && s.Longitude == 0) continue;
+            if ((Math.Abs(s.Latitude) < 0.01f && Math.Abs(s.Longitude) < 0.01f) ||
+                (Math.Abs(s.Latitude + 1f) < 0.01f && Math.Abs(s.Longitude + 1f) < 0.01f)) continue;
 
             int gx = (int)Math.Floor(s.Latitude  / CellSizeLat);
             int gy = (int)Math.Floor(s.Longitude / CellSizeLon);

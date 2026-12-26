@@ -15,6 +15,7 @@ public sealed class RealtimeFeedService(
     const string JdfUrl        = "https://motis.obehy.cz/get-feeds/cz-jdf-gtfs-rt.pb";
     const string NlTripUrl     = "https://gtfs.ovapi.nl/nl/tripUpdates.pb";
     const string NlTrainUrl    = "https://gtfs.ovapi.nl/nl/trainUpdates.pb";
+    const string SkZsrTripUrl  = "https://jbb.ghsq.de/gtfs/zsr/TripUpdates";
     const string ChTripUrl     = "https://api.opentransportdata.swiss/la/gtfs-rt";
     const string IeTripUrl     = "https://api.nationaltransport.ie/gtfsr/v2/TripUpdates";
 
@@ -42,6 +43,7 @@ public sealed class RealtimeFeedService(
     public int LastPidMatched   { get; private set; }
     public int LastJdfMatched   { get; private set; }
     public int LastNlMatched    { get; private set; }
+    public int LastSkMatched    { get; private set; }
     public int LastChMatched    { get; private set; }
     public int LastIeMatched    { get; private set; }
     public DateTime? LastPollUtc { get; private set; }
@@ -163,6 +165,7 @@ public sealed class RealtimeFeedService(
 
         // Build direct GtfsTripId -> TripIndex maps for active international GTFS-RT countries
         BuildDirectTripIdMap("nl");
+        BuildDirectTripIdMap("sk");
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENTRANSIT_CH_RT_API_KEY"))) {
             BuildDirectTripIdMap("ch");
         }
@@ -194,8 +197,9 @@ public sealed class RealtimeFeedService(
         Task<int> tCzptt   = PollCzpttAsync(http, ct);
         Task<int> tPid     = PollPidAsync(http, ct);
         Task<int> tJdf     = PollJdfAsync(http, ct);
-        Task<int> tNlTrip  = PollDirectGtfsRtAsync(http, "nl", NlTripUrl,  "ovapi-nl",      null, null, ct);
-        Task<int> tNlTrain = PollDirectGtfsRtAsync(http, "nl", NlTrainUrl, "ovapi-nl-rail", null, null, ct);
+        Task<int> tNlTrip  = PollDirectGtfsRtAsync(http, "nl", NlTripUrl,    "ovapi-nl",      null, null, ct);
+        Task<int> tNlTrain = PollDirectGtfsRtAsync(http, "nl", NlTrainUrl,   "ovapi-nl-rail", null, null, ct);
+        Task<int> tSkZsr   = PollDirectGtfsRtAsync(http, "sk", SkZsrTripUrl, "zsr-sk",        null, null, ct);
 
         string? chKey = Environment.GetEnvironmentVariable("OPENTRANSIT_CH_RT_API_KEY");
         string? ieKey = Environment.GetEnvironmentVariable("OPENTRANSIT_IE_RT_API_KEY");
@@ -206,19 +210,20 @@ public sealed class RealtimeFeedService(
             ? PollDirectGtfsRtAsync(http, "ie", IeTripUrl, "tfi-ie", "x-api-key", ieKey.Trim(), ct)
             : Task.FromResult(0);
 
-        await Task.WhenAll(tCzptt, tPid, tJdf, tNlTrip, tNlTrain, tCh, tIe);
+        await Task.WhenAll(tCzptt, tPid, tJdf, tNlTrip, tNlTrain, tSkZsr, tCh, tIe);
 
         LastCzpttMatched = await tCzptt;
         LastPidMatched   = await tPid;
         LastJdfMatched   = await tJdf;
         LastNlMatched    = (await tNlTrip) + (await tNlTrain);
+        LastSkMatched    = await tSkZsr;
         LastChMatched    = await tCh;
         LastIeMatched    = await tIe;
         LastPollUtc      = DateTime.UtcNow;
 
         logger.LogInformation(
-            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}, NL={Nl}, CH={Ch}, IE={Ie}",
-            LastCzpttMatched, LastPidMatched, LastJdfMatched, LastNlMatched, LastChMatched, LastIeMatched);
+            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}, NL={Nl}, SK={Sk}, CH={Ch}, IE={Ie}",
+            LastCzpttMatched, LastPidMatched, LastJdfMatched, LastNlMatched, LastSkMatched, LastChMatched, LastIeMatched);
     }
 
     async Task<int> PollDirectGtfsRtAsync(

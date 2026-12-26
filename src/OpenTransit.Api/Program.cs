@@ -158,6 +158,7 @@ app.MapGet("/api/health", (TimetableContext ctx, LiveDelayStore liveStore, Realt
             pid = rt.LastPidMatched,
             jdf = rt.LastJdfMatched,
             nl = rt.LastNlMatched,
+            sk = rt.LastSkMatched,
             ch = rt.LastChMatched,
             ie = rt.LastIeMatched,
             lastPollUtc = rt.LastPollUtc
