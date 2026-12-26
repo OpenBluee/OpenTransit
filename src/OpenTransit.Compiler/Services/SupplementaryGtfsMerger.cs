@@ -316,9 +316,9 @@ public static class SupplementaryGtfsMerger {
             uint tripOffset = (uint)tripMetadata.Count;
 
             for (int i = 0; i < subStops.Count; i++) {
-                stops.Add(subStops[i]);
-                StopMetadata sm = subStopMeta[i];
                 uint newIdx = stopOffset + (uint)i;
+                stops.Add(subStops[i] with { Id = newIdx });
+                StopMetadata sm = subStopMeta[i];
                 string newGtfsId = idPrefix + sm.GtfsId;
                 string newParent = string.IsNullOrEmpty(sm.ParentGtfsId) ? "" : idPrefix + sm.ParentGtfsId;
                 stopMetadata.Add(sm with { Index = newIdx, GtfsId = newGtfsId, ParentGtfsId = newParent });
