@@ -1220,7 +1220,8 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                 ) {
                     listOf(
                         Triple(0, tr("Spojení", "Routes"), CoolIcons.Search),
-                        Triple(1, tr("Odjezdy", "Departures"), CoolIcons.CalendarClock)
+                        Triple(1, tr("Odjezdy", "Departures"), CoolIcons.CalendarClock),
+                        Triple(2, tr("Spoj", "Trips"), CoolIcons.Train)
                     ).forEach { (tabIdx, tabLabel, tabIcon) ->
                         val selected = activeTab == tabIdx
                         Surface(
@@ -1365,6 +1366,12 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                     Spacer(Modifier.width(8.dp))
                     Text(tr("Zobrazit odjezdy", "Show departures"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
+            } else if (activeTab == 2) {
+                TripSearchTabContent(
+                    dateIso = state.departureIso,
+                    onOpenDateTimeDialog = { showDateTimeDialog = true },
+                    onOpenTrip = { leg -> vm.openTripDetail(leg) }
+                )
             } else {
             // Unified single-card From / To / Time input (matching reference design)
             Surface(

@@ -152,6 +152,29 @@ data class DelayTransferWarning(
     val alternative: DelayAlternativeInfo? = null
 )
 
+data class TripSearchItem(
+    val tripId: Long,
+    val date: String,
+    val line: String,
+    val routeShortName: String,
+    val shortName: String,
+    val routeType: Int,
+    val headsign: String,
+    val agencyName: String,
+    val wheelchairAccessible: Boolean,
+    val firstDepartureTime: String,
+    val lastArrivalTime: String,
+    val durationMinutes: Int,
+    val firstStop: StopItem,
+    val lastStop: StopItem,
+    val liveDelaySeconds: Int? = null,
+    val liveDelayMinutes: Int? = null,
+    val liveDelayStopName: String? = null,
+    val liveLatitude: Double? = null,
+    val liveLongitude: Double? = null,
+    val disruptions: List<DisruptionItem> = emptyList()
+)
+
 data class LiveVehicleItem(
     val tripId: Long,
     val date: String,

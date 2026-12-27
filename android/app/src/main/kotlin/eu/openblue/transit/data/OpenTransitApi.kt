@@ -69,6 +69,81 @@ class OpenTransitApi(
         }
     }
 
+    suspend fun searchTrips(
+        query: String,
+        date: String? = null,
+        country: String = countryCode,
+        limit: Int = 25
+    ): List<TripSearchItem> {
+        val sb = StringBuilder("/api/trips/search?country=${encode(country)}&q=${encode(query.trim())}&limit=$limit")
+        if (!date.isNullOrBlank()) sb.append("&date=${encode(date.take(10))}")
+        val body = getString(sb.toString())
+        val obj = JSONObject(body)
+        val arr = obj.optJSONArray("trips") ?: JSONArray()
+        val list = ArrayList<TripSearchItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val t = arr.optJSONObject(i) ?: continue
+            val fs = t.optJSONObject("firstStop")
+            val ls = t.optJSONObject("lastStop")
+            val disrArr = t.optJSONArray("disruptions")
+            val disrList = mutableListOf<DisruptionItem>()
+            if (disrArr != null) {
+                for (j in 0 until disrArr.length()) {
+                    val d = disrArr.optJSONObject(j) ?: continue
+                    disrList.add(
+                        DisruptionItem(
+                            id = d.optString("id", ""),
+                            title = d.optString("title", ""),
+                            description = d.optString("description", ""),
+                            severity = d.optString("severity", "warning"),
+                            source = d.optString("source", ""),
+                            url = d.optString("url", "").ifBlank { null }
+                        )
+                    )
+                }
+            }
+            list.add(
+                TripSearchItem(
+                    tripId = t.optLong("tripId", -1L),
+                    date = t.optString("date", ""),
+                    line = t.optString("line", ""),
+                    routeShortName = t.optString("routeShortName", ""),
+                    shortName = t.optString("shortName", ""),
+                    routeType = t.optInt("routeType", 3),
+                    headsign = t.optString("headsign", ""),
+                    agencyName = t.optString("agencyName", ""),
+                    wheelchairAccessible = t.optBoolean("wheelchairAccessible", false),
+                    firstDepartureTime = t.optString("firstDepartureTime", ""),
+                    lastArrivalTime = t.optString("lastArrivalTime", ""),
+                    durationMinutes = t.optInt("durationMinutes", 0),
+                    firstStop = StopItem(
+                        index = fs?.optLong("index", -1L) ?: -1L,
+                        name = fs?.optString("name", "") ?: "",
+                        latitude = fs?.optDouble("latitude", 0.0) ?: 0.0,
+                        longitude = fs?.optDouble("longitude", 0.0) ?: 0.0,
+                        zoneId = fs?.optString("zoneId", "") ?: "",
+                        platformCode = fs?.optString("platformCode", "") ?: ""
+                    ),
+                    lastStop = StopItem(
+                        index = ls?.optLong("index", -1L) ?: -1L,
+                        name = ls?.optString("name", "") ?: "",
+                        latitude = ls?.optDouble("latitude", 0.0) ?: 0.0,
+                        longitude = ls?.optDouble("longitude", 0.0) ?: 0.0,
+                        zoneId = ls?.optString("zoneId", "") ?: "",
+                        platformCode = ls?.optString("platformCode", "") ?: ""
+                    ),
+                    liveDelaySeconds = if (t.isNull("liveDelaySeconds")) null else t.optInt("liveDelaySeconds"),
+                    liveDelayMinutes = if (t.isNull("liveDelayMinutes")) null else t.optInt("liveDelayMinutes"),
+                    liveDelayStopName = t.optString("liveDelayStopName", "").ifBlank { null },
+                    liveLatitude = if (t.isNull("liveLatitude")) null else t.optDouble("liveLatitude"),
+                    liveLongitude = if (t.isNull("liveLongitude")) null else t.optDouble("liveLongitude"),
+                    disruptions = disrList
+                )
+            )
+        }
+        return list
+    }
+
     suspend fun fetchLiveVehicles(
         country: String = countryCode,
         minLat: Double? = null,

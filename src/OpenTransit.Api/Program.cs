@@ -399,6 +399,163 @@ app.MapGet("/api/live-delay-events", (long? tripId, string? date, LiveDelayStore
     });
 });
 
+app.MapGet("/api/trips/search", (
+    string? q,
+    string? date,
+    int? limit,
+    string? country,
+    CountryTimetableRegistry reg,
+    LiveDelayStore liveStore,
+    DisruptionService disruptionsSvc
+) => {
+    string query = (q ?? "").Trim();
+    if (query.Length < 1) return Results.Ok(new { query, date = "", trips = Array.Empty<object>() });
+
+    CountryDataset ds = reg.Get(country);
+    TimetableContext ctx = ds.Context;
+    if (ctx.Metadata is null) return Results.Ok(new { query, date = "", trips = Array.Empty<object>() });
+
+    int maxResults = Math.Clamp(limit ?? 25, 1, 50);
+    bool isCz = string.Equals(ds.Code, "cz", StringComparison.OrdinalIgnoreCase);
+
+    DateTime baseDate = new(ctx.Header.BaseDateUtcTicks, DateTimeKind.Utc);
+    DateTime targetDate = DateTime.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateTime parsedDt)
+        ? parsedDt.Date
+        : GetPragueNow().Date;
+    string dayStr = targetDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    int dayOffset = (targetDate - baseDate.Date).Days;
+    ulong dayBit = dayOffset is >= 0 and < 64 ? (1UL << dayOffset) : 0UL;
+
+    static string Fold(string? s) {
+        if (string.IsNullOrWhiteSpace(s)) return "";
+        string d = s.Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        System.Text.StringBuilder sb = new(d.Length);
+        foreach (char ch in d) {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) != System.Globalization.UnicodeCategory.NonSpacingMark) sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
+    string[] tokens = Fold(query).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    if (tokens.Length == 0) return Results.Ok(new { query, date = dayStr, trips = Array.Empty<object>() });
+
+    MetadataContext meta = ctx.Metadata;
+    ReadOnlySpan<ulong> tripMasks = ctx.TripMasks.Span;
+
+    // Score matching trips (prefer active on targetDate, exact shortName/routeShortName match, rail/named trains first)
+    List<(uint TripId, int Score, bool ActiveToday)> scored = [ ];
+    for (int i = 0; i < meta.Trips.Length; i++) {
+        TripMetadata tr = meta.Trips[i];
+        string fRoute = Fold(tr.RouteShortName);
+        string fShort = Fold(tr.ShortName);
+        string fAgency = Fold(tr.AgencyName);
+        string fHead = Fold(tr.Headsign);
+        string combined = $"{fRoute} {fShort} {fAgency} {fHead}";
+
+        bool allMatch = true;
+        int score = 0;
+        foreach (string tok in tokens) {
+            bool inShort = fShort.Contains(tok, StringComparison.Ordinal);
+            bool inRoute = fRoute.Contains(tok, StringComparison.Ordinal);
+            bool inAgency = fAgency.Contains(tok, StringComparison.Ordinal);
+            bool inHead = fHead.Contains(tok, StringComparison.Ordinal);
+            if (!inShort && !inRoute && !inAgency && !inHead) {
+                allMatch = false;
+                break;
+            }
+            if (fShort == tok || fRoute == tok) score += 100;
+            else if (inShort) score += 60;
+            else if (inRoute) score += 50;
+            else if (inAgency) score += 25;
+            else score += 10;
+        }
+        if (!allMatch) continue;
+
+        bool activeToday = dayBit != 0 && i < tripMasks.Length && (tripMasks[i] & dayBit) != 0;
+        if (activeToday) score += 40;
+        if (tr.RouteType == 2 || tr.RouteType is >= 100 and <= 199) score += 15;
+        scored.Add(((uint)i, score, activeToday));
+    }
+
+    // If we have matches active today, prioritize them; otherwise fall back to any matching trip
+    bool anyActive = scored.Any(x => x.ActiveToday);
+    var topIds = scored
+        .Where(x => !anyActive || x.ActiveToday)
+        .OrderByDescending(x => x.Score)
+        .ThenBy(x => x.TripId)
+        .Take(maxResults)
+        .Select(x => x.TripId)
+        .ToHashSet();
+
+    if (topIds.Count == 0) {
+        return Results.Ok(new { query, date = dayStr, trips = Array.Empty<object>() });
+    }
+
+    // Single pass over connections to collect first & last stop/time for matched trips
+    Dictionary<uint, (ushort FirstDep, uint FirstStop, ushort LastArr, uint LastStop)> bounds = new(topIds.Count);
+    ReadOnlySpan<Connection> conns = ctx.Connections.Span;
+    for (int i = 0; i < conns.Length; i++) {
+        ref readonly Connection c = ref conns[i];
+        if (!topIds.Contains(c.TripId)) continue;
+        if (!bounds.TryGetValue(c.TripId, out var b)) {
+            bounds[c.TripId] = (c.DepartureTime, c.DepartureStopId, c.ArrivalTime, c.ArrivalStopId);
+        } else {
+            ushort fDep = b.FirstDep; uint fStop = b.FirstStop;
+            ushort lArr = b.LastArr;  uint lStop = b.LastStop;
+            if (c.DepartureTime < fDep) { fDep = c.DepartureTime; fStop = c.DepartureStopId; }
+            if (c.ArrivalTime >= lArr)  { lArr = c.ArrivalTime;   lStop = c.ArrivalStopId; }
+            bounds[c.TripId] = (fDep, fStop, lArr, lStop);
+        }
+    }
+
+    var results = scored
+        .Where(x => topIds.Contains(x.TripId) && bounds.ContainsKey(x.TripId))
+        .OrderByDescending(x => x.Score)
+        .ThenBy(x => bounds[x.TripId].FirstDep)
+        .Select(x => {
+            uint tid = x.TripId;
+            TripMetadata tr = meta.GetTrip(tid);
+            var b = bounds[tid];
+            StopMetadata fs = meta.GetStop(b.FirstStop);
+            StopMetadata ls = meta.GetStop(b.LastStop);
+            LiveDelayReport? ld = liveStore.TryGet(dayStr, tid, ds.Code);
+            var disr = isCz
+                ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName, tid)
+                    .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
+                    .ToList()
+                : [];
+            return new {
+                tripId               = (long)tid,
+                date                 = dayStr,
+                line                 = !string.IsNullOrEmpty(tr.RouteShortName) ? tr.RouteShortName : tr.ShortName,
+                routeShortName       = tr.RouteShortName,
+                shortName            = tr.ShortName,
+                routeType            = tr.RouteType,
+                headsign             = tr.Headsign,
+                agencyName           = tr.AgencyName,
+                wheelchairAccessible = tr.WheelchairAccessible,
+                firstDepartureTime   = FormatMinutes(b.FirstDep),
+                lastArrivalTime      = FormatMinutes(b.LastArr),
+                durationMinutes      = Math.Max(0, b.LastArr - b.FirstDep),
+                firstStop            = new { index = fs.Index, name = fs.Name, latitude = fs.Latitude, longitude = fs.Longitude, zoneId = fs.ZoneId, platformCode = fs.PlatformCode },
+                lastStop             = new { index = ls.Index, name = ls.Name, latitude = ls.Latitude, longitude = ls.Longitude, zoneId = ls.ZoneId, platformCode = ls.PlatformCode },
+                liveDelaySeconds     = ld?.DelaySeconds,
+                liveDelayMinutes     = ld?.DelayMinutes,
+                liveDelayStopName    = ld?.StopName,
+                liveLatitude         = ld?.Latitude,
+                liveLongitude        = ld?.Longitude,
+                disruptions          = disr
+            };
+        })
+        .ToList();
+
+    return Results.Ok(new {
+        query,
+        date = dayStr,
+        trips = results
+    });
+});
+
 app.MapGet("/api/stops", (string? q, int? limit, string? country, CountryTimetableRegistry reg) => {
     if (string.IsNullOrWhiteSpace(q)) {
         return Results.Ok(Array.Empty<object>());
