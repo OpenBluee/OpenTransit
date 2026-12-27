@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import eu.openblue.transit.data.LegItem
 import eu.openblue.transit.data.OpenTransitApi
+import eu.openblue.transit.data.StopItem
 import eu.openblue.transit.data.TripExtraInfo
 import eu.openblue.transit.data.TripStopItem
 import eu.openblue.transit.service.LiveTrackingStatus
@@ -147,8 +148,32 @@ fun TripDetailScreen(
     }
     val delayAdjustedNow = effectiveNow - (effectiveDelaySec * 1000L)
 
-    val legLive = remember(baseDateStr, leg.departureTime, leg.arrivalTime, delayAdjustedNow) {
-        computeLivePosition(baseDateStr, listOf(leg.departureTime, leg.arrivalTime), delayAdjustedNow)
+    // When opened from Live Map, leg has blank times & dummy stops — populate from full tripStops once loaded
+    val effectiveDepTime = remember(leg.departureTime, tripStops) {
+        leg.departureTime.ifBlank { tripStops?.firstOrNull()?.time ?: "" }
+    }
+    val effectiveArrTime = remember(leg.arrivalTime, tripStops) {
+        leg.arrivalTime.ifBlank { tripStops?.lastOrNull()?.time ?: "" }
+    }
+    val effectiveDepStop = remember(leg.departureStop, tripStops) {
+        if (leg.departureStop.index >= 0L) leg.departureStop
+        else tripStops?.firstOrNull()?.let { StopItem(it.index, it.name, it.latitude, it.longitude, it.zoneId, it.platformCode) } ?: leg.departureStop
+    }
+    val effectiveArrStop = remember(leg.arrivalStop, tripStops) {
+        if (leg.arrivalStop.index >= 0L) leg.arrivalStop
+        else tripStops?.lastOrNull()?.let { StopItem(it.index, it.name, it.latitude, it.longitude, it.zoneId, it.platformCode) } ?: leg.arrivalStop
+    }
+    val effectiveDurationMinutes = remember(leg.durationMinutes, effectiveDepTime, effectiveArrTime, baseDateStr) {
+        if (leg.durationMinutes > 0) leg.durationMinutes
+        else {
+            val dMs = parseScheduleEpochMs(baseDateStr, effectiveDepTime)
+            val aMs = parseScheduleEpochMs(baseDateStr, effectiveArrTime)
+            if (dMs != null && aMs != null && aMs >= dMs) ((aMs - dMs) / 60_000L).toInt() else 0
+        }
+    }
+
+    val legLive = remember(baseDateStr, effectiveDepTime, effectiveArrTime, delayAdjustedNow) {
+        computeLivePosition(baseDateStr, listOf(effectiveDepTime, effectiveArrTime), delayAdjustedNow)
     }
     val fullLive = remember(
         baseDateStr,
@@ -212,31 +237,31 @@ fun TripDetailScreen(
     }
 
     fun buildTrackingPayload(): TrackedTripPayload? {
-        val depMs = parseScheduleEpochMs(baseDateStr, leg.departureTime) ?: return null
-        val arrMs = parseScheduleEpochMs(baseDateStr, leg.arrivalTime) ?: return null
+        val depMs = parseScheduleEpochMs(baseDateStr, effectiveDepTime) ?: return null
+        val arrMs = parseScheduleEpochMs(baseDateStr, effectiveArrTime) ?: return null
         val boarding = TrackedStop(
-            stopIndex = leg.departureStop.index,
-            name = leg.departureStop.name,
-            timeText = leg.departureTime,
+            stopIndex = effectiveDepStop.index,
+            name = effectiveDepStop.name,
+            timeText = effectiveDepTime,
             epochMs = depMs,
-            lat = leg.departureStop.latitude,
-            lon = leg.departureStop.longitude,
-            platformCode = leg.departureStop.platformCode
+            lat = effectiveDepStop.latitude,
+            lon = effectiveDepStop.longitude,
+            platformCode = effectiveDepStop.platformCode
         )
         val alighting = TrackedStop(
-            stopIndex = leg.arrivalStop.index,
-            name = leg.arrivalStop.name,
-            timeText = leg.arrivalTime,
+            stopIndex = effectiveArrStop.index,
+            name = effectiveArrStop.name,
+            timeText = effectiveArrTime,
             epochMs = arrMs,
-            lat = leg.arrivalStop.latitude,
-            lon = leg.arrivalStop.longitude,
-            platformCode = leg.arrivalStop.platformCode
+            lat = effectiveArrStop.latitude,
+            lon = effectiveArrStop.longitude,
+            platformCode = effectiveArrStop.platformCode
         )
 
         val rideStops = if (!tripStops.isNullOrEmpty()) {
-            val sPos = tripStops.indexOfFirst { it.index == leg.departureStop.index }
+            val sPos = tripStops.indexOfFirst { it.index == effectiveDepStop.index }
             val ePos = if (sPos >= 0) {
-                tripStops.withIndex().indexOfFirst { (i, s) -> i >= sPos && s.index == leg.arrivalStop.index }
+                tripStops.withIndex().indexOfFirst { (i, s) -> i >= sPos && s.index == effectiveArrStop.index }
             } else -1
             if (sPos >= 0 && ePos > sPos) {
                 tripStops.subList(sPos, ePos + 1).mapNotNull { st ->
@@ -454,7 +479,7 @@ fun TripDetailScreen(
                                     if (legLive.isRunning) tr("Právě jede", "Running now") else tr("Na cestě", "En route"),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = WebColors.PlatformFg
+                                    color = WebColors.Success
                                 )
                             }
                         }
@@ -493,9 +518,9 @@ fun TripDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(leg.departureTime, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                            Text(effectiveDepTime.ifBlank { "…" }, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
                             Text("→", fontSize = 16.sp, color = WebColors.TextTertiary)
-                            Text(leg.arrivalTime, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                            Text(effectiveArrTime.ifBlank { "…" }, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
                         }
                         Surface(color = WebColors.Surface2, shape = RoundedCornerShape(10.dp)) {
                             Row(
@@ -509,13 +534,13 @@ fun TripDetailScreen(
                                     tint = WebColors.TextSecondary,
                                     modifier = Modifier.size(15.dp)
                                 )
-                                Text(formatDuration(leg.durationMinutes), fontSize = 13.sp, color = WebColors.TextSecondary)
+                                Text(formatDuration(effectiveDurationMinutes), fontSize = 13.sp, color = WebColors.TextSecondary)
                             }
                         }
                     }
 
                     Text(
-                        "${leg.departureStop.name} → ${leg.arrivalStop.name}",
+                        "${effectiveDepStop.name} → ${effectiveArrStop.name}",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = WebColors.TextPrimary
@@ -597,7 +622,7 @@ fun TripDetailScreen(
                                         liveBanner,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = WebColors.PlatformFg
+                                        color = WebColors.Success
                                     )
                                 }
                                 if (trackingStatus.gpsActive) {
@@ -650,7 +675,7 @@ fun TripDetailScreen(
                                     statusText,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = WebColors.PlatformFg
+                                    color = WebColors.Success
                                 )
                             }
                         }
@@ -735,7 +760,7 @@ fun TripDetailScreen(
                                 Text(
                                     "${ev.timeText} • $tag: ${ev.stopName} ($dStr)",
                                     fontSize = 11.5.sp,
-                                    color = if (ev.eventType == "exit") WebColors.PlatformFg else WebColors.TextSecondary
+                                    color = if (ev.eventType == "exit") WebColors.Success else WebColors.TextSecondary
                                 )
                             }
                         }

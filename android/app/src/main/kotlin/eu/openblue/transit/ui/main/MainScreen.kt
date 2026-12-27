@@ -4018,7 +4018,7 @@ internal fun LegStopRowView(
         StopRowKind.DIMMED -> WebColors.TextTertiary
     }
     val nameColor = when {
-        isVehicleAtStop -> WebColors.PlatformFg
+        isVehicleAtStop -> WebColors.Success
         kind == StopRowKind.DEPARTURE || kind == StopRowKind.ARRIVAL -> WebColors.TextPrimary
         kind == StopRowKind.INTERMEDIATE -> WebColors.TextSecondary
         else -> WebColors.TextTertiary
@@ -4167,13 +4167,13 @@ internal fun LegStopRowView(
                 )
             }
             if (isVehicleAtStop) {
-                Surface(color = Color(0x2922C55E), shape = RoundedCornerShape(10.dp)) {
+                Surface(color = WebColors.Success, shape = RoundedCornerShape(10.dp)) {
                     Text(
                         tr("Teď zde", "Here now"),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = WebColors.PlatformFg,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        color = Color.Black,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
             }
