@@ -152,6 +152,29 @@ data class DelayTransferWarning(
     val alternative: DelayAlternativeInfo? = null
 )
 
+data class LiveVehicleItem(
+    val tripId: Long,
+    val date: String,
+    val line: String,
+    val routeShortName: String,
+    val shortName: String,
+    val headsign: String,
+    val routeType: Int,
+    val agencyName: String,
+    val lat: Double,
+    val lon: Double,
+    val delaySeconds: Int,
+    val delayMinutes: Int,
+    val source: String
+)
+
+data class LiveVehiclesResponse(
+    val country: String,
+    val totalWithGps: Int,
+    val totalInView: Int,
+    val vehicles: List<LiveVehicleItem>
+)
+
 data class TripInfo(
     val tripId: Long,
     val shortName: String,

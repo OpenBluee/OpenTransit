@@ -213,6 +213,99 @@ app.MapGet("/api/live-delays", (string? date, string? country, LiveDelayStore st
     });
 });
 
+app.MapGet("/api/live-vehicles", (
+    string? country,
+    double? minLat,
+    double? maxLat,
+    double? minLon,
+    double? maxLon,
+    string? mode,
+    int? limit,
+    LiveDelayStore store,
+    CountryTimetableRegistry reg
+) => {
+    string cc = string.IsNullOrWhiteSpace(country) ? "cz" : country.Trim().ToLowerInvariant();
+    int maxItems = Math.Clamp(limit ?? 350, 1, 800);
+    string modeFilter = (mode ?? "all").Trim().ToLowerInvariant();
+    bool hasBbox = minLat.HasValue && maxLat.HasValue && minLon.HasValue && maxLon.HasValue;
+
+    MetadataContext? meta = reg.TryGet(cc, out CountryDataset ds) ? ds.Context.Metadata : null;
+    IReadOnlyList<LiveDelayReport> active = store.GetActive(date: null, country: cc);
+
+    int totalWithGps = 0;
+    int totalInView = 0;
+    List<object> vehicles = new(Math.Min(maxItems, 256));
+
+    foreach (LiveDelayReport r in active) {
+        if (r.Latitude is null || r.Longitude is null) continue;
+        double lat = r.Latitude.Value;
+        double lon = r.Longitude.Value;
+        if (Math.Abs(lat) < 0.01 && Math.Abs(lon) < 0.01) continue;
+        totalWithGps++;
+
+        if (hasBbox && (lat < minLat!.Value || lat > maxLat!.Value || lon < minLon!.Value || lon > maxLon!.Value)) {
+            continue;
+        }
+
+        int routeType = 3;
+        string routeShortName = r.LineLabel ?? "";
+        string shortName = "";
+        string headsign = "";
+        string agencyName = "";
+
+        if (meta is not null && r.TripId >= 0 && r.TripId < meta.Trips.Length) {
+            TripMetadata tr = meta.GetTrip((uint)r.TripId);
+            routeType = tr.RouteType;
+            routeShortName = tr.RouteShortName;
+            shortName = tr.ShortName;
+            headsign = tr.Headsign;
+            agencyName = tr.AgencyName;
+        }
+
+        if (modeFilter != "all") {
+            bool isRail  = routeType == 2 || (routeType >= 100 && routeType <= 199);
+            bool isMetro = routeType == 1 || (routeType >= 400 && routeType <= 405);
+            bool isTram  = routeType == 0 || (routeType >= 900 && routeType <= 999);
+            bool isBus   = !isRail && !isMetro && !isTram;
+            bool ok = modeFilter switch {
+                "train" => isRail,
+                "metro" => isMetro,
+                "tram"  => isTram,
+                "bus"   => isBus,
+                _       => true
+            };
+            if (!ok) continue;
+        }
+
+        totalInView++;
+        if (vehicles.Count < maxItems) {
+            vehicles.Add(new {
+                tripId         = r.TripId,
+                date           = r.Date,
+                line           = r.LineLabel,
+                routeShortName,
+                shortName,
+                headsign,
+                routeType,
+                agencyName,
+                lat,
+                lon,
+                delaySeconds   = r.DelaySeconds,
+                delayMinutes   = r.DelayMinutes,
+                source         = r.Source,
+                updatedAtUtc   = r.UpdatedAtUtc
+            });
+        }
+    }
+
+    return Results.Ok(new {
+        country = cc,
+        totalWithGps,
+        totalInView,
+        vehicles
+    });
+});
+
 app.MapGet("/api/live-delay-events", (long? tripId, string? date, LiveDelayStore store) => {
     string? day = string.IsNullOrWhiteSpace(date) ? null : date.Trim();
     return Results.Ok(new {

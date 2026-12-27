@@ -69,6 +69,51 @@ class OpenTransitApi(
         }
     }
 
+    suspend fun fetchLiveVehicles(
+        country: String = countryCode,
+        minLat: Double? = null,
+        maxLat: Double? = null,
+        minLon: Double? = null,
+        maxLon: Double? = null,
+        mode: String = "all",
+        limit: Int = 350
+    ): LiveVehiclesResponse {
+        val sb = StringBuilder("/api/live-vehicles?country=${encode(country)}&mode=${encode(mode)}&limit=$limit")
+        if (minLat != null && maxLat != null && minLon != null && maxLon != null) {
+            sb.append("&minLat=$minLat&maxLat=$maxLat&minLon=$minLon&maxLon=$maxLon")
+        }
+        val body = getString(sb.toString())
+        val obj = JSONObject(body)
+        val arr = obj.optJSONArray("vehicles") ?: JSONArray()
+        val list = ArrayList<LiveVehicleItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val v = arr.optJSONObject(i) ?: continue
+            list.add(
+                LiveVehicleItem(
+                    tripId = v.optLong("tripId", -1L),
+                    date = v.optString("date", ""),
+                    line = v.optString("line", ""),
+                    routeShortName = v.optString("routeShortName", ""),
+                    shortName = v.optString("shortName", ""),
+                    headsign = v.optString("headsign", ""),
+                    routeType = v.optInt("routeType", 3),
+                    agencyName = v.optString("agencyName", ""),
+                    lat = v.optDouble("lat", 0.0),
+                    lon = v.optDouble("lon", 0.0),
+                    delaySeconds = v.optInt("delaySeconds", 0),
+                    delayMinutes = v.optInt("delayMinutes", 0),
+                    source = v.optString("source", "")
+                )
+            )
+        }
+        return LiveVehiclesResponse(
+            country = obj.optString("country", country),
+            totalWithGps = obj.optInt("totalWithGps", list.size),
+            totalInView = obj.optInt("totalInView", list.size),
+            vehicles = list
+        )
+    }
+
     suspend fun postLiveDelay(
         tripId: Long,
         date: String,

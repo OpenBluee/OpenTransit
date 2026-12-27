@@ -226,6 +226,14 @@ fun MainScreen(
                         .fillMaxSize()
                         .padding(innerPadding)
                 )
+            } else if (activeBottomTab == 3) {
+                LiveMapScreen(
+                    countryCode = ActiveCountryState.code,
+                    onOpenTrip = { leg -> vm.openTripDetail(leg) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
             } else {
             LazyColumn(
                 state = mainListState,
@@ -5428,6 +5436,7 @@ private fun MainBottomNavBar(
             val items = buildList {
                 add(Triple(0, tr("Vyhledat", "Search"), CoolIcons.Search))
                 add(Triple(1, tr("Plánovač", "Plan"), CoolIcons.Route))
+                add(Triple(3, tr("Mapa", "Map"), CoolIcons.Map))
                 if (hasActiveTrip) add(Triple(2, tr("Aktuální", "Live"), CoolIcons.Train))
             }
             items.forEach { (idx, label, iconRes) ->
