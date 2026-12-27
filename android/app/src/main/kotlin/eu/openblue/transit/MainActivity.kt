@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         AppLang.init(this)
+        AutoDetectController.restoreIfEnabled(this)
 
         Configuration.getInstance().apply {
             userAgentValue = packageName

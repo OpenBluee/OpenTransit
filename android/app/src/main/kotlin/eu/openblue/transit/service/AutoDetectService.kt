@@ -51,6 +51,19 @@ object AutoDetectController {
     private val _state = MutableStateFlow(AutoDetectUiState())
     val state: StateFlow<AutoDetectUiState> = _state.asStateFlow()
 
+    fun isPersistedEnabled(context: Context): Boolean =
+        context.getSharedPreferences("opentransit_prefs", Context.MODE_PRIVATE)
+            .getBoolean("auto_detect_enabled", false)
+
+    fun restoreIfEnabled(context: Context) {
+        if (_state.value.isRunning) return
+        if (!isPersistedEnabled(context)) return
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return
+        runCatching { start(context) }
+    }
+
     fun start(context: Context) {
         context.getSharedPreferences("opentransit_prefs", Context.MODE_PRIVATE)
             .edit().putBoolean("auto_detect_enabled", true).apply()
