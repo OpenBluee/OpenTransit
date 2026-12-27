@@ -3904,7 +3904,7 @@ internal fun LiveVehicleSegmentRow(
             tr("TEĎ", "NOW"),
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            color = WebColors.PlatformFg,
+            color = WebColors.Success,
             letterSpacing = 0.5.sp,
             modifier = Modifier.width(48.dp)
         )

@@ -521,7 +521,7 @@ app.MapGet("/api/trips/search", (
             LiveDelayReport? ld = liveStore.TryGet(dayStr, tid, ds.Code);
             var disr = isCz
                 ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName, tid)
-                    .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
+                    .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url, isNad = d.IsNad, nadSections = d.NadSections is null ? null : d.NadSections.Select(ns => new { from = ns.From, to = ns.To }).ToList() })
                     .ToList()
                 : [];
             return new {
@@ -771,7 +771,7 @@ app.MapGet("/api/stops/{stopIndex:long}/departures", (
             lastStop = new { index = lastStop.Index, name = lastStop.Name, latitude = lastStop.Latitude, longitude = lastStop.Longitude, zoneId = lastStop.ZoneId, platformCode = lastStop.PlatformCode },
             disruptions = isCz
                 ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName, tr.Index)
-                    .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
+                    .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url, isNad = d.IsNad, nadSections = d.NadSections is null ? null : d.NadSections.Select(ns => new { from = ns.From, to = ns.To }).ToList() })
                     .ToList()
                 : []
         });
@@ -1408,7 +1408,7 @@ app.MapGet("/api/trip-info", async (
         attributes = tr.Attributes,
         agencyName = tr.AgencyName,
         amenities = amenities.Select(a => new { icon = a.Icon, text = a.Text, isRestriction = a.IsRestriction }),
-        disruptions = disruptions.Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url }),
+        disruptions = disruptions.Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url, isNad = d.IsNad, nadSections = d.NadSections is null ? null : d.NadSections.Select(ns => new { from = ns.From, to = ns.To }).ToList() }),
         customLayout,
         reports,
         composition = composition is null ? null : new {
@@ -1821,7 +1821,7 @@ app.MapGet("/api/routes", async (
                         liveUpdatedAtUtc = liveDelay?.UpdatedAtUtc,
                         disruptions = isCz
                             ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName, tr.Value.Index)
-                                .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
+                                .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url, isNad = d.IsNad, nadSections = d.NadSections is null ? null : d.NadSections.Select(ns => new { from = ns.From, to = ns.To }).ToList() })
                                 .ToList()
                             : []
                     }
@@ -1930,7 +1930,7 @@ app.MapGet("/api/routes", async (
                                         liveLongitude = liveDelay?.Longitude,
                                         disruptions = isCz
                                             ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName, tr.Value.Index)
-                                                .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
+                                                .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url, isNad = d.IsNad, nadSections = d.NadSections is null ? null : d.NadSections.Select(ns => new { from = ns.From, to = ns.To }).ToList() })
                                                 .ToList()
                                             : []
                                     }
@@ -2077,7 +2077,7 @@ app.MapGet("/api/routes", async (
                                     liveUpdatedAtUtc = liveDelay?.UpdatedAtUtc,
                                     disruptions = isCz
                                         ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName, tr.Value.Index)
-                                            .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
+                                            .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url, isNad = d.IsNad, nadSections = d.NadSections is null ? null : d.NadSections.Select(ns => new { from = ns.From, to = ns.To }).ToList() })
                                             .ToList()
                                         : []
                                 }

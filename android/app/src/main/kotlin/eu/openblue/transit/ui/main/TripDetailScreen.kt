@@ -70,7 +70,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.geometry.Offset
 import eu.openblue.transit.data.LegItem
+import eu.openblue.transit.data.NadSectionItem
 import eu.openblue.transit.data.OpenTransitApi
 import eu.openblue.transit.data.StopItem
 import eu.openblue.transit.data.TripExtraInfo
@@ -86,6 +91,7 @@ import eu.openblue.transit.ui.theme.WebColors
 import eu.openblue.transit.ui.theme.tr
 import eu.openblue.transit.ui.theme.trStatic
 import kotlinx.coroutines.delay
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -563,6 +569,31 @@ fun TripDetailScreen(
                         if (trip?.liveDelaySeconds != null) {
                             LiveDelayPill(delaySeconds = trip.liveDelaySeconds)
                         }
+                        val allDisruptions = remember(trip?.disruptions, tripExtraInfo?.disruptions) {
+                            (trip?.disruptions.orEmpty() + tripExtraInfo?.disruptions.orEmpty()).distinctBy { it.id }
+                        }
+                        if (allDisruptions.any { it.isNad }) {
+                            Surface(color = Color(0xFFFF5514), shape = RoundedCornerShape(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(CoolIcons.Bus),
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        tr("NAD", "Replacement bus"),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
                         if (!tripStops.isNullOrEmpty()) {
                             Surface(color = WebColors.Surface2, shape = RoundedCornerShape(10.dp)) {
                                 Text(
@@ -805,6 +836,15 @@ fun TripDetailScreen(
                         } else -1
 
                         val liveStopIdx = fullLive?.atStopIndex ?: fullLive?.betweenIndex ?: -1
+                        val allNadSections = remember(trip?.disruptions, tripExtraInfo?.disruptions) {
+                            (trip?.disruptions.orEmpty() + tripExtraInfo?.disruptions.orEmpty())
+                                .filter { it.isNad }
+                                .flatMap { it.nadSections }
+                        }
+                        val nadSegments = remember(tripStops, allNadSections) {
+                            computeNadSegmentIndices(tripStops, allNadSections)
+                        }
+                        val nadOrange = Color(0xFFFF5514)
 
                         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             tripStops.forEachIndexed { idx, s ->
@@ -817,6 +857,8 @@ fun TripDetailScreen(
 
                                 val isRiddenTop = startPos >= 0 && endPos >= 0 && idx > startPos && idx <= endPos
                                 val isRiddenBottom = startPos >= 0 && endPos >= 0 && idx >= startPos && idx < endPos
+                                val isNadTop = (idx - 1) in nadSegments
+                                val isNadBottom = idx in nadSegments
 
                                 val isPassedStop = when {
                                     fullLive?.isFinished == true -> true
@@ -837,12 +879,14 @@ fun TripDetailScreen(
                                 }
 
                                 val topRailColor = when {
+                                    isNadTop -> nadOrange
                                     metroColor != null && isRiddenTop -> metroColor.copy(alpha = 0.85f)
                                     topPassed -> WebColors.Success.copy(alpha = if (isRiddenTop) 0.9f else 0.45f)
                                     isRiddenTop -> WebColors.Accent.copy(alpha = 0.65f)
                                     else -> WebColors.Surface3
                                 }
                                 val bottomRailColor = when {
+                                    isNadBottom -> nadOrange
                                     metroColor != null && isRiddenBottom -> metroColor.copy(alpha = 0.85f)
                                     bottomPassed -> WebColors.Success.copy(alpha = if (isRiddenBottom) 0.9f else 0.45f)
                                     isRiddenBottom -> WebColors.Accent.copy(alpha = 0.65f)
@@ -872,9 +916,13 @@ fun TripDetailScreen(
                                     pulseAlpha = pulseAlpha,
                                     roleBadge = roleBadge,
                                     stopFlags = s.stopFlags,
-                                    accentColor = lineAccent,
-                                    colorArrivalDot = metroColor != null
+                                    accentColor = if (isNadTop || isNadBottom) nadOrange else lineAccent,
+                                    colorArrivalDot = metroColor != null || isNadTop || isNadBottom
                                 )
+
+                                if (isNadBottom && idx < tripStops.lastIndex) {
+                                    NadBusSegmentRow(accentColor = nadOrange)
+                                }
 
                                 if (fullLive?.isRunning == true && fullLive.betweenIndex == idx && idx < tripStops.lastIndex) {
                                     val nextStop = tripStops[idx + 1]
@@ -1141,6 +1189,122 @@ private fun buildTrackedLiveCountdownBanner(
                 trStatic(
                     "Sledováno • Další: ${nextStop.name} za ${fmt(diffNext)}",
                     "Tracking • Next: ${nextStop.name} in ${fmt(diffNext)}"
+                )
+            }
+        }
+    }
+}
+
+private fun normalizeStationForNad(raw: String): String {
+    val lowered = raw.trim().lowercase(Locale.ROOT)
+        .replace("hlavní nádraží", "hl n")
+        .replace("hlavni nadrazi", "hl n")
+        .replace("hl. n.", "hl n")
+        .replace("hl.n.", "hl n")
+        .replace("nádraží", "")
+        .replace("nadrazi", "")
+    val nfd = Normalizer.normalize(lowered, Normalizer.Form.NFD)
+    val sb = StringBuilder(nfd.length)
+    for (ch in nfd) {
+        if (Character.getType(ch) != Character.NON_SPACING_MARK.toInt()) {
+            sb.append(if (ch.isLetterOrDigit()) ch else ' ')
+        }
+    }
+    return sb.toString().replace(Regex("\\s+"), " ").trim()
+}
+
+private fun findStopIndexForNad(stops: List<TripStopItem>, stationQuery: String): Int {
+    val q = normalizeStationForNad(stationQuery)
+    if (q.isEmpty()) return -1
+    // Exact normalized match first
+    val exact = stops.indexOfFirst { normalizeStationForNad(it.name) == q }
+    if (exact >= 0) return exact
+    // Prefix / containment match (e.g. "hradec kralove" matches "hradec kralove hl n",
+    // while preferring exact station over "hradec kralove slezske predmesti")
+    val qWithoutHl = q.removeSuffix(" hl n").trim()
+    val hlMatch = stops.indexOfFirst {
+        val n = normalizeStationForNad(it.name)
+        n == "$qWithoutHl hl n" || n == qWithoutHl
+    }
+    if (hlMatch >= 0) return hlMatch
+    return stops.indexOfFirst {
+        val n = normalizeStationForNad(it.name)
+        n.startsWith(q) || q.startsWith(n)
+    }
+}
+
+private fun computeNadSegmentIndices(
+    stops: List<TripStopItem>,
+    sections: List<NadSectionItem>
+): Set<Int> {
+    if (stops.size < 2 || sections.isEmpty()) return emptySet()
+    val segs = HashSet<Int>()
+    for (sec in sections) {
+        val iA = findStopIndexForNad(stops, sec.from)
+        val iB = findStopIndexForNad(stops, sec.to)
+        if (iA >= 0 && iB >= 0 && iA != iB) {
+            val lo = minOf(iA, iB)
+            val hi = maxOf(iA, iB)
+            for (k in lo until hi) segs.add(k)
+        }
+    }
+    return segs
+}
+
+@Composable
+private fun NadBusSegmentRow(accentColor: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "NAD",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = accentColor,
+            letterSpacing = 0.5.sp,
+            modifier = Modifier.width(48.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .fillMaxHeight()
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                drawLine(
+                    color = accentColor,
+                    start = Offset(cx, 0f),
+                    end = Offset(cx, size.height),
+                    strokeWidth = 3.dp.toPx()
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            color = accentColor,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.padding(vertical = 3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Icon(
+                    painter = painterResource(CoolIcons.Bus),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = tr("Náhradní autobus (NAD)", "Replacement bus (NAD)"),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
                 )
             }
         }

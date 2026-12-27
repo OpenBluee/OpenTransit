@@ -8,13 +8,17 @@ using OpenTransit.Core;
 
 namespace OpenTransit.Api;
 
+public sealed record NadSection(string From, string To);
+
 public sealed record DisruptionInfo(
     string  Id,
     string  Title,
     string  Description,
     string  Severity, // "warning" | "severe"
     string  Source,
-    string? Url
+    string? Url,
+    bool    IsNad = false,
+    List<NadSection>? NadSections = null
 );
 
 /// <summary>
@@ -243,13 +247,38 @@ public sealed class DisruptionService : BackgroundService {
                         desc.Append($"{od} – {doStr}".Trim(' ', '–'));
                     }
 
+                    bool isNad = false;
+                    if (item.TryGetProperty("Icons", out JsonElement icEl) && icEl.ValueKind == JsonValueKind.Array) {
+                        foreach (JsonElement ic in icEl.EnumerateArray()) {
+                            string ik = ic.TryGetProperty("Ikona", out var ikp) && ikp.ValueKind == JsonValueKind.String ? (ikp.GetString() ?? "") : "";
+                            string tp = ic.TryGetProperty("Type", out var tpp) && tpp.ValueKind == JsonValueKind.String ? (tpp.GetString() ?? "") : "";
+                            if (ik.Contains("bus", StringComparison.OrdinalIgnoreCase) || tp.Contains("autobus", StringComparison.OrdinalIgnoreCase)) {
+                                isNad = true;
+                            }
+                        }
+                    }
+                    if (!isNad && (pricina.Contains("autobus", StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(pricina, @"\bNAD\b"))) {
+                        isNad = true;
+                    }
+                    List<NadSection>? nadSections = null;
+                    if (isNad && useky.Count > 0) {
+                        nadSections = [ ];
+                        foreach (string u in useky) {
+                            var pair = ExtractSectionEndpoints(u);
+                            if (pair is not null) nadSections.Add(pair);
+                        }
+                        if (nadSections.Count == 0) nadSections = null;
+                    }
+
                     DisruptionInfo info = new(
                         $"cd:{id}",
                         title,
                         desc.ToString(),
                         severity,
                         "ČD / SŽ",
-                        fullUrl
+                        fullUrl,
+                        isNad,
+                        nadSections
                     );
 
                     lock (allEntries) allEntries.Add(new DisruptionEntry(info, useky));
@@ -355,13 +384,27 @@ public sealed class DisruptionService : BackgroundService {
                              || desc.Contains("srážk", StringComparison.OrdinalIgnoreCase)
                              || desc.Contains("zastaven", StringComparison.OrdinalIgnoreCase);
 
+                bool isNad = fullText.Contains("náhradní autobus", StringComparison.OrdinalIgnoreCase)
+                          || fullText.Contains("nahrazeny autobus", StringComparison.OrdinalIgnoreCase)
+                          || Regex.IsMatch(fullText, @"\bNAD\b");
+                List<NadSection>? nadSections = null;
+                if (isNad) {
+                    Match secM = Regex.Match(fullText, @"v\s+úseku\s+([^\.\n]+?)(?:\s+je\b|\s+jsou\b|\s+budou\b|\s+dojde\b|\.|,|$)", RegexOptions.IgnoreCase);
+                    if (secM.Success) {
+                        NadSection? pair = ExtractSectionEndpoints(secM.Groups[1].Value);
+                        if (pair is not null) nadSections = [ pair ];
+                    }
+                }
+
                 DisruptionInfo info = new(
                     $"iredo:{idx}:{title.GetHashCode():X}",
                     title,
                     desc,
                     isSevere ? "severe" : "warning",
                     "IREDO",
-                    href ?? IredoUrl
+                    href ?? IredoUrl,
+                    isNad,
+                    nadSections
                 );
 
                 // Extract mentioned line numbers (e.g. "linky V2", "linka 401", "V21", "R14")
@@ -418,6 +461,26 @@ public sealed class DisruptionService : BackgroundService {
         url = e.Info.Url,
         source = e.Info.Source
     }).ToList();
+
+    static NadSection? ExtractSectionEndpoints(string usek) {
+        if (string.IsNullOrWhiteSpace(usek)) return null;
+        string clean = usek;
+        int colon = clean.IndexOf(':');
+        if (colon >= 0) clean = clean[(colon + 1)..].Trim();
+        clean = Regex.Replace(clean, @"^úsek\s+", "", RegexOptions.IgnoreCase).Trim();
+        // Split on en-dash/em-dash first; if none, split on first " - " (preserving e.g. "Hradec Králové - Slezské předměstí")
+        string[] parts = Regex.Split(clean, @"\s+[–—]\s+");
+        if (parts.Length < 2) {
+            int dashIdx = clean.IndexOf(" - ", StringComparison.Ordinal);
+            if (dashIdx > 0) {
+                parts = [ clean[..dashIdx].Trim(), clean[(dashIdx + 3)..].Trim() ];
+            }
+        }
+        if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[0]) && !string.IsNullOrWhiteSpace(parts[1])) {
+            return new NadSection(parts[0].Trim(), parts[1].Trim());
+        }
+        return null;
+    }
 
     static string StripHtml(string s) {
         string noTags = Regex.Replace(s, "<[^>]+>", " ");

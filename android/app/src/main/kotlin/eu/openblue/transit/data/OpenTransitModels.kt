@@ -58,13 +58,20 @@ data class TripStopItem(
     val stopFlags: Int = 0
 )
 
+data class NadSectionItem(
+    val from: String,
+    val to: String
+)
+
 data class DisruptionItem(
     val id: String,
     val title: String,
     val description: String = "",
     val severity: String = "warning",
     val source: String = "PID",
-    val url: String? = null
+    val url: String? = null,
+    val isNad: Boolean = false,
+    val nadSections: List<NadSectionItem> = emptyList()
 )
 
 data class TripAmenityItem(

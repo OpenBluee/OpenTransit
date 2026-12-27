@@ -19,6 +19,37 @@ class OpenTransitApi(
 
     private fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
 
+    private fun parseDisruptions(arr: JSONArray?): List<DisruptionItem> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val list = ArrayList<DisruptionItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val d = arr.optJSONObject(i) ?: continue
+            val nsArr = d.optJSONArray("nadSections")
+            val nadSections = if (nsArr != null && nsArr.length() > 0) {
+                List(nsArr.length()) { j ->
+                    val ns = nsArr.optJSONObject(j)
+                    NadSectionItem(
+                        from = ns?.optString("from", "") ?: "",
+                        to = ns?.optString("to", "") ?: ""
+                    )
+                }.filter { it.from.isNotBlank() && it.to.isNotBlank() }
+            } else emptyList()
+            list.add(
+                DisruptionItem(
+                    id = d.optString("id", ""),
+                    title = d.optString("title", ""),
+                    description = d.optString("description", ""),
+                    severity = d.optString("severity", "warning"),
+                    source = d.optString("source", "PID"),
+                    url = d.optString("url", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                    isNad = d.optBoolean("isNad", false),
+                    nadSections = nadSections
+                )
+            )
+        }
+        return list
+    }
+
     suspend fun createSharedTrip(jsonBody: String): String? = withContext(Dispatchers.IO) {
         val url = URL("$baseUrl/api/shared-trips")
         val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -85,23 +116,7 @@ class OpenTransitApi(
             val t = arr.optJSONObject(i) ?: continue
             val fs = t.optJSONObject("firstStop")
             val ls = t.optJSONObject("lastStop")
-            val disrArr = t.optJSONArray("disruptions")
-            val disrList = mutableListOf<DisruptionItem>()
-            if (disrArr != null) {
-                for (j in 0 until disrArr.length()) {
-                    val d = disrArr.optJSONObject(j) ?: continue
-                    disrList.add(
-                        DisruptionItem(
-                            id = d.optString("id", ""),
-                            title = d.optString("title", ""),
-                            description = d.optString("description", ""),
-                            severity = d.optString("severity", "warning"),
-                            source = d.optString("source", ""),
-                            url = d.optString("url", "").ifBlank { null }
-                        )
-                    )
-                }
-            }
+            val disrList = parseDisruptions(t.optJSONArray("disruptions"))
             list.add(
                 TripSearchItem(
                     tripId = t.optLong("tripId", -1L),
@@ -332,19 +347,7 @@ class OpenTransitApi(
                         platformCode = s.optString("platformCode", "")
                     )
                 },
-                disruptions = o.optJSONArray("disruptions")?.let { arr ->
-                    List(arr.length()) { di ->
-                        val d = arr.getJSONObject(di)
-                        DisruptionItem(
-                            id = d.optString("id", ""),
-                            title = d.optString("title", ""),
-                            description = d.optString("description", ""),
-                            severity = d.optString("severity", "warning"),
-                            source = d.optString("source", "PID"),
-                            url = d.optString("url", "").takeIf { s -> s.isNotEmpty() && s != "null" }
-                        )
-                    }
-                } ?: emptyList()
+                disruptions = parseDisruptions(o.optJSONArray("disruptions"))
             )
         }
         return DepartureBoardResponse(
@@ -534,20 +537,7 @@ class OpenTransitApi(
                 )
             }.filter { it.text.isNotBlank() }
         } else emptyList()
-        val dArr = obj.optJSONArray("disruptions")
-        val disruptions = if (dArr != null) {
-            List(dArr.length()) { i ->
-                val d = dArr.getJSONObject(i)
-                DisruptionItem(
-                    id = d.optString("id", ""),
-                    title = d.optString("title", ""),
-                    description = d.optString("description", ""),
-                    severity = d.optString("severity", "warning"),
-                    source = d.optString("source", "PID"),
-                    url = d.optString("url", "").takeIf { s -> s.isNotEmpty() && s != "null" }
-                )
-            }.filter { it.title.isNotBlank() }
-        } else emptyList()
+        val disruptions = parseDisruptions(obj.optJSONArray("disruptions")).filter { it.title.isNotBlank() }
         val compObj = obj.optJSONObject("composition")
         val composition = if (compObj != null) {
             val carsArr = compObj.optJSONArray("cars")
@@ -839,19 +829,7 @@ class OpenTransitApi(
                         liveLatitude = if (it.has("liveLatitude") && !it.isNull("liveLatitude")) it.getDouble("liveLatitude") else null,
                         liveLongitude = if (it.has("liveLongitude") && !it.isNull("liveLongitude")) it.getDouble("liveLongitude") else null,
                         attributes = it.optInt("attributes", if (it.optBoolean("wheelchairAccessible", false)) 1 else 0),
-                        disruptions = it.optJSONArray("disruptions")?.let { arr ->
-                            List(arr.length()) { di ->
-                                val d = arr.getJSONObject(di)
-                                DisruptionItem(
-                                    id = d.optString("id", ""),
-                                    title = d.optString("title", ""),
-                                    description = d.optString("description", ""),
-                                    severity = d.optString("severity", "warning"),
-                                    source = d.optString("source", "PID"),
-                                    url = d.optString("url", "").takeIf { s -> s.isNotEmpty() && s != "null" }
-                                )
-                            }
-                        } ?: emptyList()
+                        disruptions = parseDisruptions(it.optJSONArray("disruptions"))
                     )
                 }
             )
