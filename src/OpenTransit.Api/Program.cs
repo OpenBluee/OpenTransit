@@ -333,6 +333,18 @@ app.MapGet("/api/live-vehicles", (
                 else hi = mid;
             }
 
+            (double MinLat, double MaxLat, double MinLon, double MaxLon) countryBounds = cc switch {
+                "cz" => (48.40, 51.20, 11.90, 19.00),
+                "sk" => (47.60, 49.75, 16.70, 22.70),
+                "nl" => (50.60, 53.70,  3.20,  7.40),
+                "ch" => (45.70, 47.95,  5.80, 10.65),
+                "lu" => (49.30, 50.30,  5.60,  6.70),
+                "dk" => (54.40, 57.90,  7.90, 15.30),
+                "ee" => (57.40, 59.80, 21.60, 28.40),
+                "ie" => (51.30, 55.55, -10.70, -5.30),
+                _    => (-90.0, 90.0, -180.0, 180.0)
+            };
+
             for (int i = lo; i < conns.Length; i++) {
                 ref readonly Connection c = ref conns[i];
                 if (c.DepartureTime > nowMinInt) break;
@@ -351,6 +363,12 @@ app.MapGet("/api/live-vehicles", (
                 double frac = Math.Clamp((nowMinExact - c.DepartureTime) / span, 0.0, 1.0);
                 double lat  = sFrom.Latitude  + (sTo.Latitude  - sFrom.Latitude)  * frac;
                 double lon  = sFrom.Longitude + (sTo.Longitude - sFrom.Longitude) * frac;
+
+                // Keep only vehicles currently inside (or just across the border of) the selected country
+                if (lat < countryBounds.MinLat || lat > countryBounds.MaxLat ||
+                    lon < countryBounds.MinLon || lon > countryBounds.MaxLon) {
+                    continue;
+                }
 
                 totalWithGps++;
                 if (hasBbox && (lat < minLat!.Value || lat > maxLat!.Value || lon < minLon!.Value || lon > maxLon!.Value)) {
