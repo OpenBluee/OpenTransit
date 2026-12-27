@@ -235,6 +235,22 @@ app.MapGet("/api/live-vehicles", (
     int totalWithGps = 0;
     int totalInView = 0;
     List<object> vehicles = new(Math.Min(maxItems, 256));
+    HashSet<long> seenTrips = new();
+
+    static bool MatchesMode(int routeType, string modeFilter) {
+        if (modeFilter == "all") return true;
+        bool isRail  = routeType == 2 || (routeType >= 100 && routeType <= 199);
+        bool isMetro = routeType == 1 || (routeType >= 400 && routeType <= 405);
+        bool isTram  = routeType == 0 || (routeType >= 900 && routeType <= 999);
+        bool isBus   = !isRail && !isMetro && !isTram;
+        return modeFilter switch {
+            "train" => isRail,
+            "metro" => isMetro,
+            "tram"  => isTram,
+            "bus"   => isBus,
+            _       => true
+        };
+    }
 
     foreach (LiveDelayReport r in active) {
         if (r.Latitude is null || r.Longitude is null) continue;
@@ -262,21 +278,9 @@ app.MapGet("/api/live-vehicles", (
             agencyName = tr.AgencyName;
         }
 
-        if (modeFilter != "all") {
-            bool isRail  = routeType == 2 || (routeType >= 100 && routeType <= 199);
-            bool isMetro = routeType == 1 || (routeType >= 400 && routeType <= 405);
-            bool isTram  = routeType == 0 || (routeType >= 900 && routeType <= 999);
-            bool isBus   = !isRail && !isMetro && !isTram;
-            bool ok = modeFilter switch {
-                "train" => isRail,
-                "metro" => isMetro,
-                "tram"  => isTram,
-                "bus"   => isBus,
-                _       => true
-            };
-            if (!ok) continue;
-        }
+        if (!MatchesMode(routeType, modeFilter)) continue;
 
+        seenTrips.Add(r.TripId);
         totalInView++;
         if (vehicles.Count < maxItems) {
             vehicles.Add(new {
@@ -295,6 +299,88 @@ app.MapGet("/api/live-vehicles", (
                 source         = r.Source,
                 updatedAtUtc   = r.UpdatedAtUtc
             });
+        }
+    }
+
+    // For countries without full live GPS feeds (e.g. CH, LU, DK, IE, or regional buses in SK/EE/NL),
+    // interpolate currently-running scheduled trips along their active segment so every country is alive on the Map.
+    if (cc != "cz" && totalWithGps < 200 && reg.TryGet(cc, out CountryDataset fallbackDs) && fallbackDs.Context.Metadata is not null) {
+        TimeZoneInfo countryTz = cc switch {
+            "ie" => TimeZoneInfo.TryFindSystemTimeZoneById("Europe/Dublin", out var tzIe) ? tzIe : TimeZoneInfo.Utc,
+            "ee" => TimeZoneInfo.TryFindSystemTimeZoneById("Europe/Tallinn", out var tzEe) ? tzEe : TimeZoneInfo.Utc,
+            _    => TimeZoneInfo.TryFindSystemTimeZoneById("Europe/Prague", out var tzCe) ? tzCe : TimeZoneInfo.Utc
+        };
+        DateTime nowLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, countryTz);
+        DateTime baseDate = new(fallbackDs.Context.Header.BaseDateUtcTicks, DateTimeKind.Utc);
+        int dayOffset = (nowLocal.Date - baseDate.Date).Days;
+        if (dayOffset is >= 0 and < 64) {
+            ulong dayBit = 1UL << dayOffset;
+            string dayStr = nowLocal.Date.ToString("yyyy-MM-dd");
+            double nowMinExact = nowLocal.Hour * 60.0 + nowLocal.Minute + nowLocal.Second / 60.0;
+            int nowMinInt = (int)nowMinExact;
+
+            ReadOnlySpan<Connection> conns = fallbackDs.Context.Connections.Span;
+            ReadOnlySpan<ulong> tripMasks = fallbackDs.Context.TripMasks.Span;
+            ReadOnlySpan<Stop> stopsSpan = fallbackDs.Context.Stops.Span;
+            MetadataContext fMeta = fallbackDs.Context.Metadata;
+
+            // Binary search first connection with DepartureTime >= nowMinInt - 180
+            int lo = 0, hi = conns.Length;
+            int minSearchDep = Math.Max(0, nowMinInt - 180);
+            while (lo < hi) {
+                int mid = (lo + hi) >> 1;
+                if (conns[mid].DepartureTime < minSearchDep) lo = mid + 1;
+                else hi = mid;
+            }
+
+            for (int i = lo; i < conns.Length; i++) {
+                ref readonly Connection c = ref conns[i];
+                if (c.DepartureTime > nowMinInt) break;
+                if (c.ArrivalTime < nowMinInt) continue;
+                int tid = (int)c.TripId;
+                if ((uint)tid >= (uint)tripMasks.Length || (tripMasks[tid] & dayBit) == 0) continue;
+                if (!seenTrips.Add(tid)) continue;
+
+                if (c.DepartureStopId >= stopsSpan.Length || c.ArrivalStopId >= stopsSpan.Length) continue;
+                Stop sFrom = stopsSpan[(int)c.DepartureStopId];
+                Stop sTo   = stopsSpan[(int)c.ArrivalStopId];
+                if ((Math.Abs(sFrom.Latitude) < 0.01f && Math.Abs(sFrom.Longitude) < 0.01f) ||
+                    (Math.Abs(sTo.Latitude) < 0.01f && Math.Abs(sTo.Longitude) < 0.01f)) continue;
+
+                double span = Math.Max(1.0, c.ArrivalTime - c.DepartureTime);
+                double frac = Math.Clamp((nowMinExact - c.DepartureTime) / span, 0.0, 1.0);
+                double lat  = sFrom.Latitude  + (sTo.Latitude  - sFrom.Latitude)  * frac;
+                double lon  = sFrom.Longitude + (sTo.Longitude - sFrom.Longitude) * frac;
+
+                totalWithGps++;
+                if (hasBbox && (lat < minLat!.Value || lat > maxLat!.Value || lon < minLon!.Value || lon > maxLon!.Value)) {
+                    continue;
+                }
+
+                TripMetadata tr = fMeta.GetTrip((uint)tid);
+                if (!MatchesMode(tr.RouteType, modeFilter)) continue;
+
+                LiveDelayReport? delayRep = store.TryGet(dayStr, tid, cc);
+                totalInView++;
+                if (vehicles.Count < maxItems) {
+                    vehicles.Add(new {
+                        tripId         = (long)tid,
+                        date           = dayStr,
+                        line           = !string.IsNullOrEmpty(tr.RouteShortName) ? tr.RouteShortName : tr.ShortName,
+                        routeShortName = tr.RouteShortName,
+                        shortName      = tr.ShortName,
+                        headsign       = tr.Headsign,
+                        routeType      = tr.RouteType,
+                        agencyName     = tr.AgencyName,
+                        lat,
+                        lon,
+                        delaySeconds   = delayRep?.DelaySeconds ?? 0,
+                        delayMinutes   = delayRep?.DelayMinutes ?? 0,
+                        source         = delayRep?.Source ?? "schedule",
+                        updatedAtUtc   = DateTime.UtcNow
+                    });
+                }
+            }
         }
     }
 

@@ -20,7 +20,10 @@ public sealed class RealtimeFeedService(
     const string IdsJmkRtUrl   = "https://kordis-jmk.cz/gtfs/gtfsReal.dat";
     const string NlTripUrl     = "https://gtfs.ovapi.nl/nl/tripUpdates.pb";
     const string NlTrainUrl    = "https://gtfs.ovapi.nl/nl/trainUpdates.pb";
+    const string NlPosUrl      = "https://gtfs.ovapi.nl/nl/vehiclePositions.pb";
     const string SkZsrTripUrl  = "https://jbb.ghsq.de/gtfs/zsr/TripUpdates";
+    const string SkZsrPosUrl   = "https://jbb.ghsq.de/gtfs/zsr/VehiclePositions";
+    const string EeElronPosUrl = "https://jbb.ghsq.de/gtfs/elron/VehiclePositions";
     const string ChTripUrl     = "https://api.opentransportdata.swiss/la/gtfs-rt";
     const string IeTripUrl     = "https://api.nationaltransport.ie/gtfsr/v2/TripUpdates";
 
@@ -175,6 +178,7 @@ public sealed class RealtimeFeedService(
         // Build direct GtfsTripId -> TripIndex maps for active international GTFS-RT countries
         BuildDirectTripIdMap("nl");
         BuildDirectTripIdMap("sk");
+        BuildDirectTripIdMap("ee");
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENTRANSIT_CH_RT_API_KEY"))) {
             BuildDirectTripIdMap("ch");
         }
@@ -223,20 +227,26 @@ public sealed class RealtimeFeedService(
 
         await Task.WhenAll(tCzptt, tPid, tJdf, tIdzk, tIdsJmk, tNlTrip, tNlTrain, tSkZsr, tCh, tIe);
 
+        // Enrich international countries with live GPS VehiclePositions (SK ZSR, NL OVapi, EE Elron)
+        Task<int> tSkPos = PollDirectVehiclePositionsAsync(http, "sk", SkZsrPosUrl,   "zsr-sk",   ct);
+        Task<int> tNlPos = PollDirectVehiclePositionsAsync(http, "nl", NlPosUrl,      "ovapi-nl", ct);
+        Task<int> tEePos = PollDirectVehiclePositionsAsync(http, "ee", EeElronPosUrl, "elron-ee", ct);
+        await Task.WhenAll(tSkPos, tNlPos, tEePos);
+
         LastCzpttMatched  = await tCzptt;
         LastPidMatched    = await tPid;
         LastJdfMatched    = await tJdf;
         LastIdzkMatched   = await tIdzk;
         LastIdsJmkMatched = await tIdsJmk;
-        LastNlMatched     = (await tNlTrip) + (await tNlTrain);
-        LastSkMatched     = await tSkZsr;
+        LastNlMatched     = (await tNlTrip) + (await tNlTrain) + (await tNlPos);
+        LastSkMatched     = Math.Max(await tSkZsr, await tSkPos);
         LastChMatched     = await tCh;
         LastIeMatched     = await tIe;
         LastPollUtc       = DateTime.UtcNow;
 
         logger.LogInformation(
-            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}, IDZK={Idzk}, IDSJMK={IdsJmk}, NL={Nl}, SK={Sk}, CH={Ch}, IE={Ie}",
-            LastCzpttMatched, LastPidMatched, LastJdfMatched, LastIdzkMatched, LastIdsJmkMatched, LastNlMatched, LastSkMatched, LastChMatched, LastIeMatched);
+            "Realtime poll complete: CZPTT={Czptt}, PID={Pid}, JDF={Jdf}, IDZK={Idzk}, IDSJMK={IdsJmk}, NL={Nl}, SK={Sk}, EE={Ee}, CH={Ch}, IE={Ie}",
+            LastCzpttMatched, LastPidMatched, LastJdfMatched, LastIdzkMatched, LastIdsJmkMatched, LastNlMatched, LastSkMatched, await tEePos, LastChMatched, LastIeMatched);
     }
 
     async Task<int> PollDirectGtfsRtAsync(
@@ -300,6 +310,60 @@ public sealed class RealtimeFeedService(
                 Source:       sourceName,
                 Country:      countryCode
             ));
+            matched++;
+        }
+
+        return matched;
+    }
+
+    async Task<int> PollDirectVehiclePositionsAsync(
+        HttpClient http,
+        string countryCode,
+        string url,
+        string sourceName,
+        CancellationToken ct
+    ) {
+        if (!_gtfsTripIdMaps.TryGetValue(countryCode, out Dictionary<string, uint>? tripMap)) return 0;
+        if (!registry.TryGet(countryCode, out CountryDataset ds) || ds.Context.Metadata is null) return 0;
+
+        byte[]? bytes = await FetchBytesSafeAsync(http, url, ct);
+        if (bytes is null || bytes.Length == 0) return 0;
+
+        RtFeedResult feed = GtfsRtReader.Parse(bytes);
+        MetadataContext meta = ds.Context.Metadata;
+        DateTime nowLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, PragueTz);
+        string defaultDay = nowLocal.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        int matched = 0;
+
+        foreach (RtVehiclePosition vp in feed.VehiclePositions) {
+            if (string.IsNullOrEmpty(vp.TripId)) continue;
+            if (Math.Abs(vp.Latitude) < 0.01f && Math.Abs(vp.Longitude) < 0.01f) continue;
+            if (!tripMap.TryGetValue(vp.TripId, out uint tid)) continue;
+
+            string dayStr = defaultDay;
+            TripMetadata tr = meta.GetTrip(tid);
+            string lineLabel = !string.IsNullOrEmpty(tr.RouteShortName) ? tr.RouteShortName : tr.ShortName;
+
+            LiveDelayReport? existing = store.TryGet(dayStr, tid, countryCode);
+            if (existing is not null) {
+                store.UpsertFeed(existing with { Latitude = vp.Latitude, Longitude = vp.Longitude, UpdatedAtUtc = DateTime.UtcNow });
+            } else {
+                store.UpsertFeed(new LiveDelayReport(
+                    TripId:       tid,
+                    Date:         dayStr,
+                    LineLabel:    lineLabel,
+                    StopIndex:    0,
+                    StopName:     tr.Headsign ?? "",
+                    EventType:    "feed",
+                    DelaySeconds: 0,
+                    DelayMinutes: 0,
+                    Latitude:     vp.Latitude,
+                    Longitude:    vp.Longitude,
+                    UpdatedAtUtc: DateTime.UtcNow,
+                    Source:       sourceName,
+                    Country:      countryCode
+                ));
+            }
             matched++;
         }
 
