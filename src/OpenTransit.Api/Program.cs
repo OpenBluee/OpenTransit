@@ -613,7 +613,7 @@ app.MapGet("/api/stops/{stopIndex:long}/departures", (
             firstStop = new { index = firstStop.Index, name = firstStop.Name, latitude = firstStop.Latitude, longitude = firstStop.Longitude, zoneId = firstStop.ZoneId, platformCode = firstStop.PlatformCode },
             lastStop = new { index = lastStop.Index, name = lastStop.Name, latitude = lastStop.Latitude, longitude = lastStop.Longitude, zoneId = lastStop.ZoneId, platformCode = lastStop.PlatformCode },
             disruptions = isCz
-                ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName)
+                ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName, tr.Index)
                     .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
                     .ToList()
                 : []
@@ -1227,7 +1227,7 @@ app.MapGet("/api/trip-info", async (
         ? await trainAmenities.GetTrainAmenitiesAsync(tr.ShortName, tr.RouteShortName, tr.RouteType, ct)
         : [ ];
     List<DisruptionInfo> disruptions = isCz
-        ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName)
+        ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName, tr.Index)
         : [ ];
     TrainCompositionInfo? composition = TrainCompositionService.BuildComposition(tr, amenities, isCz, dataset.Code);
 
@@ -1663,7 +1663,7 @@ app.MapGet("/api/routes", async (
                         liveLongitude = liveDelay?.Longitude,
                         liveUpdatedAtUtc = liveDelay?.UpdatedAtUtc,
                         disruptions = isCz
-                            ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName)
+                            ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName, tr.Value.Index)
                                 .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
                                 .ToList()
                             : []
@@ -1772,7 +1772,7 @@ app.MapGet("/api/routes", async (
                                         liveLatitude = liveDelay?.Latitude,
                                         liveLongitude = liveDelay?.Longitude,
                                         disruptions = isCz
-                                            ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName)
+                                            ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName, tr.Value.Index)
                                                 .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
                                                 .ToList()
                                             : []
@@ -1919,7 +1919,7 @@ app.MapGet("/api/routes", async (
                                     liveLongitude = liveDelay?.Longitude,
                                     liveUpdatedAtUtc = liveDelay?.UpdatedAtUtc,
                                     disruptions = isCz
-                                        ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName)
+                                        ? disruptionsSvc.GetForTrip(tr.Value.RouteShortName, tr.Value.ShortName, tr.Value.AgencyName, tr.Value.Index)
                                             .Select(d => new { id = d.Id, title = d.Title, description = d.Description, severity = d.Severity, source = d.Source, url = d.Url })
                                             .ToList()
                                         : []
