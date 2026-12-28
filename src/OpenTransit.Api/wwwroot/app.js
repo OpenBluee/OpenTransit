@@ -2164,6 +2164,24 @@ function renderPricingModalContent(journey) {
                         <option value="1"${cdClass === '1' ? ' selected' : ''}>${escapeHtml(t('class_1'))}</option>
                     </select>
                 </div>
+                ${(() => {
+                    const isAndroid = /android/i.test(navigator.userAgent || '');
+                    const cdWebUrl = currentLang === 'en' ? 'https://www.cd.cz/en/spojeni-a-jizdenka/' : 'https://www.cd.cz/spojeni-a-jizdenka/';
+                    const cdHref = isAndroid
+                        ? `intent://#Intent;package=cz.cd.mujvlak;S.browser_fallback_url=${encodeURIComponent(cdWebUrl)};end`
+                        : cdWebUrl;
+                    const cdBtnLabel = isAndroid
+                        ? (currentLang === 'en' ? 'Buy in Můj vlak / cd.cz' : 'Koupit v Můj vlak / cd.cz')
+                        : (currentLang === 'en' ? 'Buy ticket on cd.cz' : 'Koupit jízdenku na cd.cz');
+                    return `
+                        <div style="margin-top:8px">
+                            <a href="${cdHref}" ${isAndroid ? '' : 'target="_blank" rel="noopener noreferrer"'} class="btn-primary" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;text-decoration:none;border-radius:8px;background:#008cff;border-color:#008cff;color:#ffffff">
+                                <span>${escapeHtml(cdBtnLabel)}</span>
+                                <svg class="icon" aria-hidden="true" style="width:14px;height:14px"><use href="coolicons.svg#ci-chevron_right"></use></svg>
+                            </a>
+                        </div>
+                    `;
+                })()}
             </div>
         `;
     }

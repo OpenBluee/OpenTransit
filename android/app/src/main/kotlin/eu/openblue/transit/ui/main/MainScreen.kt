@@ -4883,20 +4883,74 @@ private fun PricingDialog(
                                         rightLabel = "Platnost: ",
                                         rightValue = cd.validity,
                                         classRow = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            val cdCtx = LocalContext.current
+                                            val mujVlakInstalled = remember(cdCtx) {
+                                                cdCtx.packageManager.getLaunchIntentForPackage("cz.cd.mujvlak") != null ||
+                                                    cdCtx.packageManager.getLaunchIntentForPackage("cz.cd.mujvlak.an") != null
+                                            }
+                                            val cdWebUrl = tr(
+                                                "https://www.cd.cz/spojeni-a-jizdenka/",
+                                                "https://www.cd.cz/en/spojeni-a-jizdenka/"
+                                            )
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Text(tr("Třída:", "Class:"), fontSize = 12.sp, color = WebColors.TextSecondary)
-                                                WebSelectField(
-                                                    label = null,
-                                                    selectedLabel = if (selectedCdClass == "1") tr("1. třída", "1st class") else tr("2. třída", "2nd class"),
-                                                    options = listOf("2" to tr("2. třída", "2nd class"), "1" to tr("1. třída", "1st class")),
-                                                    onSelect = onSelectCdClass,
-                                                    height = 34.dp,
-                                                    bgColor = Color(0xFF16181D),
-                                                    modifier = Modifier.width(150.dp)
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(tr("Třída:", "Class:"), fontSize = 12.sp, color = WebColors.TextSecondary)
+                                                    WebSelectField(
+                                                        label = null,
+                                                        selectedLabel = if (selectedCdClass == "1") tr("1. třída", "1st class") else tr("2. třída", "2nd class"),
+                                                        options = listOf("2" to tr("2. třída", "2nd class"), "1" to tr("1. třída", "1st class")),
+                                                        onSelect = onSelectCdClass,
+                                                        height = 34.dp,
+                                                        bgColor = Color(0xFF16181D),
+                                                        modifier = Modifier.width(150.dp)
+                                                    )
+                                                }
+                                                Surface(
+                                                    color = WebColors.CdBg,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier.clickable {
+                                                        val launch = cdCtx.packageManager.getLaunchIntentForPackage("cz.cd.mujvlak")
+                                                            ?: cdCtx.packageManager.getLaunchIntentForPackage("cz.cd.mujvlak.an")
+                                                        if (launch != null) {
+                                                            runCatching { cdCtx.startActivity(launch) }
+                                                        } else {
+                                                            runCatching {
+                                                                cdCtx.startActivity(
+                                                                    android.content.Intent(
+                                                                        android.content.Intent.ACTION_VIEW,
+                                                                        android.net.Uri.parse(cdWebUrl)
+                                                                    )
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            if (mujVlakInstalled) tr("Koupit v aplikaci Můj vlak", "Buy in Můj vlak app")
+                                                            else tr("Koupit jízdenku na cd.cz", "Buy ticket on cd.cz"),
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = WebColors.CdFg
+                                                        )
+                                                        Icon(
+                                                            painter = painterResource(CoolIcons.ChevronRight),
+                                                            contentDescription = null,
+                                                            tint = WebColors.CdFg,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     )
