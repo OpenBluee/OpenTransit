@@ -162,6 +162,8 @@ fun MainScreen(
 
     val mainListState = rememberLazyListState()
     val context = LocalContext.current
+    val legalPrefs = remember(context) { context.getSharedPreferences("opentransit_prefs", android.content.Context.MODE_PRIVATE) }
+    var legalAccepted by remember(legalPrefs) { mutableStateOf(legalPrefs.getInt("legal_accepted_version", 0) >= 1) }
     val activeConnectionInfo = state.activeConnectionInfo
     val activeDetail = state.activeTripDetail
     val autoDetectState by AutoDetectController.state.collectAsState()
@@ -336,21 +338,63 @@ fun MainScreen(
                 }
 
                 item {
-                    Row(
+                    val legalCtx = LocalContext.current
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("OpenTransit • ", fontSize = 12.sp, color = WebColors.TextTertiary)
-                        Image(
-                            painter = painterResource(id = R.drawable.openblue_logo),
-                            contentDescription = "OpenBlue",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text("OpenBlue", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = WebColors.TextSecondary)
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("OpenTransit • ", fontSize = 12.sp, color = WebColors.TextTertiary)
+                            Image(
+                                painter = painterResource(id = R.drawable.openblue_logo),
+                                contentDescription = "OpenBlue",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("OpenBlue", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = WebColors.TextSecondary)
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                tr("ZOOÚ", "Privacy"),
+                                fontSize = 11.5.sp,
+                                color = WebColors.TextTertiary,
+                                modifier = Modifier.clickable {
+                                    runCatching {
+                                        legalCtx.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://transit.open-blue.eu/privacy")
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                            Text("·", fontSize = 11.5.sp, color = WebColors.TextTertiary)
+                            Text(
+                                tr("Podmínky", "Terms"),
+                                fontSize = 11.5.sp,
+                                color = WebColors.TextTertiary,
+                                modifier = Modifier.clickable {
+                                    runCatching {
+                                        legalCtx.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://transit.open-blue.eu/terms")
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -469,6 +513,13 @@ fun MainScreen(
                 state = state,
                 vm = vm,
                 onFinish = vm::completeOnboarding
+            )
+        } else if (!legalAccepted) {
+            LegalConsentDialog(
+                onAccept = {
+                    legalPrefs.edit().putInt("legal_accepted_version", 1).apply()
+                    legalAccepted = true
+                }
             )
         }
 
@@ -2953,6 +3004,189 @@ private fun WebSecondaryButton(
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
             Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = WebColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun LegalConsentDialog(
+    onAccept: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var privacyChecked by remember { mutableStateOf(false) }
+    var termsChecked by remember { mutableStateOf(false) }
+    val canContinue = privacyChecked && termsChecked
+
+    fun openUrl(url: String) {
+        runCatching {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }
+    }
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Surface(
+            color = WebColors.Surface1,
+            border = BorderStroke(1.dp, WebColors.BorderStrong),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Signature OpenBlue top bar
+                Row(modifier = Modifier.fillMaxWidth().height(3.dp)) {
+                    Box(modifier = Modifier.weight(0.72f).fillMaxHeight().background(WebColors.Accent))
+                    Box(modifier = Modifier.weight(0.28f).fillMaxHeight().background(WebColors.Orange))
+                }
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_app_logo),
+                            contentDescription = "OpenTransit",
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column {
+                            Text(
+                                tr("Zásady a podmínky používání", "Privacy & Terms of Service"),
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WebColors.TextPrimary
+                            )
+                            Text(
+                                tr("Před pokračováním prosím potvrď oba dokumenty", "Please accept both documents to continue"),
+                                fontSize = 12.5.sp,
+                                color = WebColors.TextSecondary
+                            )
+                        }
+                    }
+
+                    // Checkbox 1: Privacy Policy (ZOOÚ)
+                    Surface(
+                        color = WebColors.Surface2,
+                        border = BorderStroke(1.dp, if (privacyChecked) WebColors.Accent else WebColors.Border),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { privacyChecked = !privacyChecked }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Checkbox(
+                                checked = privacyChecked,
+                                onCheckedChange = { privacyChecked = it },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = WebColors.Accent,
+                                    uncheckedColor = WebColors.TextTertiary,
+                                    checkmarkColor = Color.White
+                                )
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    tr(
+                                        "Seznámil(a) jsem se se Zásadami ochrany osobních údajů (ZOOÚ).",
+                                        "I have read the Privacy Policy."
+                                    ),
+                                    fontSize = 13.sp,
+                                    color = WebColors.TextPrimary
+                                )
+                                Text(
+                                    tr("Přečíst ZOOÚ →", "Read Privacy Policy →"),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF4D80FF),
+                                    modifier = Modifier.clickable { openUrl("https://transit.open-blue.eu/privacy") }
+                                )
+                            }
+                        }
+                    }
+
+                    // Checkbox 2: Terms of Service (ToS)
+                    Surface(
+                        color = WebColors.Surface2,
+                        border = BorderStroke(1.dp, if (termsChecked) WebColors.Accent else WebColors.Border),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { termsChecked = !termsChecked }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Checkbox(
+                                checked = termsChecked,
+                                onCheckedChange = { termsChecked = it },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = WebColors.Accent,
+                                    uncheckedColor = WebColors.TextTertiary,
+                                    checkmarkColor = Color.White
+                                )
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    tr(
+                                        "Souhlasím s Podmínkami používání (ToS) aplikace OpenTransit.",
+                                        "I agree to the OpenTransit Terms of Service."
+                                    ),
+                                    fontSize = 13.sp,
+                                    color = WebColors.TextPrimary
+                                )
+                                Text(
+                                    tr("Přečíst podmínky →", "Read Terms of Service →"),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF4D80FF),
+                                    modifier = Modifier.clickable { openUrl("https://transit.open-blue.eu/terms") }
+                                )
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = onAccept,
+                        enabled = canContinue,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = WebColors.Accent,
+                            contentColor = Color.White,
+                            disabledContainerColor = WebColors.Surface3,
+                            disabledContentColor = WebColors.TextTertiary
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    ) {
+                        Text(
+                            tr("Pokračovat", "Continue"),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         }
     }
 }

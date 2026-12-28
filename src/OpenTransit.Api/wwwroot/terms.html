@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Podmínky používání | OpenTransit</title>
+  <meta name="description" content="Podmínky používání (Terms of Service) pro webovou a mobilní aplikaci OpenTransit." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0044ff" />
+  <link rel="canonical" href="https://transit.open-blue.eu/terms" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0e0e10;
+      --surface: #151518;
+      --surface-2: #1c1c21;
+      --border: #25252c;
+      --border-strong: #32323c;
+      --text: #f3f3f6;
+      --text-2: #b4b4c2;
+      --text-3: #838392;
+      --blue: #0044ff;
+      --blue-bright: #4d80ff;
+      --orange: #ff5514;
+      --max-w: 860px;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .brand-bar {
+      height: 3px;
+      background: linear-gradient(90deg, var(--blue) 0%, var(--blue) 72%, var(--orange) 72%, var(--orange) 100%);
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(14, 14, 16, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 750;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+    .brand img { width: 22px; height: 22px; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+    .nav-link {
+      color: var(--text-2);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .nav-link:hover { color: var(--text); border-color: var(--border-strong); }
+    .lang-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .lang-btn:hover { background: var(--surface-2); }
+    main {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 36px 24px 56px;
+    }
+    .doc-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 32px;
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .updated {
+      color: var(--text-3);
+      font-size: 13px;
+      margin-bottom: 24px;
+    }
+    h2 {
+      font-size: 18px;
+      font-weight: 750;
+      margin-top: 28px;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+    p, li { color: var(--text-2); font-size: 14.5px; margin-bottom: 10px; }
+    ul { padding-left: 22px; margin-bottom: 12px; }
+    strong { color: var(--text); }
+    a { color: var(--blue-bright); }
+    code {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .footer {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text-3);
+    }
+    .footer a { color: var(--text-2); text-decoration: none; }
+    .footer a:hover { color: var(--text); }
+    .sep { margin: 0 6px; color: var(--border-strong); }
+    .hidden { display: none; }
+    @media (max-width: 640px) {
+      .doc-card { padding: 20px; }
+      h1 { font-size: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="brand-bar"></div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <img src="/logo.svg" alt="OpenTransit" />
+        <span>OpenTransit</span>
+      </a>
+      <div class="topbar-actions">
+        <a class="nav-link" href="/privacy" id="nav-privacy">Ochrana soukromí</a>
+        <a class="nav-link" href="/" id="nav-app">Zpět do aplikace</a>
+        <button type="button" class="lang-btn" id="lang-toggle">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <article class="doc-card" id="doc-cs">
+      <h1>Podmínky používání (ToS)</h1>
+      <div class="updated">Poslední aktualizace: 28. prosince 2026</div>
+
+      <p>Používáním webové aplikace <strong>OpenTransit</strong> (<code>https://transit.open-blue.eu</code>), mobilní aplikace <strong>OpenTransit pro Android</strong> nebo veřejného API OpenTransit souhlasíte s následujícími podmínkami.</p>
+
+      <h2>1. Povaha služby</h2>
+      <p>OpenTransit je bezplatný, nezávislý open-source nástroj pro vyhledávání spojení veřejné dopravy, sledování zpoždění a živých poloh, orientační výpočet jízdného a prohlížení plánků vozidel. Služba je poskytována <strong>„tak jak je“ („as is“)</strong> bez záruky nepřetržité dostupnosti.</p>
+
+      <h2>2. Informativní charakter dat a vyloučení odpovědnosti</h2>
+      <ul>
+        <li>Veškeré jízdní řády, odhadovaná i živá zpoždění, výluky, mimořádnosti, ceny jízdného (včetně IREDO, PID, IDS JMK, IDOL, ČD, RegioJet, FlixBus) a řazení či plánky vozidel mají <strong>výhradně informativní charakter</strong>.</li>
+        <li>Data pocházejí z veřejných zdrojů dopravců, organizátorů dopravy a komunitních hlášení, nad jejichž úplností a aktuálností nemá provozovatel plnou kontrolu.</li>
+        <li><strong>Rozhodující jsou vždy oficiální jízdní řády, tarify, pokyny dopravce a informace na zastávkách či ve vozidle.</strong></li>
+        <li>Provozovatel nenese odpovědnost za zmeškané spoje, nesprávně zakoupenou jízdenku, pokuty při přepravní kontrole ani jiné přímé či nepřímé škody vzniklé použitím OpenTransit.</li>
+      </ul>
+
+      <h2>3. Komunitní hlášení a sdílený obsah</h2>
+      <p>Při zasílání hlášení cestujících nebo sdílení naplánovaných cest se zavazujete, že:</p>
+      <ul>
+        <li>nebudete úmyslně zadávat nepravdivá, zavádějící nebo spamová hlášení,</li>
+        <li>nebudete vkládat nezákonný, urážlivý, vulgární obsah ani cizí osobní údaje,</li>
+        <li>nebudete narušovat fungování služby.</li>
+      </ul>
+      <p>Odesláním hlášení udělujete provozovateli bezplatnou, nevýhradní licenci k jeho zobrazení ostatním uživatelům v rámci OpenTransit. Provozovatel si vyhrazuje právo jakýkoli nevhodný nebo chybný příspěvek bez předchozího upozornění upravit či odstranit.</p>
+
+      <h2>4. Používání veřejného API a ochrana serveru</h2>
+      <ul>
+        <li>Veřejná instance na <code>transit.open-blue.eu</code> je určena pro běžné osobní používání prostřednictvím webu a oficiální aplikace OpenTransit.</li>
+        <li>Není dovoleno přetěžovat server automatizovaným hromadným stahováním (scrapingem), boty ani pokusy o obcházení omezení. Pro vlastní projekty či vysokou zátěž si můžete zdarma spustit vlastní instanci (self-hosting) ze zdrojového kódu na GitHubu.</li>
+      </ul>
+
+      <h2>5. Externí odkazy a aplikace třetích stran</h2>
+      <p>OpenTransit obsahuje odkazy na weby a aplikace třetích stran (např. nákup jízdenek FlixBus, otevření aplikace IREDO nebo Google Play). Za obsah, dostupnost a smluvní podmínky těchto služeb třetích stran neneseme odpovědnost.</p>
+
+      <h2>6. Duševní vlastnictví a open-source licence</h2>
+      <p>Zdrojový kód OpenTransit je zveřejněn jako open-source na <a href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">github.com/OpenBluee/OpenTransit</a> a jeho použití se řídí licencí uvedenou v repozitáři. Ochranné známky a loga dopravců (ČD, RegioJet, FlixBus, PID, IREDO aj.) patří jejich příslušným vlastníkům a slouží výhradně k identifikaci dopravních spojení.</p>
+
+      <h2>7. Rozhodné právo a kontakt</h2>
+      <p>Tyto podmínky se řídí právním řádem <strong>České republiky</strong>. Případné dotazy, připomínky nebo žádosti o odstranění obsahu zasílejte na <a href="mailto:tadeas.nosek@open-blue.eu">tadeas.nosek@open-blue.eu</a>.</p>
+    </article>
+
+    <article class="doc-card hidden" id="doc-en">
+      <h1>Terms of Service</h1>
+      <div class="updated">Last updated: December 28, 2026</div>
+
+      <p>By using the <strong>OpenTransit</strong> web application (<code>https://transit.open-blue.eu</code>), the <strong>OpenTransit Android app</strong>, or the public OpenTransit API, you agree to the following terms.</p>
+
+      <h2>1. Nature of the Service</h2>
+      <p>OpenTransit is a free, independent open-source tool for public transit routing, delay and live vehicle tracking, estimated fare calculation, and viewing vehicle layouts. The service is provided <strong>"as is"</strong> without warranty of uninterrupted availability.</p>
+
+      <h2>2. Informational Data &amp; Disclaimer of Liability</h2>
+      <ul>
+        <li>All timetables, estimated and live delays, disruptions, fares (including IREDO, PID, IDS JMK, IDOL, ČD, RegioJet, FlixBus), and vehicle compositions/layouts are provided <strong>for informational purposes only</strong>.</li>
+        <li>Data is sourced from public carrier/authority feeds and community reports whose completeness and accuracy are outside our direct control.</li>
+        <li><strong>Official carrier timetables, tariffs, onboard announcements, and station signage always take precedence.</strong></li>
+        <li>The operator is not liable for missed connections, incorrectly purchased tickets, fare inspection fines, or any direct or indirect damages arising from use of OpenTransit.</li>
+      </ul>
+
+      <h2>3. Community Reports &amp; Shared Content</h2>
+      <p>When submitting passenger reports or sharing planned trips, you agree not to:</p>
+      <ul>
+        <li>intentionally submit false, misleading, or spam reports,</li>
+        <li>post unlawful, abusive, or offensive content or other people's personal data,</li>
+        <li>disrupt the operation of the service.</li>
+      </ul>
+      <p>By submitting a report, you grant the operator a free, non-exclusive license to display it to other OpenTransit users. We reserve the right to moderate or remove any inappropriate or inaccurate content without notice.</p>
+
+      <h2>4. Fair Use of the Public API</h2>
+      <ul>
+        <li>The public instance at <code>transit.open-blue.eu</code> is intended for normal personal use via the website and official OpenTransit app.</li>
+        <li>Automated bulk scraping, abusive bots, or bypassing limits is prohibited. For custom projects or heavy workloads, you are welcome to self-host your own instance from our GitHub repository.</li>
+      </ul>
+
+      <h2>5. Third-Party Links and Apps</h2>
+      <p>OpenTransit links to third-party websites and apps (e.g., FlixBus ticket booking, IREDO app, Google Play). We are not responsible for their content, availability, or terms.</p>
+
+      <h2>6. Intellectual Property &amp; Open-Source License</h2>
+      <p>OpenTransit source code is published on <a href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">github.com/OpenBluee/OpenTransit</a> under the license specified in the repository. Carrier trademarks and logos belong to their respective owners and are used solely to identify transit services.</p>
+
+      <h2>7. Governing Law &amp; Contact</h2>
+      <p>These terms are governed by the laws of the <strong>Czech Republic</strong>. For questions or takedown requests, contact <a href="mailto:tadeas.nosek@open-blue.eu">tadeas.nosek@open-blue.eu</a>.</p>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <div>OpenTransit <span class="sep">|</span> OpenBlue</div>
+    <div>
+      <a href="/">OpenTransit</a>
+      <span class="sep">|</span>
+      <a href="/about">About</a>
+      <span class="sep">|</span>
+      <a href="/privacy" id="footer-privacy">Ochrana soukromí</a>
+      <span class="sep">|</span>
+      <a href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const btn = document.getElementById('lang-toggle');
+      const cs = document.getElementById('doc-cs');
+      const en = document.getElementById('doc-en');
+      const navPrivacy = document.getElementById('nav-privacy');
+      const navApp = document.getElementById('nav-app');
+      const footerPrivacy = document.getElementById('footer-privacy');
+      let lang = localStorage.getItem('opentransit_lang') === 'en' ? 'en' : 'cs';
+      function apply() {
+        document.documentElement.lang = lang;
+        cs.classList.toggle('hidden', lang !== 'cs');
+        en.classList.toggle('hidden', lang !== 'en');
+        btn.textContent = lang === 'cs' ? 'EN' : 'CS';
+        document.title = lang === 'cs' ? 'Podmínky používání | OpenTransit' : 'Terms of Service | OpenTransit';
+        navPrivacy.textContent = lang === 'cs' ? 'Ochrana soukromí' : 'Privacy Policy';
+        navApp.textContent = lang === 'cs' ? 'Zpět do aplikace' : 'Back to app';
+        footerPrivacy.textContent = lang === 'cs' ? 'Ochrana soukromí' : 'Privacy';
+      }
+      btn.addEventListener('click', () => {
+        lang = lang === 'cs' ? 'en' : 'cs';
+        localStorage.setItem('opentransit_lang', lang);
+        apply();
+      });
+      apply();
+    })();
+  </script>
+</body>
+</html>
+

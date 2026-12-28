@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zásady ochrany osobních údajů | OpenTransit</title>
+  <meta name="description" content="Zásady ochrany osobních údajů (ZOOÚ / GDPR) pro webovou a mobilní aplikaci OpenTransit." />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0044ff" />
+  <link rel="canonical" href="https://transit.open-blue.eu/privacy" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0e0e10;
+      --surface: #151518;
+      --surface-2: #1c1c21;
+      --border: #25252c;
+      --border-strong: #32323c;
+      --text: #f3f3f6;
+      --text-2: #b4b4c2;
+      --text-3: #838392;
+      --blue: #0044ff;
+      --blue-bright: #4d80ff;
+      --orange: #ff5514;
+      --max-w: 860px;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .brand-bar {
+      height: 3px;
+      background: linear-gradient(90deg, var(--blue) 0%, var(--blue) 72%, var(--orange) 72%, var(--orange) 100%);
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(14, 14, 16, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 750;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+    .brand img { width: 22px; height: 22px; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+    .nav-link {
+      color: var(--text-2);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .nav-link:hover { color: var(--text); border-color: var(--border-strong); }
+    .lang-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .lang-btn:hover { background: var(--surface-2); }
+    main {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 36px 24px 56px;
+    }
+    .doc-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 32px;
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .updated {
+      color: var(--text-3);
+      font-size: 13px;
+      margin-bottom: 24px;
+    }
+    h2 {
+      font-size: 18px;
+      font-weight: 750;
+      margin-top: 28px;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+    h3 {
+      font-size: 15px;
+      font-weight: 700;
+      margin-top: 18px;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+    p, li { color: var(--text-2); font-size: 14.5px; margin-bottom: 10px; }
+    ul { padding-left: 22px; margin-bottom: 12px; }
+    strong { color: var(--text); }
+    a { color: var(--blue-bright); }
+    code {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .footer {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text-3);
+    }
+    .footer a { color: var(--text-2); text-decoration: none; }
+    .footer a:hover { color: var(--text); }
+    .sep { margin: 0 6px; color: var(--border-strong); }
+    .hidden { display: none; }
+    @media (max-width: 640px) {
+      .doc-card { padding: 20px; }
+      h1 { font-size: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="brand-bar"></div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <img src="/logo.svg" alt="OpenTransit" />
+        <span>OpenTransit</span>
+      </a>
+      <div class="topbar-actions">
+        <a class="nav-link" href="/terms" id="nav-terms">Podmínky používání</a>
+        <a class="nav-link" href="/" id="nav-app">Zpět do aplikace</a>
+        <button type="button" class="lang-btn" id="lang-toggle">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <article class="doc-card" id="doc-cs">
+      <h1>Zásady ochrany osobních údajů (ZOOÚ)</h1>
+      <div class="updated">Poslední aktualizace: 28. prosince 2026</div>
+
+      <h2>1. Správce osobních údajů</h2>
+      <p>Provozovatelem webové aplikace <strong>OpenTransit</strong> (<code>https://transit.open-blue.eu</code>), jejího veřejného API a mobilní aplikace <strong>OpenTransit pro Android</strong> je:</p>
+      <ul>
+        <li><strong>Provozovatel:</strong> Tadeáš Nosek (OpenBlue)</li>
+        <li><strong>Kontaktní e-mail:</strong> <a href="mailto:tadeas.nosek@open-blue.eu">tadeas.nosek@open-blue.eu</a></li>
+        <li><strong>Zdrojový kód:</strong> <a href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">github.com/OpenBluee/OpenTransit</a></li>
+      </ul>
+
+      <h2>2. Jaké údaje zpracováváme a proč</h2>
+      <p>OpenTransit je navržen s důrazem na soukromí. <strong>Nevyžaduje registraci ani uživatelský účet, neobsahuje reklamy a nepoužívá reklamní ani analytické sledovací cookies třetích stran.</strong></p>
+
+      <h3>2.1 Technické a provozní údaje (server a Cloudflare)</h3>
+      <p>Při používání webu, aplikace nebo API se automaticky zpracovávají běžné technické údaje nutné pro vyřízení požadavku a ochranu proti útokům (DDoS): IP adresa, čas požadavku, typ prohlížeče/aplikace (<code>User-Agent</code>) a požadovaná URL.</p>
+      <ul>
+        <li><strong>Právní základ:</strong> oprávněný zájem správce na zabezpečení a provozu služby (čl. 6 odst. 1 písm. f) GDPR).</li>
+        <li><strong>Zpracovatel:</strong> Cloudflare, Inc. (ochrana sítě a reverzní proxy).</li>
+      </ul>
+
+      <h3>2.2 Poloha zařízení (GPS) — pouze se souhlasem</h3>
+      <p>OpenTransit využívá polohu zařízení pouze tehdy, pokud k tomu udělíte oprávnění:</p>
+      <ul>
+        <li><strong>Poloha při používání (popředí):</strong> slouží k vyhledání nejbližších zastávek, zobrazení vaší pozice na mapě a rozpoznání spoje, kterým jedete. Souřadnice se odešlou na server OpenTransit pouze pro vyřízení dotazu a <strong>neukládají se</strong> s vazbou na vaši osobu.</li>
+        <li><strong>Poloha na pozadí a anonymní živé sledování (volitelné — opt-in):</strong> pokud při prvním spuštění nebo v nastavení aplikace výslovně povolíte automatickou detekci jízdy či přispívání GPS polohou, aplikace odešle na server anonymní údaje o poloze a zpoždění spoje (ID spoje, souřadnice, zpoždění v sekundách, nejbližší zastávka). Tyto údaje slouží k zobrazení aktuální polohy vozidel ostatním cestujícím, <strong>nejsou svázány s žádným účtem ani trvalým identifikátorem zařízení</strong> a po ukončení spoje se automaticky zahazují.</li>
+        <li><strong>Právní základ:</strong> váš souhlas (čl. 6 odst. 1 písm. a) GDPR), který můžete kdykoli odvolat v nastavení aplikace nebo v oprávněních systému Android.</li>
+      </ul>
+
+      <h3>2.3 Komunitní hlášení a sdílené cesty</h3>
+      <p>Pokud dobrovolně využijete některou z následujících funkcí:</p>
+      <ul>
+        <li><strong>Hlášení cestujících</strong> (např. obsazenost, zpoždění, mimořádnost, revizor, volitelná poznámka): obsah hlášení se uloží na server OpenTransit a zobrazí ostatním cestujícím na daném spoji. Hlášení mají omezenou platnost a automaticky expirují.</li>
+        <li><strong>Sdílení naplánované cesty:</strong> pokud v plánovači cesty kliknete na sdílení, vybrané úseky cesty se uloží na server pod náhodným odkazem, aby je bylo možné otevřít na jiném zařízení.</li>
+        <li>Do poznámek ani názvů nevkládejte osobní údaje (své ani cizí).</li>
+        <li><strong>Právní základ:</strong> oprávněný zájem na poskytování funkce, kterou uživatel aktivně vyvolal (čl. 6 odst. 1 písm. f) GDPR).</li>
+      </ul>
+
+      <h3>2.4 Údaje uložené pouze lokálně ve vašem zařízení</h3>
+      <p>Následující údaje se ukládají <strong>výhradně lokálně</strong> v prohlížeči (<code>localStorage</code>) nebo v aplikaci Android (<code>SharedPreferences</code> / lokální úložiště) a na server OpenTransit se neodesílají:</p>
+      <ul>
+        <li>uložené zastávky „Domov“ a „Práce / škola“, historie vyhledávání a připnuté spoje,</li>
+        <li>zvolená země, jazyk, věkový profil pro výpočet jízdného a filtry vyhledávání,</li>
+        <li>stažené offline jízdní řády a nastavení aplikace.</li>
+      </ul>
+
+      <h3>2.5 Služby třetích stran</h3>
+      <ul>
+        <li><strong>Mapové podklady:</strong> při otevření mapy stahuje prohlížeč nebo aplikace mapové dlaždice přímo ze serverů poskytovatelů map (např. OpenStreetMap / CARTO / Leaflet). Tito poskytovatelé mohou vidět vaši IP adresu dle vlastních zásad ochrany soukromí.</li>
+        <li><strong>Dopravní a tarifní data:</strong> server OpenTransit stahuje veřejná data jízdních řádů, živých poloh, výluk a jízdného (např. CIS JŘ, PID/Golemio, OREDO/IREDO, IDOL, IDS JMK, IDZK, ČD, RegioJet, FlixBus, bikesharingové GBFS feedy a národní GTFS feedy podporovaných zemí). Tyto dotazy provádí náš server, nikoli přímo vaše zařízení — s výjimkou situace, kdy sami kliknete na externí odkaz (např. nákup jízdenky FlixBus, otevření aplikace IREDO nebo Google Play).</li>
+      </ul>
+
+      <h2>3. Doba uchovávání údajů</h2>
+      <ul>
+        <li><strong>Provozní logy:</strong> po nezbytně nutnou dobu pro diagnostiku a zabezpečení (obvykle max. 14–30 dní).</li>
+        <li><strong>Živá poloha / zpoždění spoje:</strong> pouze dočasně v paměti po dobu jízdy spoje.</li>
+        <li><strong>Komunitní hlášení:</strong> do automatické expirace po skončení spoje / události.</li>
+        <li><strong>Sdílené cesty:</strong> po dobu provozu služby nebo do jejich smazání.</li>
+      </ul>
+
+      <h2>4. Vaše práva podle GDPR</h2>
+      <p>Podle nařízení EU 2016/679 (GDPR) máte právo požadovat informace o tom, jaké vaše osobní údaje zpracováváme, požadovat jejich opravu nebo výmaz, kdykoli odvolat souhlas se zpracováním polohy a podat stížnost u dozorového úřadu — v ČR u <a href="https://uoou.gov.cz" target="_blank" rel="noopener noreferrer">Úřadu pro ochranu osobních údajů</a>.</p>
+      <p>S dotazy nebo žádostmi se obraťte na <a href="mailto:tadeas.nosek@open-blue.eu">tadeas.nosek@open-blue.eu</a>.</p>
+
+      <h2>5. Změny těchto zásad</h2>
+      <p>Tyto zásady můžeme aktualizovat při přidání nových funkcí nebo změně legislativy. Aktuální verze je vždy dostupná na této stránce s datem poslední aktualizace.</p>
+    </article>
+
+    <article class="doc-card hidden" id="doc-en">
+      <h1>Privacy Policy</h1>
+      <div class="updated">Last updated: December 28, 2026</div>
+
+      <h2>1. Data Controller</h2>
+      <p>The operator of the <strong>OpenTransit</strong> web application (<code>https://transit.open-blue.eu</code>), its public API, and the <strong>OpenTransit Android app</strong> is:</p>
+      <ul>
+        <li><strong>Operator:</strong> Tadeáš Nosek (OpenBlue)</li>
+        <li><strong>Contact email:</strong> <a href="mailto:tadeas.nosek@open-blue.eu">tadeas.nosek@open-blue.eu</a></li>
+        <li><strong>Source code:</strong> <a href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">github.com/OpenBluee/OpenTransit</a></li>
+      </ul>
+
+      <h2>2. What Data We Process and Why</h2>
+      <p>OpenTransit is built with privacy first. <strong>No registration or user account is required, there are no ads, and we do not use third-party advertising or analytics tracking cookies.</strong></p>
+
+      <h3>2.1 Technical and Server Logs (Server &amp; Cloudflare)</h3>
+      <p>When using the website, app, or API, standard technical request metadata is processed to deliver responses and protect against abuse (DDoS): IP address, timestamp, browser/app <code>User-Agent</code>, and requested URL.</p>
+      <ul>
+        <li><strong>Legal basis:</strong> legitimate interest in operating and securing the service (Art. 6(1)(f) GDPR).</li>
+        <li><strong>Processor:</strong> Cloudflare, Inc. (network security and reverse proxy).</li>
+      </ul>
+
+      <h3>2.2 Device Location (GPS) — Only With Your Consent</h3>
+      <p>OpenTransit only accesses device location if you grant permission:</p>
+      <ul>
+        <li><strong>Foreground location:</strong> used to find nearby stops, show your position on the map, and match the transit trip you are riding. Coordinates are sent solely to fulfill the query and are <strong>not stored</strong> with any link to your identity.</li>
+        <li><strong>Background location &amp; anonymous live tracking (optional opt-in):</strong> if you explicitly enable automatic ride detection or live GPS contributions during onboarding or in settings, the app sends anonymous vehicle position and delay pings (trip ID, coordinates, delay in seconds, nearest stop). These pings help show live vehicle positions to other passengers, <strong>are never linked to an account or persistent device identifier</strong>, and are discarded automatically once the trip ends.</li>
+        <li><strong>Legal basis:</strong> your consent (Art. 6(1)(a) GDPR), which you may revoke at any time in app settings or Android permissions.</li>
+      </ul>
+
+      <h3>2.3 Community Reports and Shared Trips</h3>
+      <ul>
+        <li><strong>Passenger reports</strong> (e.g., crowding, delay, disruption, ticket inspector, optional note): stored on the OpenTransit server and displayed to other riders on that trip. Reports expire automatically.</li>
+        <li><strong>Shared planned trips:</strong> when you choose to share a planned trip, the selected legs are stored on the server under a random link so it can be opened on another device.</li>
+        <li>Please do not include personal data (yours or others') in notes or trip titles.</li>
+        <li><strong>Legal basis:</strong> legitimate interest in providing the feature requested by the user (Art. 6(1)(f) GDPR).</li>
+      </ul>
+
+      <h3>2.4 Data Stored Locally on Your Device Only</h3>
+      <p>The following preferences are stored <strong>exclusively on your device</strong> (<code>localStorage</code> / Android <code>SharedPreferences</code>) and are never sent to our servers: saved Home/Work stops, recent searches, pinned trips, selected country, language, passenger age profile, search filters, and downloaded offline timetables.</p>
+
+      <h3>2.5 Third-Party Services</h3>
+      <ul>
+        <li><strong>Map tiles:</strong> when viewing a map, your browser or app loads map tiles directly from map providers (e.g., OpenStreetMap / CARTO / Leaflet), who may receive your IP address under their own privacy policies.</li>
+        <li><strong>Transit &amp; fare feeds:</strong> the OpenTransit server fetches public timetables, live delays, disruptions, and fares (e.g., CIS JŘ, PID/Golemio, OREDO/IREDO, IDOL, IDS JMK, IDZK, ČD, RegioJet, FlixBus, bikeshare GBFS feeds, and national GTFS feeds) server-side — except when you click an external link (such as booking on FlixBus, opening the IREDO app, or Google Play).</li>
+      </ul>
+
+      <h2>3. Data Retention</h2>
+      <ul>
+        <li><strong>Server logs:</strong> kept only as long as needed for diagnostics and security (typically 14–30 days max).</li>
+        <li><strong>Live vehicle position / delay pings:</strong> held temporarily in memory only while the trip is active.</li>
+        <li><strong>Community reports:</strong> removed automatically upon expiration.</li>
+        <li><strong>Shared trips:</strong> kept while the service operates or until deleted.</li>
+      </ul>
+
+      <h2>4. Your Rights Under GDPR</h2>
+      <p>Under EU Regulation 2016/679 (GDPR), you have the right to request access, rectification, or erasure of your data, withdraw location consent at any time, and lodge a complaint with a supervisory authority (in Czechia, <a href="https://uoou.gov.cz" target="_blank" rel="noopener noreferrer">ÚOOÚ</a>).</p>
+      <p>For any requests or questions, contact <a href="mailto:tadeas.nosek@open-blue.eu">tadeas.nosek@open-blue.eu</a>.</p>
+
+      <h2>5. Changes to This Policy</h2>
+      <p>We may update this policy as features evolve. The current version is always available on this page with the updated date.</p>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <div>OpenTransit <span class="sep">|</span> OpenBlue</div>
+    <div>
+      <a href="/">OpenTransit</a>
+      <span class="sep">|</span>
+      <a href="/about">About</a>
+      <span class="sep">|</span>
+      <a href="/terms" id="footer-terms">Podmínky</a>
+      <span class="sep">|</span>
+      <a href="https://github.com/OpenBluee/OpenTransit" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const btn = document.getElementById('lang-toggle');
+      const cs = document.getElementById('doc-cs');
+      const en = document.getElementById('doc-en');
+      const navTerms = document.getElementById('nav-terms');
+      const navApp = document.getElementById('nav-app');
+      const footerTerms = document.getElementById('footer-terms');
+      let lang = localStorage.getItem('opentransit_lang') === 'en' ? 'en' : 'cs';
+      function apply() {
+        document.documentElement.lang = lang;
+        cs.classList.toggle('hidden', lang !== 'cs');
+        en.classList.toggle('hidden', lang !== 'en');
+        btn.textContent = lang === 'cs' ? 'EN' : 'CS';
+        document.title = lang === 'cs' ? 'Zásady ochrany osobních údajů | OpenTransit' : 'Privacy Policy | OpenTransit';
+        navTerms.textContent = lang === 'cs' ? 'Podmínky používání' : 'Terms of Service';
+        navApp.textContent = lang === 'cs' ? 'Zpět do aplikace' : 'Back to app';
+        footerTerms.textContent = lang === 'cs' ? 'Podmínky' : 'Terms';
+      }
+      btn.addEventListener('click', () => {
+        lang = lang === 'cs' ? 'en' : 'cs';
+        localStorage.setItem('opentransit_lang', lang);
+        apply();
+      });
+      apply();
+    })();
+  </script>
+</body>
+</html>
+

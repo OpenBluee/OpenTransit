@@ -1138,6 +1138,18 @@ app.MapGet("/compare", (IWebHostEnvironment env) => {
     return Results.File(path, "text/html; charset=utf-8");
 });
 
+app.MapGet("/privacy", (IWebHostEnvironment env) => {
+    string path = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "privacy.html");
+    if (!File.Exists(path)) return Results.NotFound("Privacy policy not found.");
+    return Results.File(path, "text/html; charset=utf-8");
+});
+
+app.MapGet("/terms", (IWebHostEnvironment env) => {
+    string path = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "terms.html");
+    if (!File.Exists(path)) return Results.NotFound("Terms of service not found.");
+    return Results.File(path, "text/html; charset=utf-8");
+});
+
 app.MapGet("/edit-layout", (IWebHostEnvironment env) => {
     string path = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "edit-layout.html");
     if (!File.Exists(path)) return Results.NotFound("Editor not found.");
