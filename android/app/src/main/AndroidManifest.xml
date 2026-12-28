@@ -18,6 +18,7 @@
         <package android:name="cz.oredo.iredo.app" />
         <package android:name="cz.cd.mujvlak" />
         <package android:name="cz.cd.mujvlak.an" />
+        <package android:name="cz.studentagency.regiojet" />
     </queries>
 
     <application

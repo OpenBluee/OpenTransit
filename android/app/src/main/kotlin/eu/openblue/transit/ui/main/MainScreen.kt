@@ -4983,25 +4983,74 @@ private fun PricingDialog(
                                         leftValue = ageProfile.label,
                                         rightLabel = tr("Spoj: ", "Train: "),
                                         rightValue = "${rj.departureTime} → ${rj.arrivalTime}",
-                                        classRow = if (classes.isNotEmpty()) {
-                                            {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        classRow = {
+                                            val rjCtx = LocalContext.current
+                                            val rjInstalled = remember(rjCtx) {
+                                                rjCtx.packageManager.getLaunchIntentForPackage("cz.studentagency.regiojet") != null
+                                            }
+                                            val rjWebUrl = rj.bookingUrl.ifBlank { "https://regiojet.cz/" }
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                if (classes.isNotEmpty()) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Text(tr("Třída:", "Class:"), fontSize = 12.sp, color = WebColors.TextSecondary)
+                                                        WebSelectField(
+                                                            label = null,
+                                                            selectedLabel = "${activeCls?.name ?: ""} (${formatCzk(p)})",
+                                                            options = classes.map { it.key to "${it.name} (${formatCzk(it.priceCzk)})" },
+                                                            onSelect = onSelectRjClass,
+                                                            height = 34.dp,
+                                                            bgColor = Color(0xFF16181D),
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
+                                                Surface(
+                                                    color = WebColors.RjBg,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier.clickable {
+                                                        val launch = rjCtx.packageManager.getLaunchIntentForPackage("cz.studentagency.regiojet")
+                                                        if (launch != null) {
+                                                            runCatching { rjCtx.startActivity(launch) }
+                                                        } else {
+                                                            runCatching {
+                                                                rjCtx.startActivity(
+                                                                    android.content.Intent(
+                                                                        android.content.Intent.ACTION_VIEW,
+                                                                        android.net.Uri.parse(rjWebUrl)
+                                                                    )
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 ) {
-                                                    Text(tr("Třída:", "Class:"), fontSize = 12.sp, color = WebColors.TextSecondary)
-                                                    WebSelectField(
-                                                        label = null,
-                                                        selectedLabel = "${activeCls?.name ?: ""} (${formatCzk(p)})",
-                                                        options = classes.map { it.key to "${it.name} (${formatCzk(it.priceCzk)})" },
-                                                        onSelect = onSelectRjClass,
-                                                        height = 34.dp,
-                                                        bgColor = Color(0xFF16181D),
-                                                        modifier = Modifier.weight(1f)
-                                                    )
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            if (rjInstalled) tr("Koupit v aplikaci RegioJet", "Buy in RegioJet app")
+                                                            else tr("Koupit jízdenku na regiojet.cz", "Buy ticket on regiojet.cz"),
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = WebColors.RjFg
+                                                        )
+                                                        Icon(
+                                                            painter = painterResource(CoolIcons.ChevronRight),
+                                                            contentDescription = null,
+                                                            tint = WebColors.RjFg,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        } else null
+                                        }
                                     )
                                 } else if (journey.regioJetQuery != null) {
                                     LoadingTicketCard("Načítám jízdenku RegioJet (${journey.regioJetQuery.fromName} → ${journey.regioJetQuery.toName})…")

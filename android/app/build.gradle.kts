@@ -21,8 +21,8 @@ android {
     applicationId = "eu.openblue.transit"
     minSdk = 24
     targetSdk = 35
-    versionCode = 89
-    versionName = "2.18.6"
+    versionCode = 90
+    versionName = "2.18.7"
   }
 
   dependenciesInfo {

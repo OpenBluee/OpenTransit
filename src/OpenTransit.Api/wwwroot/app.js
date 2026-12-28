@@ -2223,6 +2223,24 @@ function renderPricingModalContent(journey) {
                     <span>${escapeHtml(t('connection_label'))} <strong>${escapeHtml(rj.departureTime)} → ${escapeHtml(rj.arrivalTime)}</strong></span>
                 </div>
                 ${classSelectHtml}
+                ${(() => {
+                    const isAndroid = /android/i.test(navigator.userAgent || '');
+                    const rjWebUrl = rj.bookingUrl || 'https://regiojet.cz/';
+                    const rjHref = isAndroid
+                        ? `intent://#Intent;package=cz.studentagency.regiojet;S.browser_fallback_url=${encodeURIComponent(rjWebUrl)};end`
+                        : rjWebUrl;
+                    const rjBtnLabel = isAndroid
+                        ? (currentLang === 'en' ? 'Buy in RegioJet / regiojet.cz' : 'Koupit v RegioJet / regiojet.cz')
+                        : (currentLang === 'en' ? 'Buy ticket on regiojet.cz' : 'Koupit jízdenku na regiojet.cz');
+                    return `
+                        <div style="margin-top:8px">
+                            <a href="${escapeHtml(rjHref)}" ${isAndroid ? '' : 'target="_blank" rel="noopener noreferrer"'} class="btn-primary" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;text-decoration:none;border-radius:8px;background:#ffd000;border-color:#ffd000;color:#101012;font-weight:700">
+                                <span>${escapeHtml(rjBtnLabel)}</span>
+                                <svg class="icon" aria-hidden="true" style="width:14px;height:14px"><use href="coolicons.svg#ci-chevron_right"></use></svg>
+                            </a>
+                        </div>
+                    `;
+                })()}
             </div>
         `;
     } else if (journey.regioJetQuery) {

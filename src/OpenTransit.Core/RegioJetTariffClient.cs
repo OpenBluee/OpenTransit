@@ -16,7 +16,8 @@ public sealed record RegioJetTariffResult(
     string                             ArrivalTime,
     decimal                            PriceFromCzk,
     decimal                            PriceToCzk,
-    IReadOnlyList<RegioJetClassOption> Classes);
+    IReadOnlyList<RegioJetClassOption> Classes,
+    string                             BookingUrl = "");
 
 public sealed record RegioJetQuerySpec(
     uint   FromStopIndex,
@@ -48,6 +49,9 @@ public sealed class RegioJetTariffClient(HttpClient? httpClient = null) {
 
     static string NormalizeTariff(string? tariff) =>
         !string.IsNullOrWhiteSpace(tariff) && AllowedTariffs.Contains(tariff) ? tariff : "REGULAR";
+
+    static string BuildBookingUrl(long fromCityId, long toCityId, string date, string tariff) =>
+        $"https://regiojet.cz/?departureDate={Uri.EscapeDataString(date)}&tariffs={Uri.EscapeDataString(tariff)}&fromLocationId={fromCityId}&fromLocationType=CITY&toLocationId={toCityId}&toLocationType=CITY";
 
     readonly HttpClient _http = httpClient ?? new HttpClient();
 
@@ -129,7 +133,8 @@ public sealed class RegioJetTariffClient(HttpClient? httpClient = null) {
         RjRouteEntry? chosen = SelectRoute(timeHm, routes, exactOnly: false);
         if (chosen is not { } e) return null;
         _classCache.TryGetValue((e.RouteId, e.FromStationId, e.ToStationId, cleanTariff), out List<RegioJetClassOption>? classes);
-        return new(fromStop.Name, toStop.Name, e.DepHm, e.ArrHm, e.PriceFrom, e.PriceTo, classes ?? [ ]);
+        string bookingUrl = BuildBookingUrl(fromRj.Value.CityId, toRj.Value.CityId, date, cleanTariff);
+        return new(fromStop.Name, toStop.Name, e.DepHm, e.ArrHm, e.PriceFrom, e.PriceTo, classes ?? [ ], bookingUrl);
     }
 
     public async Task<RegioJetTariffResult?> GetTariffAsync(
@@ -167,7 +172,8 @@ public sealed class RegioJetTariffClient(HttpClient? httpClient = null) {
         List<RegioJetClassOption> classes = await FetchRouteClassesAsync(e.RouteId, e.FromStationId, e.ToStationId, cleanTariff, ct);
         decimal priceFrom = classes.Count > 0 ? classes[0].PriceCzk : e.PriceFrom;
         decimal priceTo   = classes.Count > 0 ? classes[^1].PriceCzk : e.PriceTo;
-        return new(fromStop.Name, toStop.Name, e.DepHm, e.ArrHm, priceFrom, priceTo, classes);
+        string bookingUrl = BuildBookingUrl(fromRj.Value.CityId, toRj.Value.CityId, date, cleanTariff);
+        return new(fromStop.Name, toStop.Name, e.DepHm, e.ArrHm, priceFrom, priceTo, classes, bookingUrl);
     }
 
     async Task<List<RjRouteEntry>> FetchRoutesAsync(

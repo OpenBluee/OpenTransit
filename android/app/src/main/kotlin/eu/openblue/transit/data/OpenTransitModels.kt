@@ -334,7 +334,8 @@ data class RegioJetTariff(
     val arrivalTime: String,
     val priceFromCzk: Double,
     val priceToCzk: Double,
-    val classes: List<RegioJetClassOption>
+    val classes: List<RegioJetClassOption>,
+    val bookingUrl: String = ""
 )
 
 data class FlixBusTariff(

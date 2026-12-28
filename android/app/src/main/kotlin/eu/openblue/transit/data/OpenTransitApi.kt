@@ -1030,7 +1030,8 @@ class OpenTransitApi(
             arrivalTime = o.getString("arrivalTime"),
             priceFromCzk = o.getDouble("priceFromCzk"),
             priceToCzk = o.getDouble("priceToCzk"),
-            classes = classes
+            classes = classes,
+            bookingUrl = o.optString("bookingUrl", "")
         )
     }
 
