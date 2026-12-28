@@ -15,6 +15,7 @@
 
     <queries>
         <package android:name="com.example.opentransit" />
+        <package android:name="cz.oredo.iredo.app" />
     </queries>
 
     <application

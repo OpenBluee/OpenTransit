@@ -1992,6 +1992,11 @@ function renderPricingModalContent(journey) {
     let iredoCard = '';
     if (resolvedIredoPairs.length > 0) {
         const multi = resolvedIredoPairs.length > 1;
+        const isAndroidBrowser = /android/i.test(navigator.userAgent || '');
+        const iredoPlayUrl = 'https://play.google.com/store/apps/details?id=cz.oredo.iredo.app';
+        const iredoOpenHref = isAndroidBrowser
+            ? `intent://#Intent;package=cz.oredo.iredo.app;S.browser_fallback_url=${encodeURIComponent(iredoPlayUrl)};end`
+            : iredoPlayUrl;
         iredoCard = resolvedIredoPairs.map(({ ir, fare }, idx) => `
             <div class="ticket-card">
                 <div class="ticket-card-top">
@@ -2003,6 +2008,21 @@ function renderPricingModalContent(journey) {
                     <span>${escapeHtml(t('tariff_label'))} <strong>${escapeHtml(fare.tariffName)}</strong></span>
                     <span>${escapeHtml(t('validity_label'))} <strong>${escapeHtml(fare.validity)}</strong> ${escapeHtml(t('tariff_units', { units: ir.tariffUnits }))}</span>
                 </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">
+                    <a href="${iredoOpenHref}" ${isAndroidBrowser ? '' : 'target="_blank" rel="noopener noreferrer"'} class="btn-primary" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;text-decoration:none;border-radius:8px">
+                        <span>${escapeHtml(currentLang === 'en' ? 'Open IREDO app' : 'Otevřít aplikaci IREDO')}</span>
+                        <svg class="icon" aria-hidden="true" style="width:14px;height:14px"><use href="coolicons.svg#ci-chevron_right"></use></svg>
+                    </a>
+                </div>
+                <details style="margin-top:8px;background:var(--surface-1);border:1px solid var(--border-color);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text-secondary)">
+                    <summary style="cursor:pointer;font-weight:600;color:var(--text-primary)">${escapeHtml(currentLang === 'en' ? 'How to buy this ticket in the IREDO app' : 'Jak koupit jízdenku v aplikaci IREDO')}</summary>
+                    <ol style="margin:6px 0 0 18px;padding:0;display:flex;flex-direction:column;gap:4px">
+                        <li>${currentLang === 'en' ? 'Open the <strong>IREDO</strong> app and tap <strong>Tickets</strong> at the bottom.' : 'Otevři aplikaci <strong>IREDO</strong> a dole klepni na <strong>Jízdenky</strong>.'}</li>
+                        <li>${currentLang === 'en' ? 'Tap <strong>Buy ticket</strong>.' : 'Zvol <strong>Koupit jízdenku</strong>.'}</li>
+                        <li>${currentLang === 'en' ? `Enter origin and destination: <strong>${escapeHtml(ir.fromZoneName)} → ${escapeHtml(ir.toZoneName)}</strong>.` : `Jako počáteční a cílové místo zadej <strong>${escapeHtml(ir.fromZoneName)} → ${escapeHtml(ir.toZoneName)}</strong>.`}</li>
+                        <li>${currentLang === 'en' ? `Choose tariff (<strong>${escapeHtml(fare.tariffName)}</strong>), pay, and activate the ticket before boarding.` : `Vyber tarif (<strong>${escapeHtml(fare.tariffName)}</strong>), zaplať a před nástupem jízdenku aktivuj.`}</li>
+                    </ol>
+                </details>
             </div>
         `).join('');
     } else if (journey.iredoFromZone && journey.iredoToZone) {

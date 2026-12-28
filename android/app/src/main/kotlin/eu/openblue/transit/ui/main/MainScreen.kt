@@ -4341,6 +4341,11 @@ private fun PricingDialog(
                                             totalCard += cardP
                                             totalCash += cashP
                                             val routePrefix = if (irList.size > 1) "(${idx + 1}/${irList.size}) " else ""
+                                            val iredoCtx = LocalContext.current
+                                            val iredoInstalled = remember(iredoCtx) {
+                                                iredoCtx.packageManager.getLaunchIntentForPackage("cz.oredo.iredo.app") != null
+                                            }
+                                            var showIredoGuide by remember(ir.fromZoneName, ir.toZoneName) { mutableStateOf(false) }
                                             TicketCard(
                                                 sys = SystemKey.IREDO,
                                                 priceAnnotated = buildAnnotatedString {
@@ -4353,7 +4358,141 @@ private fun PricingDialog(
                                                 leftLabel = tr("Tarif: ", "Tariff: "),
                                                 leftValue = tName,
                                                 rightLabel = tr("Platnost: ", "Validity: "),
-                                                rightValue = "${base.validity} (${ir.tariffUnits} ${tr("jednic", "units")})"
+                                                rightValue = "${base.validity} (${ir.tariffUnits} ${tr("jednic", "units")})",
+                                                classRow = {
+                                                    Column(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        FlowRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Surface(
+                                                                color = WebColors.IredoBg,
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                modifier = Modifier.clickable {
+                                                                    val launch = iredoCtx.packageManager.getLaunchIntentForPackage("cz.oredo.iredo.app")
+                                                                    if (launch != null) {
+                                                                        runCatching { iredoCtx.startActivity(launch) }
+                                                                    } else {
+                                                                        val marketOk = runCatching {
+                                                                            iredoCtx.startActivity(
+                                                                                android.content.Intent(
+                                                                                    android.content.Intent.ACTION_VIEW,
+                                                                                    android.net.Uri.parse("market://details?id=cz.oredo.iredo.app")
+                                                                                )
+                                                                            )
+                                                                        }.isSuccess
+                                                                        if (!marketOk) {
+                                                                            runCatching {
+                                                                                iredoCtx.startActivity(
+                                                                                    android.content.Intent(
+                                                                                        android.content.Intent.ACTION_VIEW,
+                                                                                        android.net.Uri.parse("https://play.google.com/store/apps/details?id=cz.oredo.iredo.app")
+                                                                                    )
+                                                                                )
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        if (iredoInstalled) tr("Otevřít aplikaci IREDO", "Open IREDO app")
+                                                                        else tr("Stáhnout aplikaci IREDO", "Get IREDO app"),
+                                                                        fontSize = 12.5.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = WebColors.IredoFg
+                                                                    )
+                                                                    Icon(
+                                                                        painter = painterResource(CoolIcons.ChevronRight),
+                                                                        contentDescription = null,
+                                                                        tint = WebColors.IredoFg,
+                                                                        modifier = Modifier.size(14.dp)
+                                                                    )
+                                                                }
+                                                            }
+
+                                                            Surface(
+                                                                color = WebColors.Surface3,
+                                                                border = BorderStroke(1.dp, WebColors.Border),
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                modifier = Modifier.clickable { showIredoGuide = !showIredoGuide }
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        tr("Jak koupit jízdenku", "How to buy"),
+                                                                        fontSize = 12.5.sp,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        color = WebColors.TextPrimary
+                                                                    )
+                                                                    Icon(
+                                                                        painter = painterResource(if (showIredoGuide) CoolIcons.ChevronUp else CoolIcons.ChevronDown),
+                                                                        contentDescription = null,
+                                                                        tint = WebColors.TextSecondary,
+                                                                        modifier = Modifier.size(14.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+
+                                                        if (showIredoGuide) {
+                                                            Surface(
+                                                                color = WebColors.Surface1,
+                                                                border = BorderStroke(1.dp, WebColors.Border),
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                modifier = Modifier.fillMaxWidth()
+                                                            ) {
+                                                                Column(
+                                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        tr("Návod ke koupi v aplikaci IREDO:", "How to buy in the IREDO app:"),
+                                                                        fontSize = 12.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = WebColors.TextPrimary
+                                                                    )
+                                                                    Text(
+                                                                        tr("1. Otevři aplikaci IREDO a dole klepni na Jízdenky.", "1. Open the IREDO app and tap Tickets at the bottom."),
+                                                                        fontSize = 12.sp,
+                                                                        color = WebColors.TextSecondary
+                                                                    )
+                                                                    Text(
+                                                                        tr("2. Zvol Koupit jízdenku.", "2. Tap Buy ticket."),
+                                                                        fontSize = 12.sp,
+                                                                        color = WebColors.TextSecondary
+                                                                    )
+                                                                    Text(
+                                                                        tr(
+                                                                            "3. Jako počáteční a cílové místo zadej ${ir.fromZoneName} → ${ir.toZoneName}.",
+                                                                            "3. Enter origin and destination: ${ir.fromZoneName} → ${ir.toZoneName}."
+                                                                        ),
+                                                                        fontSize = 12.sp,
+                                                                        color = WebColors.TextSecondary
+                                                                    )
+                                                                    Text(
+                                                                        tr(
+                                                                            "4. Vyber tarif ($tName), zaplať a před nástupem jízdenku aktivuj.",
+                                                                            "4. Choose tariff ($tName), pay, and activate the ticket before boarding."
+                                                                        ),
+                                                                        fontSize = 12.sp,
+                                                                        color = WebColors.TextSecondary
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             )
                                         }
                                     }
