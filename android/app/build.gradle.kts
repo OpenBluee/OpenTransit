@@ -21,8 +21,8 @@ android {
     applicationId = "eu.openblue.transit"
     minSdk = 24
     targetSdk = 35
-    versionCode = 92
-    versionName = "2.19.0"
+    versionCode = 93
+    versionName = "2.19.1"
   }
 
   dependenciesInfo {
@@ -99,6 +99,7 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.osmdroid.android)
+  implementation("com.google.zxing:core:3.5.3")
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
   // Instrumented tests

@@ -44,14 +44,31 @@ data class StoredTicket(
     val id: String,
     val carrier: TicketCarrier,
     val title: String,
-    val subtitle: String,
-    val travelDate: String,
-    val fileName: String,
-    val mimeType: String,
-    val addedAtMs: Long
+    val fromStation: String = "",
+    val toStation: String = "",
+    val travelDate: String = "",
+    val departureTime: String = "",
+    val arrivalTime: String = "",
+    val trainOrLine: String = "",
+    val coachSeat: String = "",
+    val ticketClass: String = "",
+    val ticketCode: String = "",
+    val passengerName: String = "",
+    val barcodeFormat: String = "",
+    val barcodeText: String = "",
+    val barcodeRawB64: String = "",
+    val fileName: String = "",
+    val mimeType: String = "",
+    val addedAtMs: Long = System.currentTimeMillis()
 ) {
     val isPdf: Boolean
         get() = mimeType.contains("pdf", ignoreCase = true) || fileName.endsWith(".pdf", ignoreCase = true)
+
+    val hasDecodedBarcode: Boolean
+        get() = barcodeText.isNotBlank() || barcodeRawB64.isNotBlank()
+
+    val displayRoute: String
+        get() = if (fromStation.isNotBlank() && toStation.isNotBlank()) "$fromStation → $toStation" else title
 }
 
 object TicketWalletStore {
@@ -77,13 +94,24 @@ object TicketWalletStore {
                     id = o.getString("id"),
                     carrier = TicketCarrier.fromKey(o.optString("carrier", "other")),
                     title = o.optString("title", ""),
-                    subtitle = o.optString("subtitle", ""),
+                    fromStation = o.optString("fromStation", ""),
+                    toStation = o.optString("toStation", ""),
                     travelDate = o.optString("travelDate", ""),
-                    fileName = o.getString("fileName"),
+                    departureTime = o.optString("departureTime", ""),
+                    arrivalTime = o.optString("arrivalTime", ""),
+                    trainOrLine = o.optString("trainOrLine", ""),
+                    coachSeat = o.optString("coachSeat", o.optString("subtitle", "")),
+                    ticketClass = o.optString("ticketClass", ""),
+                    ticketCode = o.optString("ticketCode", ""),
+                    passengerName = o.optString("passengerName", ""),
+                    barcodeFormat = o.optString("barcodeFormat", ""),
+                    barcodeText = o.optString("barcodeText", ""),
+                    barcodeRawB64 = o.optString("barcodeRawB64", ""),
+                    fileName = o.optString("fileName", ""),
                     mimeType = o.optString("mimeType", "application/pdf"),
                     addedAtMs = o.optLong("addedAtMs", System.currentTimeMillis())
                 )
-                if (fileFor(context, t).exists()) {
+                if (t.hasDecodedBarcode || (t.fileName.isNotBlank() && fileFor(context, t).exists())) {
                     tickets.add(t)
                 }
             }
@@ -95,56 +123,92 @@ object TicketWalletStore {
         var name = ""
         runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    name = c.getString(0) ?: ""
-                }
+                if (c.moveToFirst()) name = c.getString(0) ?: ""
             }
         }
-        if (name.isBlank()) {
-            name = uri.lastPathSegment?.substringAfterLast('/') ?: "Jízdenka"
-        }
+        if (name.isBlank()) name = uri.lastPathSegment?.substringAfterLast('/') ?: "Jízdenka"
         return name to mime
     }
 
-    fun importTicket(
-        context: Context,
-        uri: Uri,
-        carrier: TicketCarrier,
-        title: String,
-        subtitle: String,
-        travelDate: String
-    ): StoredTicket? {
+    /**
+     * Copies the picked file into app storage and parses its QR/Aztec barcode + ticket metadata.
+     */
+    fun stageAndParse(context: Context, uri: Uri): Triple<File, String, ParsedTicketData>? {
         ensureLoaded(context)
         val (rawName, resolvedMime) = resolveDisplayName(context, uri)
         val isPdf = resolvedMime.contains("pdf", ignoreCase = true) || rawName.endsWith(".pdf", ignoreCase = true)
         val ext = if (isPdf) "pdf" else "img"
-        val id = UUID.randomUUID().toString()
-        val storedFileName = "$id.$ext"
-        val dest = File(dir(context), storedFileName)
+        val tempFile = File(dir(context), "staged_${UUID.randomUUID()}.$ext")
 
         val copied = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+                tempFile.outputStream().use { output -> input.copyTo(output) }
             } ?: return null
         }.isSuccess
-        if (!copied || !dest.exists() || dest.length() == 0L) {
-            runCatching { dest.delete() }
+        if (!copied || !tempFile.exists() || tempFile.length() == 0L) {
+            runCatching { tempFile.delete() }
             return null
         }
 
-        val cleanTitle = title.trim().ifBlank {
-            rawName.substringBeforeLast('.').replace('_', ' ').replace('-', ' ').trim().ifBlank { carrier.labelCs }
+        val parsed = TicketParser.parseFile(context, tempFile, rawName, isPdf)
+        val mime = if (isPdf) "application/pdf" else resolvedMime.ifBlank { "image/*" }
+        return Triple(tempFile, mime, parsed)
+    }
+
+    fun saveStagedTicket(
+        context: Context,
+        stagedFile: File,
+        mimeType: String,
+        carrier: TicketCarrier,
+        fromStation: String,
+        toStation: String,
+        title: String,
+        travelDate: String,
+        departureTime: String,
+        arrivalTime: String,
+        trainOrLine: String,
+        coachSeat: String,
+        ticketClass: String,
+        ticketCode: String,
+        passengerName: String,
+        barcodeFormat: String,
+        barcodeText: String,
+        barcodeRawB64: String
+    ): StoredTicket {
+        ensureLoaded(context)
+        val id = UUID.randomUUID().toString()
+        val ext = stagedFile.extension.ifBlank { "pdf" }
+        val finalName = "$id.$ext"
+        val dest = File(dir(context), finalName)
+        if (!stagedFile.renameTo(dest)) {
+            stagedFile.copyTo(dest, overwrite = true)
+            runCatching { stagedFile.delete() }
         }
+
+        val cleanTitle = title.trim().ifBlank {
+            if (fromStation.isNotBlank() && toStation.isNotBlank()) "${fromStation.trim()} → ${toStation.trim()}"
+            else carrier.labelCs
+        }
+
         val ticket = StoredTicket(
             id = id,
             carrier = carrier,
             title = cleanTitle,
-            subtitle = subtitle.trim(),
+            fromStation = fromStation.trim(),
+            toStation = toStation.trim(),
             travelDate = travelDate.trim(),
-            fileName = storedFileName,
-            mimeType = if (isPdf) "application/pdf" else resolvedMime.ifBlank { "image/*" },
+            departureTime = departureTime.trim(),
+            arrivalTime = arrivalTime.trim(),
+            trainOrLine = trainOrLine.trim(),
+            coachSeat = coachSeat.trim(),
+            ticketClass = ticketClass.trim(),
+            ticketCode = ticketCode.trim(),
+            passengerName = passengerName.trim(),
+            barcodeFormat = barcodeFormat,
+            barcodeText = barcodeText,
+            barcodeRawB64 = barcodeRawB64,
+            fileName = finalName,
+            mimeType = mimeType,
             addedAtMs = System.currentTimeMillis()
         )
         tickets.add(0, ticket)
@@ -156,7 +220,7 @@ object TicketWalletStore {
         val idx = tickets.indexOfFirst { it.id == id }
         if (idx < 0) return
         val t = tickets.removeAt(idx)
-        runCatching { fileFor(context, t).delete() }
+        if (t.fileName.isNotBlank()) runCatching { fileFor(context, t).delete() }
         persist(context)
     }
 
@@ -169,8 +233,19 @@ object TicketWalletStore {
                         put("id", t.id)
                         put("carrier", t.carrier.key)
                         put("title", t.title)
-                        put("subtitle", t.subtitle)
+                        put("fromStation", t.fromStation)
+                        put("toStation", t.toStation)
                         put("travelDate", t.travelDate)
+                        put("departureTime", t.departureTime)
+                        put("arrivalTime", t.arrivalTime)
+                        put("trainOrLine", t.trainOrLine)
+                        put("coachSeat", t.coachSeat)
+                        put("ticketClass", t.ticketClass)
+                        put("ticketCode", t.ticketCode)
+                        put("passengerName", t.passengerName)
+                        put("barcodeFormat", t.barcodeFormat)
+                        put("barcodeText", t.barcodeText)
+                        put("barcodeRawB64", t.barcodeRawB64)
                         put("fileName", t.fileName)
                         put("mimeType", t.mimeType)
                         put("addedAtMs", t.addedAtMs)
@@ -183,4 +258,3 @@ object TicketWalletStore {
         }
     }
 }
-

@@ -3,10 +3,7 @@ package eu.openblue.transit.ui.main
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -18,7 +15,9 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,24 +31,35 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import eu.openblue.transit.data.ParsedTicketData
 import eu.openblue.transit.data.StoredTicket
 import eu.openblue.transit.data.TicketCarrier
+import eu.openblue.transit.data.TicketParser
 import eu.openblue.transit.data.TicketWalletStore
 import eu.openblue.transit.ui.theme.CoolIcons
 import eu.openblue.transit.ui.theme.WebColors
 import eu.openblue.transit.ui.theme.tr
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class StagedImport(
+    val file: File,
+    val mimeType: String,
+    val rawName: String,
+    val parsed: ParsedTicketData
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -57,21 +67,30 @@ internal fun TicketsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isEn = tr("0", "1") == "1"
     LaunchedEffect(Unit) { TicketWalletStore.ensureLoaded(context) }
 
-    var pendingUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingFileName by remember { mutableStateOf("") }
+    var isParsing by remember { mutableStateOf(false) }
+    var stagedImport by remember { mutableStateOf<StagedImport?>(null) }
     var activeCarrierFilter by remember { mutableStateOf<TicketCarrier?>(null) }
     var viewingTicket by remember { mutableStateOf<StoredTicket?>(null) }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    ) { uri: Uri? ->
         if (uri != null) {
-            val (name, _) = TicketWalletStore.resolveDisplayName(context, uri)
-            pendingFileName = name
-            pendingUri = uri
+            isParsing = true
+            scope.launch {
+                val (rawName, _) = TicketWalletStore.resolveDisplayName(context, uri)
+                val result = withContext(Dispatchers.IO) {
+                    TicketWalletStore.stageAndParse(context, uri)
+                }
+                isParsing = false
+                if (result != null) {
+                    stagedImport = StagedImport(result.first, result.second, rawName, result.third)
+                }
+            }
         }
     }
 
@@ -81,178 +100,230 @@ internal fun TicketsScreen(
         else allTickets.filter { it.carrier == activeCarrierFilter }
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(WebColors.MainBg)
-            .padding(horizontal = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        tr("Moje jízdenky", "My tickets"),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = WebColors.TextPrimary
-                    )
-                    Text(
-                        tr("Uložené offline v mobilu (PDF a QR)", "Stored offline on device (PDF & QR)"),
-                        fontSize = 12.5.sp,
-                        color = WebColors.TextSecondary
-                    )
-                }
-                Surface(
-                    color = WebColors.Accent,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.clickable {
-                        picker.launch(arrayOf("application/pdf", "image/*"))
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(CoolIcons.Plus),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            tr("Importovat", "Import"),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-        }
-
-        if (allTickets.isNotEmpty()) {
+    Box(modifier = modifier.fillMaxSize().background(WebColors.MainBg)) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
+        ) {
             item {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CarrierFilterChip(
-                        label = tr("Vše (${allTickets.size})", "All (${allTickets.size})"),
-                        selected = activeCarrierFilter == null,
-                        accentColor = WebColors.Accent,
-                        onClick = { activeCarrierFilter = null }
-                    )
-                    TicketCarrier.entries.forEach { c ->
-                        val count = allTickets.count { it.carrier == c }
-                        if (count > 0) {
-                            CarrierFilterChip(
-                                label = "${c.label(isEn)} ($count)",
-                                selected = activeCarrierFilter == c,
-                                accentColor = Color(c.bgHex),
-                                onClick = { activeCarrierFilter = if (activeCarrierFilter == c) null else c }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (filteredTickets.isEmpty()) {
-            item {
-                Surface(
-                    color = WebColors.Surface1,
-                    border = BorderStroke(1.dp, WebColors.BorderStrong),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            color = WebColors.AccentBg,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(CoolIcons.Ticket),
-                                contentDescription = null,
-                                tint = WebColors.Accent,
-                                modifier = Modifier.padding(14.dp).size(30.dp)
-                            )
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            tr("Zatím tu nemáš žádné jízdenky", "No tickets saved yet"),
-                            fontSize = 16.sp,
+                            tr("Moje jízdenky", "My tickets"),
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = WebColors.TextPrimary
                         )
                         Text(
-                            tr(
-                                "Importuj PDF jízdenku nebo screenshot QR kódu z Českých drah, RegioJetu, FlixBusu nebo IREDO. Zůstanou uložené offline a při otevření se automaticky zvýší jas obrazovky pro čtečku průvodčího.",
-                                "Import a PDF ticket or QR code screenshot from České dráhy, RegioJet, FlixBus, or IREDO. Saved 100% offline with automatic max brightness for ticket inspection."
-                            ),
-                            fontSize = 13.sp,
+                            tr("Peněženka QR / Aztec jízdenek offline", "Offline QR / Aztec ticket wallet"),
+                            fontSize = 12.5.sp,
                             color = WebColors.TextSecondary
                         )
-                        Button(
-                            onClick = { picker.launch(arrayOf("application/pdf", "image/*")) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = WebColors.Accent,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                    }
+                    Surface(
+                        color = WebColors.Accent,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.clickable(enabled = !isParsing) {
+                            picker.launch(arrayOf("application/pdf", "image/*"))
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 painter = painterResource(CoolIcons.Plus),
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
                             Text(
-                                tr("Importovat PDF / QR jízdenku", "Import PDF / QR ticket"),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
+                                tr("Importovat", "Import"),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
                         }
                     }
                 }
             }
-        } else {
-            items(filteredTickets, key = { it.id }) { ticket ->
-                TicketWalletCard(
-                    ticket = ticket,
-                    isEn = isEn,
-                    onClick = { viewingTicket = ticket },
-                    onDelete = { TicketWalletStore.deleteTicket(context, ticket.id) }
-                )
+
+            if (allTickets.isNotEmpty()) {
+                item {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CarrierFilterChip(
+                            label = tr("Vše (${allTickets.size})", "All (${allTickets.size})"),
+                            selected = activeCarrierFilter == null,
+                            accentColor = WebColors.Accent,
+                            onClick = { activeCarrierFilter = null }
+                        )
+                        TicketCarrier.entries.forEach { c ->
+                            val count = allTickets.count { it.carrier == c }
+                            if (count > 0) {
+                                CarrierFilterChip(
+                                    label = "${c.label(isEn)} ($count)",
+                                    selected = activeCarrierFilter == c,
+                                    accentColor = Color(c.bgHex),
+                                    onClick = { activeCarrierFilter = if (activeCarrierFilter == c) null else c }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (filteredTickets.isEmpty()) {
+                item {
+                    Surface(
+                        color = WebColors.Surface1,
+                        border = BorderStroke(1.dp, WebColors.BorderStrong),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = WebColors.AccentBg,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(CoolIcons.Ticket),
+                                    contentDescription = null,
+                                    tint = WebColors.Accent,
+                                    modifier = Modifier.padding(14.dp).size(30.dp)
+                                )
+                            }
+                            Text(
+                                tr("Zatím tu nemáš žádné jízdenky", "No tickets saved yet"),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WebColors.TextPrimary
+                            )
+                            Text(
+                                tr(
+                                    "Importuj PDF nebo QR jízdenku z ČD, RegioJetu nebo FlixBusu. Aplikace sama vytáhne QR / Aztec kód, trasu, datum i místo a vytvoří čistou digitální jízdenku v mobilu (100 % offline).",
+                                    "Import a PDF or QR ticket from ČD, RegioJet, or FlixBus. OpenTransit extracts the QR / Aztec barcode, route, date, and seat into a clean native boarding pass (100% offline)."
+                                ),
+                                fontSize = 13.sp,
+                                color = WebColors.TextSecondary
+                            )
+                            Button(
+                                onClick = { picker.launch(arrayOf("application/pdf", "image/*")) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = WebColors.Accent,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(CoolIcons.Plus),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    tr("Importovat PDF / QR jízdenku", "Import PDF / QR ticket"),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(filteredTickets, key = { it.id }) { ticket ->
+                    TicketPassCard(
+                        ticket = ticket,
+                        isEn = isEn,
+                        onClick = { viewingTicket = ticket },
+                        onDelete = { TicketWalletStore.deleteTicket(context, ticket.id) }
+                    )
+                }
+            }
+        }
+
+        if (isParsing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xB3000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = WebColors.Surface1,
+                    border = BorderStroke(1.dp, WebColors.BorderStrong),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = WebColors.Accent)
+                        Text(
+                            tr("Čtu QR / Aztec kód a údaje z jízdenky…", "Extracting QR / Aztec code and ticket info…"),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WebColors.TextPrimary
+                        )
+                    }
+                }
             }
         }
     }
 
-    pendingUri?.let { uri ->
+    stagedImport?.let { staged ->
         ImportTicketDialog(
-            rawFileName = pendingFileName,
+            staged = staged,
             isEn = isEn,
-            onDismiss = { pendingUri = null },
-            onSave = { carrier, title, subtitle, travelDate ->
-                val saved = TicketWalletStore.importTicket(context, uri, carrier, title, subtitle, travelDate)
-                pendingUri = null
-                if (saved != null) viewingTicket = saved
+            onDismiss = {
+                runCatching { staged.file.delete() }
+                stagedImport = null
+            },
+            onSave = { carrier, from, to, date, dep, arr, line, seat, cls, code, pax ->
+                val saved = TicketWalletStore.saveStagedTicket(
+                    context = context,
+                    stagedFile = staged.file,
+                    mimeType = staged.mimeType,
+                    carrier = carrier,
+                    fromStation = from,
+                    toStation = to,
+                    title = if (from.isNotBlank() && to.isNotBlank()) "$from → $to" else staged.rawName.substringBeforeLast('.'),
+                    travelDate = date,
+                    departureTime = dep,
+                    arrivalTime = arr,
+                    trainOrLine = line,
+                    coachSeat = seat,
+                    ticketClass = cls,
+                    ticketCode = code,
+                    passengerName = pax,
+                    barcodeFormat = staged.parsed.barcodeFormat,
+                    barcodeText = staged.parsed.barcodeText,
+                    barcodeRawB64 = staged.parsed.barcodeRawB64
+                )
+                stagedImport = null
+                viewingTicket = saved
             }
         )
     }
 
     viewingTicket?.let { t ->
-        TicketViewerDialog(
+        TicketPassViewerDialog(
             ticket = t,
             file = TicketWalletStore.fileFor(context, t),
             isEn = isEn,
@@ -291,13 +362,15 @@ private fun CarrierFilterChip(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TicketWalletCard(
+private fun TicketPassCard(
     ticket: StoredTicket,
     isEn: Boolean,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val accent = Color(ticket.carrier.bgHex)
     Surface(
         color = WebColors.Surface1,
         border = BorderStroke(1.dp, WebColors.BorderStrong),
@@ -306,89 +379,92 @@ private fun TicketWalletCard(
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Carrier color accent bar on top of boarding pass
+            Box(modifier = Modifier.fillMaxWidth().height(4.dp).background(accent))
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        color = Color(ticket.carrier.bgHex),
-                        shape = RoundedCornerShape(8.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            ticket.carrier.label(isEn),
-                            color = Color(ticket.carrier.fgHex),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
+                        Surface(color = accent, shape = RoundedCornerShape(7.dp)) {
+                            Text(
+                                ticket.carrier.label(isEn),
+                                color = Color(ticket.carrier.fgHex),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        if (ticket.hasDecodedBarcode) {
+                            Surface(color = Color(0xFF00FF66), shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    if (ticket.barcodeFormat == "AZTEC") "AZTEC" else "QR",
+                                    color = Color.Black,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        if (ticket.trainOrLine.isNotBlank()) {
+                            Surface(color = WebColors.Surface3, shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    ticket.trainOrLine,
+                                    color = WebColors.TextPrimary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
-                    Surface(
-                        color = WebColors.Surface3,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            if (ticket.isPdf) "PDF" else "QR / IMG",
-                            color = WebColors.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+
+                    IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            painter = painterResource(CoolIcons.Trash),
+                            contentDescription = tr("Smazat", "Delete"),
+                            tint = WebColors.TextTertiary,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(CoolIcons.Trash),
-                        contentDescription = tr("Smazat", "Delete"),
-                        tint = WebColors.TextTertiary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-
-            Text(
-                ticket.title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = WebColors.TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val metaText = listOf(ticket.travelDate, ticket.subtitle)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" • ")
                 Text(
-                    metaText.ifBlank { tr("Klepnutím otevřeš jízdenku", "Tap to open ticket") },
-                    fontSize = 12.5.sp,
-                    color = WebColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    ticket.displayRoute,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WebColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Icon(
-                    painter = painterResource(CoolIcons.ChevronRight),
-                    contentDescription = null,
-                    tint = WebColors.TextTertiary,
-                    modifier = Modifier.size(16.dp)
-                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (ticket.travelDate.isNotBlank()) {
+                        Text(ticket.travelDate, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = WebColors.TextSecondary)
+                    }
+                    if (ticket.departureTime.isNotBlank()) {
+                        val timeRange = if (ticket.arrivalTime.isNotBlank()) "${ticket.departureTime} → ${ticket.arrivalTime}" else ticket.departureTime
+                        Text(timeRange, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                    }
+                    if (ticket.coachSeat.isNotBlank()) {
+                        Text(ticket.coachSeat, fontSize = 13.sp, color = WebColors.TextSecondary)
+                    }
+                    if (ticket.ticketCode.isNotBlank()) {
+                        Text("#${ticket.ticketCode}", fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, color = WebColors.TextTertiary)
+                    }
+                }
             }
         }
     }
@@ -397,21 +473,37 @@ private fun TicketWalletCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImportTicketDialog(
-    rawFileName: String,
+    staged: StagedImport,
     isEn: Boolean,
     onDismiss: () -> Unit,
-    onSave: (TicketCarrier, String, String, String) -> Unit
+    onSave: (
+        carrier: TicketCarrier,
+        from: String,
+        to: String,
+        date: String,
+        dep: String,
+        arr: String,
+        line: String,
+        seat: String,
+        cls: String,
+        code: String,
+        pax: String
+    ) -> Unit
 ) {
-    var carrier by remember(rawFileName) { mutableStateOf(TicketCarrier.detectFromName(rawFileName)) }
-    var title by remember(rawFileName) {
-        mutableStateOf(
-            rawFileName.substringBeforeLast('.').replace('_', ' ').replace('-', ' ').trim()
-        )
+    val p = staged.parsed
+    var carrier by remember(staged) { mutableStateOf(p.carrier) }
+    var fromStation by remember(staged) { mutableStateOf(p.fromStation) }
+    var toStation by remember(staged) { mutableStateOf(p.toStation) }
+    var travelDate by remember(staged) {
+        mutableStateOf(p.travelDate.ifBlank { SimpleDateFormat("d. M. yyyy", Locale.getDefault()).format(Date()) })
     }
-    var travelDate by remember {
-        mutableStateOf(SimpleDateFormat("d. M. yyyy", Locale.getDefault()).format(Date()))
-    }
-    var subtitle by remember { mutableStateOf("") }
+    var depTime by remember(staged) { mutableStateOf(p.departureTime) }
+    var arrTime by remember(staged) { mutableStateOf(p.arrivalTime) }
+    var trainOrLine by remember(staged) { mutableStateOf(p.trainOrLine) }
+    var coachSeat by remember(staged) { mutableStateOf(p.coachSeat) }
+    var ticketClass by remember(staged) { mutableStateOf(p.ticketClass) }
+    var ticketCode by remember(staged) { mutableStateOf(p.ticketCode) }
+    var passengerName by remember(staged) { mutableStateOf(p.passengerName) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -423,11 +515,13 @@ private fun ImportTicketDialog(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -435,7 +529,7 @@ private fun ImportTicketDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        tr("Uložit jízdenku", "Save ticket"),
+                        tr("Načtená jízdenka", "Parsed ticket"),
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = WebColors.TextPrimary
@@ -450,15 +544,43 @@ private fun ImportTicketDialog(
                     }
                 }
 
-                Text(
-                    tr("Dopravce", "Carrier"),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = WebColors.TextSecondary
-                )
+                // Barcode extraction status banner
+                val hasBarcode = p.barcodeText.isNotBlank() || p.barcodeRawB64.isNotBlank()
+                Surface(
+                    color = if (hasBarcode) Color(0xFF00FF66) else WebColors.Surface2,
+                    border = BorderStroke(1.dp, if (hasBarcode) Color(0xFF00FF66) else WebColors.BorderStrong),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(if (hasBarcode) CoolIcons.Check else CoolIcons.TriangleWarning),
+                            contentDescription = null,
+                            tint = if (hasBarcode) Color.Black else Color(0xFFFFD000),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            if (hasBarcode) tr(
+                                "Kód (${p.barcodeFormat}) úspěšně dekódován! Zkontroluj údaje:",
+                                "Barcode (${p.barcodeFormat}) decoded! Review details:"
+                            ) else tr(
+                                "QR/Aztec kód nebyl automaticky nalezen — uloží se i originál.",
+                                "No QR/Aztec barcode auto-detected — original file will still be kept."
+                            ),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasBarcode) Color.Black else WebColors.TextSecondary
+                        )
+                    }
+                }
+
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     TicketCarrier.entries.forEach { c ->
                         CarrierFilterChip(
@@ -470,13 +592,22 @@ private fun ImportTicketDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(tr("Trasa / název (např. Praha → Brno)", "Route / title (e.g. Prague → Brno)")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = fromStation,
+                        onValueChange = { fromStation = it },
+                        label = { Text(tr("Odkud", "From")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = toStation,
+                        onValueChange = { toStation = it },
+                        label = { Text(tr("Kam", "To")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -484,19 +615,66 @@ private fun ImportTicketDialog(
                         onValueChange = { travelDate = it },
                         label = { Text(tr("Datum", "Date")) },
                         singleLine = true,
+                        modifier = Modifier.weight(1.2f)
+                    )
+                    OutlinedTextField(
+                        value = depTime,
+                        onValueChange = { depTime = it },
+                        label = { Text(tr("Odjezd", "Dep")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.9f)
+                    )
+                    OutlinedTextField(
+                        value = arrTime,
+                        onValueChange = { arrTime = it },
+                        label = { Text(tr("Příjezd", "Arr")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.9f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = trainOrLine,
+                        onValueChange = { trainOrLine = it },
+                        label = { Text(tr("Vlak / spoj", "Train / line")) },
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
-                        value = subtitle,
-                        onValueChange = { subtitle = it },
+                        value = coachSeat,
+                        onValueChange = { coachSeat = it },
                         label = { Text(tr("Vůz / místo", "Car / seat")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = ticketCode,
+                        onValueChange = { ticketCode = it },
+                        label = { Text(tr("Číslo jízdenky", "Ticket code")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = ticketClass,
+                        onValueChange = { ticketClass = it },
+                        label = { Text(tr("Třída / tarif", "Class / fare")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 Button(
-                    onClick = { onSave(carrier, title, subtitle, travelDate) },
+                    onClick = {
+                        onSave(
+                            carrier, fromStation, toStation, travelDate,
+                            depTime, arrTime, trainOrLine, coachSeat,
+                            ticketClass, ticketCode, passengerName
+                        )
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = WebColors.Accent,
                         contentColor = Color.White
@@ -505,7 +683,7 @@ private fun ImportTicketDialog(
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) {
                     Text(
-                        tr("Uložit do jízdenek", "Save ticket"),
+                        tr("Uložit jízdenku", "Save boarding pass"),
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -516,7 +694,7 @@ private fun ImportTicketDialog(
 }
 
 @Composable
-private fun TicketViewerDialog(
+private fun TicketPassViewerDialog(
     ticket: StoredTicket,
     file: File,
     isEn: Boolean,
@@ -525,7 +703,7 @@ private fun TicketViewerDialog(
 ) {
     val context = LocalContext.current
 
-    // Boost screen brightness to 100% while inspecting ticket so QR/Aztec scanners read instantly
+    // Boost screen brightness to 100% for conductor scanner
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
         val prevBrightness = window?.attributes?.screenBrightness ?: -1f
@@ -543,43 +721,30 @@ private fun TicketViewerDialog(
         }
     }
 
-    var pageIndex by remember(ticket.id) { mutableIntStateOf(0) }
-    var pageCount by remember(ticket.id) { mutableIntStateOf(1) }
-    var bitmap by remember(ticket.id) { mutableStateOf<Bitmap?>(null) }
-    var loadError by remember(ticket.id) { mutableStateOf(false) }
+    var showOriginal by remember(ticket.id) { mutableStateOf(!ticket.hasDecodedBarcode) }
+    var barcodeBmp by remember(ticket.id) { mutableStateOf<Bitmap?>(null) }
+    var originalBmp by remember(ticket.id) { mutableStateOf<Bitmap?>(null) }
+    var scale by remember(ticket.id, showOriginal) { mutableFloatStateOf(1f) }
+    var offset by remember(ticket.id, showOriginal) { mutableStateOf(Offset.Zero) }
 
-    var scale by remember(ticket.id, pageIndex) { mutableFloatStateOf(1f) }
-    var offset by remember(ticket.id, pageIndex) { mutableStateOf(Offset.Zero) }
-
-    LaunchedEffect(ticket.id, pageIndex) {
-        loadError = false
-        val rendered = withContext(Dispatchers.IO) {
-            runCatching {
-                if (ticket.isPdf) {
-                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                        PdfRenderer(pfd).use { renderer ->
-                            pageCount = renderer.pageCount.coerceAtLeast(1)
-                            val safeIdx = pageIndex.coerceIn(0, pageCount - 1)
-                            renderer.openPage(safeIdx).use { page ->
-                                val renderScale = 2.2f
-                                val w = (page.width * renderScale).toInt().coerceAtMost(2400)
-                                val h = (page.height * renderScale).toInt().coerceAtMost(3400)
-                                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                                Canvas(bmp).drawColor(android.graphics.Color.WHITE)
-                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                bmp
-                            }
-                        }
-                    }
-                } else {
-                    pageCount = 1
-                    BitmapFactory.decodeFile(file.absolutePath)
-                }
-            }.getOrNull()
+    LaunchedEffect(ticket.id) {
+        if (ticket.hasDecodedBarcode) {
+            barcodeBmp = withContext(Dispatchers.Default) {
+                TicketParser.generateBarcodeBitmap(ticket.barcodeFormat, ticket.barcodeText, ticket.barcodeRawB64, 760)
+            }
         }
-        bitmap = rendered
-        if (rendered == null) loadError = true
     }
+
+    LaunchedEffect(ticket.id, showOriginal) {
+        if (showOriginal && originalBmp == null && file.exists()) {
+            originalBmp = withContext(Dispatchers.IO) {
+                if (ticket.isPdf) TicketParser.renderPdfPage(file, 0, 2.2f)
+                else BitmapFactory.decodeFile(file.absolutePath)
+            }
+        }
+    }
+
+    val accent = Color(ticket.carrier.bgHex)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -609,35 +774,28 @@ private fun TicketViewerDialog(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Text(
+                    ticket.carrier.label(isEn),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WebColors.TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                if (ticket.hasDecodedBarcode && file.exists()) {
+                    Surface(
+                        color = WebColors.Surface2,
+                        border = BorderStroke(1.dp, WebColors.BorderStrong),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable { showOriginal = !showOriginal }
                     ) {
-                        Surface(
-                            color = Color(ticket.carrier.bgHex),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                ticket.carrier.label(isEn),
-                                color = Color(ticket.carrier.fgHex),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                        if (ticket.travelDate.isNotBlank()) {
-                            Text(ticket.travelDate, fontSize = 12.sp, color = WebColors.TextSecondary)
-                        }
+                        Text(
+                            if (showOriginal) tr("Digitální karta", "Pass card") else tr("Originál", "Original"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WebColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
                     }
-                    Text(
-                        ticket.title,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = WebColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                     Icon(
@@ -649,51 +807,166 @@ private fun TicketViewerDialog(
                 }
             }
 
-            if (ticket.subtitle.isNotBlank()) {
-                Surface(
-                    color = WebColors.Surface2,
-                    modifier = Modifier.fillMaxWidth()
+            if (!showOriginal && ticket.hasDecodedBarcode) {
+                // Native Apple/Google Wallet-style Boarding Pass
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text(
-                        ticket.subtitle,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = WebColors.TextPrimary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                }
-            }
-
-            // Zoomable ticket surface (white background for crisp QR/PDF contrast)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .background(Color(0xFF0A0A0D))
-                    .pointerInput(ticket.id, pageIndex) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val newScale = (scale * zoom).coerceIn(1f, 5f)
-                            scale = newScale
-                            offset = if (newScale > 1f) offset + pan else Offset.Zero
-                        }
-                    }
-                    .pointerInput(ticket.id, pageIndex) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1.2f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
-                                } else {
-                                    scale = 2.5f
+                    Surface(
+                        color = WebColors.Surface1,
+                        border = BorderStroke(1.dp, WebColors.BorderStrong),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Carrier color header
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(accent)
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    ticket.carrier.label(isEn),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(ticket.carrier.fgHex)
+                                )
+                                if (ticket.trainOrLine.isNotBlank()) {
+                                    Text(
+                                        ticket.trainOrLine,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(ticket.carrier.fgHex)
+                                    )
                                 }
                             }
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                val bmp = bitmap
-                when {
-                    bmp != null -> {
+
+                            // Route & times
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text(
+                                    ticket.displayRoute,
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = WebColors.TextPrimary
+                                )
+
+                                // Structured info grid
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (ticket.travelDate.isNotBlank()) {
+                                        PassField(tr("DATUM", "DATE"), ticket.travelDate, Modifier.weight(1f))
+                                    }
+                                    if (ticket.departureTime.isNotBlank()) {
+                                        val tm = if (ticket.arrivalTime.isNotBlank()) "${ticket.departureTime} → ${ticket.arrivalTime}" else ticket.departureTime
+                                        PassField(tr("ČAS", "TIME"), tm, Modifier.weight(1f))
+                                    }
+                                }
+
+                                if (ticket.coachSeat.isNotBlank() || ticket.ticketClass.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        if (ticket.coachSeat.isNotBlank()) {
+                                            PassField(tr("MÍSTO", "SEAT"), ticket.coachSeat, Modifier.weight(1f))
+                                        }
+                                        if (ticket.ticketClass.isNotBlank()) {
+                                            PassField(tr("TŘÍDA / TARIF", "CLASS / FARE"), ticket.ticketClass, Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+
+                                if (ticket.passengerName.isNotBlank()) {
+                                    PassField(tr("CESTUJÍCÍ", "PASSENGER"), ticket.passengerName, Modifier.fillMaxWidth())
+                                }
+
+                                HorizontalDivider(color = WebColors.Border)
+
+                                // Pure white razor-sharp re-generated QR / Aztec barcode box
+                                Surface(
+                                    color = Color.White,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        val bmp = barcodeBmp
+                                        if (bmp != null) {
+                                            Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = ticket.barcodeFormat,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 280.dp)
+                                            )
+                                        } else {
+                                            CircularProgressIndicator(color = WebColors.Accent)
+                                        }
+                                        if (ticket.ticketCode.isNotBlank()) {
+                                            Text(
+                                                ticket.ticketCode,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = Color.Black
+                                            )
+                                        }
+                                        Text(
+                                            "${ticket.barcodeFormat.ifBlank { "QR" }} • ${tr("Jas na maximu", "Max brightness")}",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF555566)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Original PDF / image fallback viewer with pinch-to-zoom
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color(0xFF0A0A0D))
+                        .pointerInput(ticket.id) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                scale = newScale
+                                offset = if (newScale > 1f) offset + pan else Offset.Zero
+                            }
+                        }
+                        .pointerInput(ticket.id) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.2f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else scale = 2.5f
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = originalBmp
+                    if (bmp != null) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = ticket.title,
@@ -709,57 +982,19 @@ private fun TicketViewerDialog(
                                     translationY = offset.y
                                 )
                         )
-                    }
-                    loadError -> {
-                        Text(
-                            tr("Soubor jízdenky se nepodařilo načíst.", "Could not render ticket file."),
-                            color = WebColors.ObRed,
-                            fontSize = 14.sp
-                        )
-                    }
-                    else -> {
+                    } else {
                         CircularProgressIndicator(color = WebColors.Accent)
                     }
-                }
-            }
-
-            // Multi-page PDF pager + hint
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(WebColors.Surface1)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (pageCount > 1) {
-                    TextButton(
-                        onClick = { if (pageIndex > 0) pageIndex-- },
-                        enabled = pageIndex > 0
-                    ) {
-                        Text(tr("← Předchozí", "← Prev"))
-                    }
-                    Text(
-                        tr("Strana ${pageIndex + 1} / $pageCount", "Page ${pageIndex + 1} / $pageCount"),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = WebColors.TextPrimary
-                    )
-                    TextButton(
-                        onClick = { if (pageIndex < pageCount - 1) pageIndex++ },
-                        enabled = pageIndex < pageCount - 1
-                    ) {
-                        Text(tr("Další →", "Next →"))
-                    }
-                } else {
-                    Text(
-                        tr("Přibliž dvěma prsty • Jas nastaven na maximum", "Pinch to zoom • Max brightness active"),
-                        fontSize = 12.sp,
-                        color = WebColors.TextSecondary
-                    )
                 }
             }
         }
     }
 }
 
+@Composable
+private fun PassField(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextTertiary)
+        Text(value, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+    }
+}
