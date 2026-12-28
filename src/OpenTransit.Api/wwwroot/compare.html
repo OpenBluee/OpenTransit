@@ -245,27 +245,37 @@
       width: 28%;
     }
 
-    .pill {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 800;
-      padding: 2px 7px;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-      white-space: nowrap;
+    .m-mark {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      vertical-align: middle;
     }
 
-    .pill.yes { background: var(--green); color: #101012; }
-    .pill.part { background: var(--yellow); color: #101012; }
-    .pill.no { background: #26262f; color: #9a9aa8; }
-    .pill.ot { background: var(--blue); color: #ffffff; }
+    .m-icon {
+      width: 20px;
+      height: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .m-mark.yes .m-icon { color: var(--green); }
+    .m-mark.no .m-icon { color: #5c5c6b; }
+    .m-mark.part .m-icon { color: var(--yellow); }
+    .m-mark.part .m-label { color: var(--yellow); font-size: 12px; font-weight: 700; }
+    .m-mark.no .m-label { color: #8c8c9c; font-size: 12px; font-weight: 600; }
 
     .cell-note {
       display: block;
-      margin-top: 3px;
+      margin-top: 4px;
       font-size: 11.5px;
       font-weight: 500;
       color: var(--text-3);
+      line-height: 1.35;
     }
 
     /* Benchmarks */
@@ -896,95 +906,106 @@
         }
       };
 
+      // Each cell: [kind ('yes'|'no'|'part'), labelEn, labelCs, noteEn, noteCs]
       const rows = [
         {
-          en: 'Open source & self-hostable', cs: 'Open-source a self-hosting',
+          en: 'Zero ads & zero tracking', cs: 'Bez reklam a bez sledování',
           vals: [
-            ['yes', 'Yes', 'Ano', 'GitHub + .NET'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne'],
-            ['yes', 'Yes', 'Ano', 'MOTIS']
+            ['yes', '', '', '', ''],
+            ['no', 'Ads', 'Reklamy', '', ''],
+            ['yes', '', '', '', ''],
+            ['no', 'Tracking', 'Sledování', '', ''],
+            ['yes', '', '', '', '']
           ]
         },
         {
-          en: 'Zero ads & zero trackers', cs: 'Bez reklam a bez sledování',
+          en: 'Works offline without internet', cs: 'Funguje i bez internetu (offline)',
           vals: [
-            ['yes', 'Yes', 'Ano'],
-            ['no', 'Ads', 'Reklamy'],
-            ['yes', 'Yes', 'Ano'],
-            ['no', 'Tracking', 'Sledování'],
-            ['yes', 'Yes', 'Ano']
+            ['yes', '', '', 'Full offline timetables', 'Celé Česko i v metru'],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', '']
           ]
         },
         {
-          en: 'Full offline routing (Android)', cs: 'Plné offline vyhledávání (Android)',
+          en: 'Live map & real-time delays', cs: 'Živá mapa a zpoždění v reálném čase',
           vals: [
-            ['yes', 'Yes', 'Ano', 'Local CSA'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne']
+            ['yes', '', '', 'Live ride tracking', 'Sledování jízdy naživo'],
+            ['part', 'Delays', 'Zpoždění', '', ''],
+            ['part', 'Prague', 'Jen PID', '', ''],
+            ['part', 'Navigation', 'Navigace', '', ''],
+            ['no', '', '', '', '']
           ]
         },
         {
-          en: 'Live GPS tracking + tunnel recovery', cs: 'Živé GPS sledování + obnova v tunelu',
+          en: 'Ticket prices across carriers', cs: 'Ceny jízdenek napříč dopravci',
           vals: [
-            ['yes', 'Yes', 'Ano', 'Full-trip'],
-            ['no', 'No', 'Ne'],
-            ['part', 'Basic', 'Základ'],
-            ['part', 'Live nav', 'Navigace'],
-            ['no', 'No', 'Ne']
+            ['yes', '', '', 'PID, IREDO, JMK, ČD, RegioJet, FlixBus', 'PID, IREDO, JMK, ČD, RegioJet, FlixBus'],
+            ['yes', '', '', '', ''],
+            ['part', 'PID only', 'Jen PID', '', ''],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', '']
           ]
         },
         {
-          en: 'Train, Prague Metro & bus floorplans', cs: 'Plánky vlaků, metra a autobusů',
+          en: 'Interactive train, metro & bus seat maps', cs: 'Plánky sedadel ve vlaku, metru i autobusu',
           vals: [
-            ['yes', 'Yes', 'Ano', '81-71M, M1, ČD, bus'],
-            ['part', 'Text only', 'Jen text'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne']
+            ['yes', '', '', 'Doors, quiet zones & seats', 'Dveře, klidové zóny i místa'],
+            ['part', 'Text only', 'Jen text', '', ''],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', '']
           ]
         },
         {
-          en: 'Multi-region CZ fares (PID/IREDO/ČD…)', cs: 'České tarify napříč kraji (PID/IREDO/ČD…)',
+          en: 'Live passenger reports (Waze-style)', cs: 'Hlášení od cestujících (styl Waze)',
           vals: [
-            ['yes', 'Yes', 'Ano', '6 systems'],
-            ['yes', 'Yes', 'Ano'],
-            ['part', 'PID only', 'Jen PID'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne']
+            ['yes', '', '', 'Crowding, delays, inspectors', 'Obsazenost, zpoždění, revizor'],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', ''],
+            ['part', 'Crowding', 'Obsazenost', '', ''],
+            ['no', '', '', '', '']
           ]
         },
         {
-          en: 'Cross-border trip planner & sharing', cs: 'Přeshraniční plánovač a sdílení',
+          en: 'Trip planner & 8 European countries', cs: 'Plánovač cest a 8 evropských zemí',
           vals: [
-            ['yes', 'Yes', 'Ano', 'Drag & App Links'],
-            ['part', 'Search', 'Jen hledání'],
-            ['no', 'No', 'Ne'],
-            ['part', 'Basic', 'Základ'],
-            ['part', 'Search', 'Jen hledání']
+            ['yes', '', '', 'Share trips with one link', 'Sdílení cesty jedním odkazem'],
+            ['part', 'Search only', 'Jen hledání', '', ''],
+            ['no', '', '', '', ''],
+            ['part', 'Basic', 'Základ', '', ''],
+            ['part', 'Search only', 'Jen hledání', '', '']
           ]
         },
         {
-          en: 'Catchable-by-running & Nextbike', cs: 'Přestupy doběhnutím a sdílená kola',
+          en: 'Faster transfers (running & bikeshare)', cs: 'Rychlejší přestupy (doběhnutí a kola)',
           vals: [
-            ['yes', 'Yes', 'Ano'],
-            ['no', 'No', 'Ne'],
-            ['part', 'Bikes', 'Kola'],
-            ['part', 'Walk', 'Chůze'],
-            ['part', 'Bike', 'Kola']
+            ['yes', '', '', 'Nextbike, Lime & more', 'Nextbike, Lime a další'],
+            ['no', '', '', '', ''],
+            ['part', 'Bikes', 'Kola', '', ''],
+            ['part', 'Walk', 'Chůze', '', ''],
+            ['part', 'Bikes', 'Kola', '', '']
           ]
         },
         {
-          en: 'In-app ticket purchase', cs: 'Přímý nákup jízdenky v aplikaci',
+          en: 'Open-source & self-hostable', cs: 'Open-source a možnost vlastního serveru',
           vals: [
-            ['no', 'Not yet', 'Zatím ne', 'Fare calc only'],
-            ['yes', 'Yes', 'Ano'],
-            ['yes', 'Yes', 'Ano', 'PID'],
-            ['no', 'No', 'Ne'],
-            ['no', 'No', 'Ne']
+            ['yes', '', '', 'Public code on GitHub', 'Kód veřejně na GitHubu'],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', ''],
+            ['yes', '', '', '', '']
+          ]
+        },
+        {
+          en: 'Direct in-app ticket purchase', cs: 'Přímý nákup jízdenky v aplikaci',
+          vals: [
+            ['no', '', '', 'Fare calc + booking link', 'Výpočet ceny + odkaz na nákup'],
+            ['yes', '', '', '', ''],
+            ['yes', '', '', 'PID', 'PID'],
+            ['no', '', '', '', ''],
+            ['no', '', '', '', '']
           ]
         }
       ];
@@ -1169,6 +1190,10 @@
         `).join('');
       }
 
+      const ICON_YES = '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>';
+      const ICON_NO = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>';
+      const ICON_PART = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 10h12"/></svg>';
+
       function renderMatrix() {
         const tbody = document.getElementById('matrix-body');
         if (!tbody) return;
@@ -1176,12 +1201,22 @@
         tbody.innerHTML = rows.map(r => `
           <tr>
             <td>${isCs ? r.cs : r.en}</td>
-            ${r.vals.map((v, idx) => `
-              <td${idx === 0 ? ' class="ot-col"' : ''}>
-                <span class="pill ${v[0]}">${isCs ? v[2] : v[1]}</span>
-                ${v[3] ? `<span class="cell-note">${v[3]}</span>` : ''}
-              </td>
-            `).join('')}
+            ${r.vals.map((v, idx) => {
+              const kind = v[0];
+              const icon = kind === 'yes' ? ICON_YES : kind === 'part' ? ICON_PART : ICON_NO;
+              const label = isCs ? v[2] : v[1];
+              const note = isCs ? v[4] : v[3];
+              const aria = kind === 'yes' ? (isCs ? 'Ano' : 'Yes') : kind === 'part' ? (label || (isCs ? 'Částečně' : 'Partial')) : (label || (isCs ? 'Ne' : 'No'));
+              return `
+                <td${idx === 0 ? ' class="ot-col"' : ''}>
+                  <span class="m-mark ${kind}" title="${aria}" aria-label="${aria}">
+                    <span class="m-icon">${icon}</span>
+                    ${label ? `<span class="m-label">${label}</span>` : ''}
+                  </span>
+                  ${note ? `<span class="cell-note">${note}</span>` : ''}
+                </td>
+              `;
+            }).join('')}
           </tr>
         `).join('');
       }
