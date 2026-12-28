@@ -19,6 +19,7 @@
         <package android:name="cz.cd.mujvlak" />
         <package android:name="cz.cd.mujvlak.an" />
         <package android:name="cz.studentagency.regiojet" />
+        <package android:name="de.flixbus.app" />
     </queries>
 
     <application

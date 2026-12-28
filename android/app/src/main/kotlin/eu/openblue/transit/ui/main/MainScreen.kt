@@ -5097,43 +5097,61 @@ private fun PricingDialog(
                                         leftValue = tr("Dynamická živá cena (1 dospělý)", "Dynamic live fare (1 adult)"),
                                         rightLabel = tr("Spoj: ", "Ride: "),
                                         rightValue = "${flix.departureTime} → ${flix.arrivalTime}",
-                                        classRow = if (flix.bookingUrl.isNotBlank()) {
-                                            {
-                                                Surface(
-                                                    color = WebColors.Success,
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    modifier = Modifier.clickable {
-                                                        runCatching {
+                                        classRow = {
+                                            val flixInstalled = remember(flixCtx) {
+                                                flixCtx.packageManager.getLaunchIntentForPackage("de.flixbus.app") != null
+                                            }
+                                            val flixWebUrl = flix.bookingUrl.ifBlank { "https://www.flixbus.cz/" }
+                                            Surface(
+                                                color = WebColors.Success,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.clickable {
+                                                    if (flixInstalled) {
+                                                        val deepOk = flix.bookingUrl.isNotBlank() && runCatching {
                                                             flixCtx.startActivity(
                                                                 android.content.Intent(
                                                                     android.content.Intent.ACTION_VIEW,
                                                                     android.net.Uri.parse(flix.bookingUrl)
+                                                                ).setPackage("de.flixbus.app")
+                                                            )
+                                                        }.isSuccess
+                                                        if (!deepOk) {
+                                                            val launch = flixCtx.packageManager.getLaunchIntentForPackage("de.flixbus.app")
+                                                            if (launch != null) runCatching { flixCtx.startActivity(launch) }
+                                                        }
+                                                    } else {
+                                                        runCatching {
+                                                            flixCtx.startActivity(
+                                                                android.content.Intent(
+                                                                    android.content.Intent.ACTION_VIEW,
+                                                                    android.net.Uri.parse(flixWebUrl)
                                                                 )
                                                             )
                                                         }
                                                     }
+                                                }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        Text(
-                                                            tr("Koupit na FlixBus", "Book on FlixBus"),
-                                                            fontSize = 12.5.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color.Black
-                                                        )
-                                                        Icon(
-                                                            painter = painterResource(CoolIcons.ChevronRight),
-                                                            contentDescription = null,
-                                                            tint = Color.Black,
-                                                            modifier = Modifier.size(14.dp)
-                                                        )
-                                                    }
+                                                    Text(
+                                                        if (flixInstalled) tr("Koupit v aplikaci FlixBus", "Buy in FlixBus app")
+                                                        else tr("Koupit jízdenku na flixbus.cz", "Buy ticket on flixbus.cz"),
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.Black
+                                                    )
+                                                    Icon(
+                                                        painter = painterResource(CoolIcons.ChevronRight),
+                                                        contentDescription = null,
+                                                        tint = Color.Black,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
                                                 }
                                             }
-                                        } else null
+                                        }
                                     )
                                 }
                             }

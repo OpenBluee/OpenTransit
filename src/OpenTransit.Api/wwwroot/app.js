@@ -2264,14 +2264,24 @@ function renderPricingModalContent(journey) {
                     <span>${escapeHtml(t('tariff_label'))} <strong>${escapeHtml(currentLang === 'en' ? 'Dynamic live fare (1 adult)' : 'Dynamická živá cena (1 dospělý)')}</strong></span>
                     <span>${escapeHtml(t('connection_label'))} <strong>${escapeHtml(flix.departureTime)} → ${escapeHtml(flix.arrivalTime)}</strong></span>
                 </div>
-                ${flix.bookingUrl ? `
-                    <div class="ticket-class-row" style="margin-top:8px">
-                        <a href="${escapeHtml(flix.bookingUrl)}" target="_blank" rel="noopener noreferrer" class="btn-primary" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;text-decoration:none;border-radius:8px">
-                            <span>${escapeHtml(currentLang === 'en' ? 'Book on FlixBus' : 'Koupit na FlixBus')}</span>
-                            <svg class="icon" aria-hidden="true" style="width:14px;height:14px"><use href="coolicons.svg#ci-external_link"></use></svg>
-                        </a>
-                    </div>
-                ` : ''}
+                ${(() => {
+                    const isAndroid = /android/i.test(navigator.userAgent || '');
+                    const flixWebUrl = flix.bookingUrl || 'https://www.flixbus.cz/';
+                    const flixHref = isAndroid
+                        ? `intent://#Intent;package=de.flixbus.app;S.browser_fallback_url=${encodeURIComponent(flixWebUrl)};end`
+                        : flixWebUrl;
+                    const flixBtnLabel = isAndroid
+                        ? (currentLang === 'en' ? 'Buy in FlixBus / flixbus.cz' : 'Koupit v FlixBus / flixbus.cz')
+                        : (currentLang === 'en' ? 'Buy ticket on flixbus.cz' : 'Koupit jízdenku na flixbus.cz');
+                    return `
+                        <div class="ticket-class-row" style="margin-top:8px">
+                            <a href="${escapeHtml(flixHref)}" ${isAndroid ? '' : 'target="_blank" rel="noopener noreferrer"'} class="btn-primary" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;text-decoration:none;border-radius:8px;background:#00ff66;border-color:#00ff66;color:#101012;font-weight:700">
+                                <span>${escapeHtml(flixBtnLabel)}</span>
+                                <svg class="icon" aria-hidden="true" style="width:14px;height:14px"><use href="coolicons.svg#ci-chevron_right"></use></svg>
+                            </a>
+                        </div>
+                    `;
+                })()}
             </div>
         `;
     }
