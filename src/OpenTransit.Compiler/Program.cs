@@ -152,6 +152,13 @@ if (country is "cz" or "sk" or "nl" or "ch" or "lu" or "dk") {
         tripIdMap, tripServiceMasks, tripMetadata, connections);
 }
 
+if (country == "cz") {
+    await RegioJetTrainStitcher.StitchAsync(
+        CacheDir, baseDate,
+        stops, stopMetadata, stopIdMap,
+        tripMetadata, connections);
+}
+
 string osmPbfPath = country switch {
     "nl" => $"{CacheDir}/netherlands-latest.osm.pbf",
     "ch" => $"{CacheDir}/switzerland-latest.osm.pbf",
