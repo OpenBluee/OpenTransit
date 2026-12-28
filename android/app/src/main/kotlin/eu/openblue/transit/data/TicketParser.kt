@@ -446,10 +446,10 @@ object TicketParser {
         // Document number: 14 x 6-bit chars at bit 40..124 (e.g. "*53-6962-117  ")
         val rawDocNo = readBits6String(data, 40, 14).trim().trimStart('*')
 
-        // Dates: year digit (4b at 124), issuing day-of-year (9b at 128), validity start offset (9b at 141)
+        // Dates: year digit (4b at 124), issuing day-of-year (9b at 128), 1b flag (137), validity start offset (9b at 138)
         val yearDigit = readBitsInt(data, 124, 4).toInt()
         val issueDay = readBitsInt(data, 128, 9).toInt()
-        val firstDayOffset = readBitsInt(data, 141, 9).toInt()
+        val firstDayOffset = readBitsInt(data, 138, 9).toInt()
         val travelDate = runCatching {
             if (yearDigit in 0..9 && issueDay in 1..366) {
                 val nowYear = LocalDate.now().year
