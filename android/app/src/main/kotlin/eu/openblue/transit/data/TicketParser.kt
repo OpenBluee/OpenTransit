@@ -17,10 +17,13 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.Result
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.EnumMap
 import java.util.zip.Inflater
 
@@ -63,13 +66,16 @@ object TicketParser {
         // 3) Extract raw text from PDF streams (if PDF) for extra route/date/seat/code info
         val pdfText = if (isPdf) extractPdfText(file) else ""
 
-        // 4) Parse UIC 918.3 / 918.9 rail ticket (ČD, ZSSK, DB, ÖBB, SBB...)
-        val uicParsed = parseUic918(rawBytes ?: barcodeText.toByteArray(StandardCharsets.ISO_8859_1))
+        // 4) Parse ČD domestic #A4 QR or UIC 918.3 / 918.9 Aztec (#UT01/#UT02)
+        val payloadBytes = rawBytes ?: barcodeText.toByteArray(StandardCharsets.ISO_8859_1)
+        val uicParsed = parseCdA4(context, payloadBytes) ?: parseUic918(payloadBytes)
 
         // 5) Combine UIC + QR text + PDF text + filename heuristics
         val combinedText = buildString {
             if (uicParsed != null) append(uicParsed.rawText).append('\n')
-            if (barcodeText.isNotBlank() && !barcodeText.startsWith("#UT")) append(barcodeText).append('\n')
+            if (barcodeText.isNotBlank() && !barcodeText.startsWith("#UT") && !barcodeText.startsWith("#A4")) {
+                append(barcodeText).append('\n')
+            }
             if (pdfText.isNotBlank()) append(pdfText)
         }
 
@@ -173,8 +179,13 @@ object TicketParser {
     fun generateBarcodeBitmap(formatName: String, text: String, rawB64: String, sizePx: Int = 720): Bitmap? {
         if (text.isBlank() && rawB64.isBlank()) return null
         val format = runCatching { BarcodeFormat.valueOf(formatName) }.getOrDefault(BarcodeFormat.QR_CODE)
-        val payload = if (format == BarcodeFormat.AZTEC && rawB64.isNotBlank()) {
-            // Re-encode exact ISO-8859-1 byte stream so UIC 918.3 signature remains valid!
+        val isBinaryRail = rawB64.isNotBlank() && (
+            format == BarcodeFormat.AZTEC ||
+            text.startsWith("#UT") ||
+            text.startsWith("#A4")
+        )
+        val payload = if (isBinaryRail) {
+            // Re-encode exact ISO-8859-1 byte stream so ČD DSA / UIC 918.3 signature remains valid!
             val bytes = runCatching { Base64.decode(rawB64, Base64.DEFAULT) }.getOrNull()
             if (bytes != null) String(bytes, StandardCharsets.ISO_8859_1) else text
         } else {
@@ -184,7 +195,7 @@ object TicketParser {
 
         return runCatching {
             val hints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java).apply {
-                put(EncodeHintType.CHARACTER_SET, if (format == BarcodeFormat.AZTEC) "ISO-8859-1" else "UTF-8")
+                put(EncodeHintType.CHARACTER_SET, if (isBinaryRail) "ISO-8859-1" else "UTF-8")
                 put(EncodeHintType.MARGIN, 2)
             }
             val matrix = MultiFormatWriter().encode(payload, format, sizePx, sizePx, hints)
@@ -269,26 +280,82 @@ object TicketParser {
             val res = tryDecodeSingle(reader, target)
             if (res != null) return res
         }
+
+        // Fallback for small / low-res or colored-border Aztec/QR screenshots:
+        // strip colored border pixels to white, pad with quiet zone, upscale to 600px, and retry
+        if (minOf(w, h) < 550) {
+            val cleaned = cleanAndUpscaleForBarcode(bmp, 600)
+            tryDecodeSingle(reader, cleaned)?.let { return it }
+        }
         return null
     }
 
     private fun tryDecodeSingle(reader: MultiFormatReader, bmp: Bitmap): Result? {
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        val source = RGBLuminanceSource(w, h, pixels)
+
+        runCatching {
+            reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
+        }.getOrNull()?.let { return it }
+
         return runCatching {
-            val w = bmp.width
-            val h = bmp.height
-            val pixels = IntArray(w * h)
-            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-            val source = RGBLuminanceSource(w, h, pixels)
-            val binary = BinaryBitmap(HybridBinarizer(source))
-            reader.decodeWithState(binary)
+            reader.decodeWithState(BinaryBitmap(GlobalHistogramBinarizer(source)))
         }.getOrNull()
+    }
+
+    private fun cleanAndUpscaleForBarcode(src: Bitmap, targetSize: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        var minX = w
+        var minY = h
+        var maxX = 0
+        var maxY = 0
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val p = pixels[row + x]
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                // Turn colored border pixels (like ČD cyan frame) into pure white
+                if (kotlin.math.abs(r - g) > 30 || kotlin.math.abs(r - b) > 30) {
+                    pixels[row + x] = AndroidColor.WHITE
+                } else {
+                    val lum = (r + 2 * g + b) / 4
+                    if (lum < 180) {
+                        if (x < minX) minX = x
+                        if (x > maxX) maxX = x
+                        if (y < minY) minY = y
+                        if (y > maxY) maxY = y
+                    }
+                }
+            }
+        }
+        val clean = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, w, 0, 0, w, h)
+        }
+        val cropped = if (maxX > minX + 20 && maxY > minY + 20) {
+            Bitmap.createBitmap(clean, minX, minY, (maxX - minX + 1).coerceAtMost(w - minX), (maxY - minY + 1).coerceAtMost(h - minY))
+        } else clean
+        val scaled = Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+        val pad = 40
+        val out = Bitmap.createBitmap(targetSize + pad * 2, targetSize + pad * 2, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(AndroidColor.WHITE)
+        canvas.drawBitmap(scaled, pad.toFloat(), pad.toFloat(), null)
+        return out
     }
 
     private fun extractExactPayloadBytes(res: Result?): ByteArray? {
         if (res == null) return null
         val text = res.text ?: return res.rawBytes
-        // For UIC 918.3 Aztec codes, ISO-8859-1 bytes of res.text contain the exact decoded byte stream (#UT01...)
-        if (text.startsWith("#UT")) {
+        // For ČD #A4 QR and UIC 918.3 #UT Aztec codes, ISO-8859-1 bytes of res.text preserve the exact binary payload
+        if (text.startsWith("#UT") || text.startsWith("#A4")) {
             return text.toByteArray(StandardCharsets.ISO_8859_1)
         }
         return res.rawBytes
@@ -308,6 +375,192 @@ object TicketParser {
         val passengerName: String = "",
         val rawText: String = ""
     )
+
+    @Volatile
+    private var uicStationCache: Map<String, String>? = null
+
+    private fun lookupUicStation(context: Context, uicCode: String): String {
+        val clean = uicCode.trim()
+        if (clean.isBlank()) return ""
+        val map = uicStationCache ?: synchronized(this) {
+            uicStationCache ?: runCatching {
+                val loaded = HashMap<String, String>(3200)
+                context.assets.open("cz_uic_stations.tsv").bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
+                    lines.forEach { line ->
+                        val tab = line.indexOf('\t')
+                        if (tab > 0 && tab + 1 < line.length) {
+                            loaded[line.substring(0, tab)] = line.substring(tab + 1)
+                        }
+                    }
+                }
+                loaded
+            }.getOrDefault(emptyMap()).also { uicStationCache = it }
+        }
+        return map[clean] ?: clean
+    }
+
+    private fun readBitsInt(bytes: ByteArray, bitStart: Int, bitLen: Int): Long {
+        var value = 0L
+        for (i in 0 until bitLen) {
+            val bitPos = bitStart + i
+            val byteIdx = bitPos / 8
+            if (byteIdx >= bytes.size) break
+            val bitInByte = 7 - (bitPos % 8)
+            val bit = (bytes[byteIdx].toInt() ushr bitInByte) and 1
+            value = (value shl 1) or bit.toLong()
+        }
+        return value
+    }
+
+    private fun readBits6String(bytes: ByteArray, bitStart: Int, charCount: Int): String {
+        val sb = StringBuilder(charCount)
+        val totalBits = bytes.size * 8
+        var pos = bitStart
+        for (i in 0 until charCount) {
+            if (pos + 6 > totalBits) break
+            val v = readBitsInt(bytes, pos, 6).toInt()
+            sb.append((v + 32).toChar())
+            pos += 6
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Parses České dráhy domestic #A4 QR eTiket format:
+     *   bytes[0..2]   = "#A4"
+     *   bytes[3..58]  = 56-byte DSA signature (28B r + 28B s)
+     *   bytes[59..63] = 5-byte Key ID (e.g. "0106A")
+     *   bytes[64..]   = bit-packed SSB-style header + 6-bit openText (V=,C=,D=,I=,T=,K=,A=,B=,X=,Z=,F=,M=,N=,O=)
+     */
+    private fun parseCdA4(context: Context, bytes: ByteArray): UicInfo? {
+        if (bytes.size < 95) return null
+        if (bytes[0] != '#'.code.toByte() || bytes[1] != 'A'.code.toByte() || bytes[2] != '4'.code.toByte()) return null
+
+        val data = bytes.copyOfRange(64, bytes.size)
+        val totalBits = data.size * 8
+        if (totalBits < 240) return UicInfo(ricsCode = "1154")
+
+        val issuer = readBitsInt(data, 5, 14).toInt()
+        val rics = if (issuer in 1000..9999) issuer.toString() else "1154"
+
+        // Document number: 14 x 6-bit chars at bit 40..124 (e.g. "*53-6962-117  ")
+        val rawDocNo = readBits6String(data, 40, 14).trim().trimStart('*')
+
+        // Dates: year digit (4b at 124), issuing day-of-year (9b at 128), validity start offset (9b at 141)
+        val yearDigit = readBitsInt(data, 124, 4).toInt()
+        val issueDay = readBitsInt(data, 128, 9).toInt()
+        val firstDayOffset = readBitsInt(data, 141, 9).toInt()
+        val travelDate = runCatching {
+            if (yearDigit in 0..9 && issueDay in 1..366) {
+                val nowYear = LocalDate.now().year
+                val decadeBase = (nowYear / 10) * 10
+                var year = decadeBase + yearDigit
+                if (year - nowYear > 5) year -= 10
+                val issued = LocalDate.ofYearDay(year, issueDay.coerceAtMost(if (LocalDate.of(year, 1, 1).isLeapYear) 366 else 365))
+                val validFrom = if (firstDayOffset in 0..365) issued.plusDays(firstDayOffset.toLong()) else issued
+                validFrom.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+            } else ""
+        }.getOrDefault("")
+
+        // 28-bit UIC station codes
+        val depUic = readBitsInt(data, 159, 28).toString()
+        val arrUic = readBitsInt(data, 189, 28).toString()
+        val fromStation = if (depUic.length == 7) lookupUicStation(context, depUic) else ""
+        val toStation = if (arrUic.length == 7) lookupUicStation(context, arrUic) else ""
+
+        // 6-bit openText starting at bit 231
+        val openTextLen = (totalBits - 231) / 6
+        val openText = readBits6String(data, 231, openTextLen).trim()
+        val kv = LinkedHashMap<String, String>()
+        openText.split(',').forEach { part ->
+            val eq = part.indexOf('=')
+            if (eq > 0) {
+                kv[part.substring(0, eq).trim()] = part.substring(eq + 1).trim()
+            }
+        }
+
+        // Start time (M = minutes from midnight) and validity duration (N = minutes)
+        val startMin = kv["M"]?.toIntOrNull()
+        val durMin = kv["N"]?.toIntOrNull()
+        val depTime = startMin?.let { "%02d:%02d".format((it / 60) % 24, it % 60) } ?: ""
+        val arrTime = if (startMin != null && durMin != null && durMin > 0) {
+            val endMin = (startMin + durMin) % 1440
+            "%02d:%02d".format(endMin / 60, endMin % 60)
+        } else ""
+
+        // Passenger name (O=)
+        val passengerName = kv["O"]?.takeIf { it.isNotBlank() }?.let { raw ->
+            raw.lowercase().split(' ').filter { it.isNotBlank() }
+                .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        } ?: ""
+
+        // Price (C = haléře)
+        val priceKc = kv["C"]?.toIntOrNull()?.let { it / 100 }
+
+        // Passenger breakdown (A = cat^count*price+...)
+        var totalPersons = 0
+        val catBreakdown = mutableListOf<String>()
+        kv["A"]?.split('+')?.forEach { seg ->
+            val m = Regex("""^(\d+)\^(\d+)\*(\d+)$""").find(seg.trim())
+            if (m != null) {
+                val cat = m.groupValues[1].toIntOrNull() ?: 0
+                val cnt = m.groupValues[2].toIntOrNull() ?: 0
+                totalPersons += cnt
+                val catLabel = when (cat) {
+                    2 -> "Mládež"
+                    3 -> "Student 18+"
+                    else -> "Kat. $cat"
+                }
+                catBreakdown.add("${cnt}× $catLabel")
+            }
+        }
+
+        // Class (X), direction (B), price
+        val classNum = kv["X"]?.takeIf { it == "1" || it == "2" }
+        val dirLabel = when (kv["B"]) {
+            "1" -> "Jednosměrná"
+            "2" -> "Zpáteční"
+            else -> null
+        }
+        val classParts = listOfNotNull(
+            classNum?.let { "$it. třída" },
+            dirLabel,
+            priceKc?.let { "$it Kč" }
+        )
+
+        // Via station (I) + distance (D)
+        val viaName = kv["I"]?.takeIf { it.length == 7 }?.let { lookupUicStation(context, it) }
+        val km = kv["D"]?.toIntOrNull()
+        val routeDetails = listOfNotNull(
+            viaName?.let { "Přes $it" },
+            km?.let { "$it km" }
+        ).joinToString(" · ")
+
+        val personsSummary = if (totalPersons > 0) {
+            val word = when {
+                totalPersons == 1 -> "osoba"
+                totalPersons in 2..4 -> "osoby"
+                else -> "osob"
+            }
+            if (catBreakdown.isNotEmpty()) "$totalPersons $word (${catBreakdown.joinToString(", ")})"
+            else "$totalPersons $word"
+        } else ""
+
+        return UicInfo(
+            ricsCode = rics,
+            fromStation = fromStation,
+            toStation = toStation,
+            travelDate = travelDate,
+            departureTime = depTime,
+            arrivalTime = arrTime,
+            trainOrLine = routeDetails,
+            coachSeat = personsSummary,
+            ticketClass = classParts.joinToString(" · "),
+            ticketCode = rawDocNo,
+            passengerName = passengerName,
+            rawText = openText
+        )
+    }
 
     /**
      * Parses UIC 918.3 / 918.9 rail Aztec tickets (#UT01 / #UT02) used by České dráhy (RICS 1154),
@@ -356,11 +609,52 @@ object TicketParser {
         var coachSeat = ""
         var ticketClass = ""
         var passengerName = ""
+        var priceLabel = ""
 
         // Parse U_HEAD block (version 01): starts with "U_HEAD01" + 4-digit len + 4-digit RICS + 20-char ticket key
         val headIdx = textUtf8.indexOf("U_HEAD")
         if (headIdx >= 0 && headIdx + 36 <= textUtf8.length) {
-            ticketCode = textUtf8.substring(headIdx + 16, minOf(headIdx + 36, textUtf8.length)).trim()
+            ticketCode = textUtf8.substring(headIdx + 16, minOf(headIdx + 36, textUtf8.length))
+                .replace("\u0000", "")
+                .trim()
+                .trimStart('*')
+        }
+
+        // Parse ČD-specific 1154UT block (TLV: 2-char tag + 3-digit len + value)
+        // Tags: KJ=passenger, KK=transaction code, KM=km, OD=valid from, DO=valid to, RT=train|coach|seat
+        val cdBlockIdx = textUtf8.indexOf("1154UT")
+        if (cdBlockIdx >= 0 && cdBlockIdx + 12 <= textUtf8.length) {
+            val blockLen = textUtf8.substring(cdBlockIdx + 8, cdBlockIdx + 12).toIntOrNull() ?: 0
+            val blockEnd = (cdBlockIdx + blockLen).coerceAtMost(textUtf8.length)
+            var p = cdBlockIdx + 12
+            while (p + 5 <= blockEnd) {
+                val tag = textUtf8.substring(p, p + 2)
+                val flen = textUtf8.substring(p + 2, p + 5).toIntOrNull() ?: break
+                val vStart = p + 5
+                if (flen < 0 || vStart + flen > blockEnd) break
+                val v = textUtf8.substring(vStart, vStart + flen).trim()
+                when (tag) {
+                    "KJ" -> if (v.isNotBlank()) passengerName = v
+                    "KK" -> if (v.isNotBlank()) ticketCode = v // 6-char transaction code (e.g. VFVIG0)
+                    "OD" -> {
+                        Regex("""(\d{2}\.\d{2}\.\d{4})""").find(v)?.let { travelDate = it.groupValues[1] }
+                        Regex("""(\d{2}:\d{2})""").find(v)?.let { depTime = it.groupValues[1] }
+                    }
+                    "DO" -> {
+                        Regex("""(\d{2}:\d{2})""").find(v)?.let { arrTime = it.groupValues[1] }
+                    }
+                    "RT" -> {
+                        val parts = v.split('|')
+                        if (parts.isNotEmpty() && parts[0].isNotBlank()) trainOrLine = "Vlak ${parts[0].trim()}"
+                        val cs = listOfNotNull(
+                            parts.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { "Vůz ${it.trim()}" },
+                            parts.getOrNull(2)?.takeIf { it.isNotBlank() }?.let { "Místo ${it.trim()}" }
+                        ).joinToString(", ")
+                        if (cs.isNotBlank()) coachSeat = cs
+                    }
+                }
+                p = vStart + flen
+            }
         }
 
         // Parse U_TLAY text fields (standardized RCT2 layout used by ČD / DB / ÖBB / ZSSK)
@@ -368,7 +662,6 @@ object TicketParser {
         val tlayStrings = mutableListOf<String>()
         if (tlayIdx >= 0) {
             val sub = textUtf8.substring(tlayIdx)
-            // Extract readable field chunks from U_TLAY (format: 2-digit line, 2-digit col, 2-digit h, 2-digit w, 1-digit fmt, 4-digit len, text)
             val fieldRegex = Regex("""(\d{2})(\d{2})\d{2}\d{2}\d(\d{4})""")
             var pos = 0
             while (pos < sub.length) {
@@ -381,16 +674,17 @@ object TicketParser {
                     val value = sub.substring(dataStart, dataStart + len).trim()
                     if (value.isNotBlank()) {
                         tlayStrings.add(value)
-                        // Standard RCT2 coordinates:
-                        // Line 6, col 1..20 = Departure date / time; col 18..40 = From station; col 52..72 = To station
                         when {
-                            line in 5..7 && col in 15..42 && fromStation.isBlank() && value.length >= 2 && !value.all { it.isDigit() || it == '.' || it == ':' } ->
+                            line in 5..7 && col in 10..30 && fromStation.isBlank() && value.length >= 2 && !value.all { it.isDigit() || it == '.' || it == ':' || it == '/' } ->
                                 fromStation = value
-                            line in 5..7 && col >= 45 && toStation.isBlank() && value.length >= 2 && !value.all { it.isDigit() || it == '.' || it == ':' } ->
+                            line in 5..7 && col in 31..55 && toStation.isBlank() && value.length >= 2 && !value.all { it.isDigit() || it == '.' || it == ':' || it == '/' } ->
                                 toStation = value
-                            line == 0 && col >= 40 && passengerName.isBlank() && value.length >= 3 ->
+                            line == 0 && col >= 40 && passengerName.isBlank() && value.length >= 3 && !value.startsWith("Osob", ignoreCase = true) ->
                                 passengerName = value
-                            value == "1" || value == "2" -> if (line in 5..8 && col >= 60 && ticketClass.isBlank()) ticketClass = "$value. třída"
+                            (value == "1" || value == "2") && line in 5..8 && col >= 60 && ticketClass.isBlank() ->
+                                ticketClass = "$value. třída"
+                            value.startsWith("Cena ", ignoreCase = true) ->
+                                priceLabel = value.removePrefix("Cena ").replace("Kc", "Kč").trim()
                         }
                     }
                     pos = dataStart + len
@@ -402,11 +696,18 @@ object TicketParser {
 
         val joined = (tlayStrings.joinToString("\n") + "\n" + textUtf8.filter { it == '\n' || it.code in 32..126 || it.code >= 160 })
 
-        Regex("""\b(\d{1,2}\.\d{1,2}\.20\d{2})\b""").find(joined)?.let { travelDate = it.groupValues[1] }
+        if (travelDate.isBlank()) {
+            Regex("""\b(\d{1,2}\.\d{1,2}\.20\d{2})\b""").find(joined)?.let { travelDate = it.groupValues[1] }
+        }
         val times = Regex("""\b([01]?\d|2[0-3]):[0-5]\d\b""").findAll(joined).map { it.value }.distinct().toList()
-        if (times.isNotEmpty()) depTime = times[0]
-        if (times.size >= 2) arrTime = times[1]
-        Regex("""\b(SC|EC|IC|Ex|RJ|Rx|R|Sp|Os|REX|EN|NJ)\s?\d{1,5}\b""").find(joined)?.let { trainOrLine = it.value.trim() }
+        if (depTime.isBlank() && times.isNotEmpty()) depTime = times[0]
+        if (arrTime.isBlank() && times.size >= 2) arrTime = times[1]
+        if (trainOrLine.isBlank()) {
+            Regex("""\b(SC|EC|IC|Ex|RJ|Rx|R|Sp|Os|REX|EN|NJ)\s?\d{1,5}\b""").find(joined)?.let { trainOrLine = it.value.trim() }
+        }
+        if (priceLabel.isNotBlank()) {
+            ticketClass = listOf(ticketClass, priceLabel).filter { it.isNotBlank() }.joinToString(" · ")
+        }
 
         return UicInfo(
             ricsCode = rics,
