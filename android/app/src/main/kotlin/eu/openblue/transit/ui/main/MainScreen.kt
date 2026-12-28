@@ -2980,6 +2980,7 @@ internal fun JourneyCard(
                 SystemKey.IDOL -> journey.hasIdol
                 SystemKey.CD -> journey.cdTariff != null
                 SystemKey.REGIOJET -> journey.regioJetTariff != null || journey.regioJetQuery != null
+                SystemKey.FLIXBUS -> journey.flixBusTariff != null
             }
         }
     }
@@ -3114,7 +3115,15 @@ internal fun JourneyCard(
                     }
 
                     orderedSystems.forEach { sys ->
-                        SystemPill(sys)
+                        if (sys == SystemKey.FLIXBUS && journey.flixBusTariff != null) {
+                            val fb = journey.flixBusTariff
+                            val isFull = fb.status == "full"
+                            val lbl = if (isFull) tr("FlixBus • Vyprodáno", "FlixBus • Sold out")
+                                else "FlixBus ${fb.displayPrice}".trim()
+                            SystemPill(sys, labelOverride = lbl, isAlert = isFull)
+                        } else {
+                            SystemPill(sys)
+                        }
                     }
                 }
             }
@@ -3225,7 +3234,7 @@ private fun MetaPill(icon: Int, text: String) {
 }
 
 @Composable
-private fun SystemPill(sys: SystemKey) {
+private fun SystemPill(sys: SystemKey, labelOverride: String? = null, isAlert: Boolean = false) {
     val (bg, fg) = when (sys) {
         SystemKey.IREDO -> WebColors.IredoBg to WebColors.IredoFg
         SystemKey.PID -> WebColors.PidBg to WebColors.PidFg
@@ -3233,10 +3242,11 @@ private fun SystemPill(sys: SystemKey) {
         SystemKey.IDOL -> WebColors.IdolBg to WebColors.IdolFg
         SystemKey.CD -> WebColors.CdBg to WebColors.CdFg
         SystemKey.REGIOJET -> WebColors.RjBg to WebColors.RjFg
+        SystemKey.FLIXBUS -> if (isAlert) WebColors.ObRed to Color.White else WebColors.Success to Color.Black
     }
     Surface(color = bg, shape = RoundedCornerShape(10.dp)) {
         Text(
-            sys.pillLabel,
+            labelOverride ?: sys.pillLabel,
             color = fg,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
@@ -4564,6 +4574,87 @@ private fun PricingDialog(
                                     )
                                 } else if (journey.regioJetQuery != null) {
                                     LoadingTicketCard("Načítám jízdenku RegioJet (${journey.regioJetQuery.fromName} → ${journey.regioJetQuery.toName})…")
+                                }
+                            }
+
+                            SystemKey.FLIXBUS -> {
+                                val flix = journey.flixBusTariff
+                                if (flix != null) {
+                                    val isFull = flix.status == "full"
+                                    if (!isFull && flix.currency == "CZK") {
+                                        hasAnyComputed = true
+                                        totalCard += flix.price
+                                        totalCash += flix.price
+                                    }
+                                    val flixCtx = LocalContext.current
+                                    val feeStr = when (flix.currency) {
+                                        "CZK" -> "${kotlin.math.round(flix.priceWithFee).toInt()} Kč"
+                                        "EUR" -> String.format(java.util.Locale.GERMANY, "%.2f €", flix.priceWithFee)
+                                        "CHF" -> String.format(java.util.Locale.US, "CHF %.2f", flix.priceWithFee)
+                                        "DKK" -> "${kotlin.math.round(flix.priceWithFee).toInt()} kr"
+                                        else -> "${flix.priceWithFee} ${flix.currency}"
+                                    }
+                                    TicketCard(
+                                        sys = SystemKey.FLIXBUS,
+                                        priceAnnotated = buildAnnotatedString {
+                                            if (isFull) {
+                                                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = WebColors.ObRed)) {
+                                                    append(tr("Vyprodáno", "Sold out"))
+                                                }
+                                            } else {
+                                                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)) {
+                                                    append(flix.displayPrice)
+                                                }
+                                                if (flix.priceWithFee > flix.price) {
+                                                    withStyle(SpanStyle(color = WebColors.TextSecondary, fontSize = 12.sp)) {
+                                                        append(tr(" (vč. poplatku $feeStr)", " (incl. fee $feeStr)"))
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        routeText = "${flix.fromCity} → ${flix.toCity}",
+                                        leftLabel = tr("Tarif: ", "Fare: "),
+                                        leftValue = tr("Dynamická živá cena (1 dospělý)", "Dynamic live fare (1 adult)"),
+                                        rightLabel = tr("Spoj: ", "Ride: "),
+                                        rightValue = "${flix.departureTime} → ${flix.arrivalTime}",
+                                        classRow = if (flix.bookingUrl.isNotBlank()) {
+                                            {
+                                                Surface(
+                                                    color = WebColors.Success,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier.clickable {
+                                                        runCatching {
+                                                            flixCtx.startActivity(
+                                                                android.content.Intent(
+                                                                    android.content.Intent.ACTION_VIEW,
+                                                                    android.net.Uri.parse(flix.bookingUrl)
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            tr("Koupit na FlixBus", "Book on FlixBus"),
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color.Black
+                                                        )
+                                                        Icon(
+                                                            painter = painterResource(CoolIcons.ChevronRight),
+                                                            contentDescription = null,
+                                                            tint = Color.Black,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } else null
+                                    )
                                 }
                             }
                         }

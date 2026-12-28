@@ -1827,7 +1827,7 @@ function renderResults(data) {
                 </div>
                 ${delayWarnHtml}
                 <div class="legs-list">${legsHtml}</div>
-                ${(j.iredoTariff || (j.iredoFromZone && j.iredoToZone) || j.pidTariff || j.idsJmkTariff || j.idolTariff || (j.idolFromZone && j.idolToZone) || j.cdTariff || j.regioJetTariff || j.regioJetQuery) ? `
+                ${(j.iredoTariff || (j.iredoFromZone && j.iredoToZone) || j.pidTariff || j.idsJmkTariff || j.idolTariff || (j.idolFromZone && j.idolToZone) || j.cdTariff || j.regioJetTariff || j.regioJetQuery || j.flixBusTariff) ? `
                     <div class="card-pricing-footer">
                         <button type="button" class="btn-primary card-pricing-btn pricing-open-btn" data-journey-idx="${idx}">
                             <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-banknote"></use></svg>
@@ -1844,7 +1844,7 @@ function renderResults(data) {
 }
 
 function getOrderedTicketKeys(journey) {
-    const fallbackOrder = ['iredo', 'pid', 'jmk', 'idol', 'cd', 'rj'];
+    const fallbackOrder = ['iredo', 'pid', 'jmk', 'idol', 'cd', 'rj', 'flix'];
     const legs = journey?.legs || [];
     const seen = new Map();
     const record = (key, idx) => {
@@ -1859,8 +1859,10 @@ function getOrderedTicketKeys(journey) {
     legs.forEach((leg, idx) => {
         if (leg.isTransfer) return;
         const agency = (leg.trip?.agencyName || '').toLowerCase();
+        const rsn = (leg.trip?.routeShortName || '').toLowerCase();
         if (agency.includes('regiojet')) record('rj', idx);
         if (agency.includes('české dráhy')) record('cd', idx);
+        if (agency.includes('flix') || rsn.includes('flix')) record('flix', idx);
 
         const dz = leg.departureStop?.zoneId;
         const az = leg.arrivalStop?.zoneId;
@@ -1896,7 +1898,12 @@ function renderOrderedSystemPills(j) {
         jmk: j.idsJmkTariff ? `<span class="meta-pill idsjmk-pill">IDS JMK</span>` : '',
         idol: (j.idolTariff || (j.idolFromZone && j.idolToZone)) ? `<span class="meta-pill idol-pill">IDOL</span>` : '',
         cd: j.cdTariff ? `<span class="meta-pill cd-pill">ČD</span>` : '',
-        rj: (j.regioJetTariff || j.regioJetQuery) ? `<span class="meta-pill rj-pill">RegioJet</span>` : ''
+        rj: (j.regioJetTariff || j.regioJetQuery) ? `<span class="meta-pill rj-pill">RegioJet</span>` : '',
+        flix: j.flixBusTariff
+            ? (j.flixBusTariff.status === 'full'
+                ? `<span class="meta-pill flix-pill flix-pill-full">FlixBus • ${escapeHtml(currentLang === 'en' ? 'Sold out' : 'Vyprodáno')}</span>`
+                : `<span class="meta-pill flix-pill">FlixBus ${escapeHtml(j.flixBusTariff.displayPrice || '')}</span>`)
+            : ''
     };
     return getOrderedTicketKeys(j).map(k => pills[k]).filter(Boolean).join('');
 }
@@ -1913,6 +1920,16 @@ function getAgeProfile() {
     }
 }
 
+function formatFlixPrice(amount, currency) {
+    const n = Number(amount);
+    if (!Number.isFinite(n)) return '';
+    if (currency === 'CZK') return `${Math.round(n)} Kč`;
+    if (currency === 'EUR') return `${n.toFixed(2).replace('.', ',')} €`;
+    if (currency === 'CHF') return `CHF ${n.toFixed(2)}`;
+    if (currency === 'DKK') return `${Math.round(n)} kr`;
+    return `${n.toFixed(2)} ${currency || ''}`.trim();
+}
+
 function renderPricingModalContent(journey) {
     const age = getAgeProfile();
     const irTickets = journey.iredoTickets?.length ? journey.iredoTickets : (journey.iredoTariff ? [journey.iredoTariff] : []);
@@ -1920,6 +1937,7 @@ function renderPricingModalContent(journey) {
     const jmk = journey.idsJmkTariff;
     const idol = journey.idolTariff;
     const cd = journey.cdTariff;
+    const flix = journey.flixBusTariff;
     const rj = (journey.regioJetTariff && (!journey.regioJetTariffKey || journey.regioJetTariffKey === age.rjTariff))
         ? journey.regioJetTariff
         : null;
@@ -2133,6 +2151,35 @@ function renderPricingModalContent(journey) {
         rjCard = `<div class="ticket-card"><span class="tariff-loading">${escapeHtml(t('loading_rj_ticket', { from: journey.regioJetQuery.fromName, to: journey.regioJetQuery.toName }))}</span></div>`;
     }
 
+    let flixCard = '';
+    if (flix) {
+        const isFull = flix.status === 'full';
+        const priceRight = isFull
+            ? `<span style="color:var(--ob-red);font-weight:700">${escapeHtml(currentLang === 'en' ? 'Sold out' : 'Vyprodáno')}</span>`
+            : `${escapeHtml(flix.displayPrice)}${flix.priceWithFee > flix.price ? ` <span class="pricing-total-sub">(${escapeHtml(currentLang === 'en' ? 'incl. service fee' : 'vč. poplatku')}: ${escapeHtml(formatFlixPrice(flix.priceWithFee, flix.currency))})</span>` : ''}`;
+        flixCard = `
+            <div class="ticket-card">
+                <div class="ticket-card-top">
+                    <span class="meta-pill ${isFull ? 'flix-pill-full' : 'flix-pill'}">FlixBus</span>
+                    <span class="ticket-price">${priceRight}</span>
+                </div>
+                <div class="ticket-route">${escapeHtml(flix.fromCity)} → ${escapeHtml(flix.toCity)}</div>
+                <div class="ticket-meta">
+                    <span>${escapeHtml(t('tariff_label'))} <strong>${escapeHtml(currentLang === 'en' ? 'Dynamic live fare (1 adult)' : 'Dynamická živá cena (1 dospělý)')}</strong></span>
+                    <span>${escapeHtml(t('connection_label'))} <strong>${escapeHtml(flix.departureTime)} → ${escapeHtml(flix.arrivalTime)}</strong></span>
+                </div>
+                ${flix.bookingUrl ? `
+                    <div class="ticket-class-row" style="margin-top:8px">
+                        <a href="${escapeHtml(flix.bookingUrl)}" target="_blank" rel="noopener noreferrer" class="btn-primary" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;text-decoration:none;border-radius:8px">
+                            <span>${escapeHtml(currentLang === 'en' ? 'Book on FlixBus' : 'Koupit na FlixBus')}</span>
+                            <svg class="icon" aria-hidden="true" style="width:14px;height:14px"><use href="coolicons.svg#ci-external_link"></use></svg>
+                        </a>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }
+
     let totalCard = 0;
     let totalCash = 0;
     for (const { fare } of resolvedIredoPairs) {
@@ -2144,8 +2191,12 @@ function renderPricingModalContent(journey) {
     if (idolFare) { totalCard += Number(idolFare.cardPriceCzk); totalCash += Number(idolFare.cashPriceCzk); }
     if (cd) { totalCard += cdPrice; totalCash += cdPrice; }
     if (rj) { totalCard += rjPrice; totalCash += rjPrice; }
+    if (flix && flix.status !== 'full' && flix.currency === 'CZK') {
+        totalCard += Number(flix.price);
+        totalCash += Number(flix.price);
+    }
 
-    const summaryHtml = (resolvedIredoPairs.length > 0 || pidFare || jmkFare || idolFare || cd || rj) ? `
+    const summaryHtml = (resolvedIredoPairs.length > 0 || pidFare || jmkFare || idolFare || cd || rj || (flix && flix.status !== 'full' && flix.currency === 'CZK')) ? `
         <div class="pricing-summary-card">
             <div class="pricing-summary-row">
                 <span class="pricing-total-label">${escapeHtml(t('trip_total'))}</span>
@@ -2162,7 +2213,8 @@ function renderPricingModalContent(journey) {
         jmk: jmkCard,
         idol: idolCard,
         cd: cdCard,
-        rj: rjCard
+        rj: rjCard,
+        flix: flixCard
     };
     const orderedCardsHtml = getOrderedTicketKeys(journey).map(k => cardsByKey[k]).filter(Boolean).join('');
 

@@ -3783,6 +3783,20 @@ input[type="datetime-local"] {
     font-weight: 800 !important;
 }
 
+.flix-pill {
+    background: var(--ob-green) !important;
+    border-color: var(--ob-green) !important;
+    color: #101012 !important;
+    font-weight: 800 !important;
+}
+
+.flix-pill-full {
+    background: var(--ob-red) !important;
+    border-color: var(--ob-red) !important;
+    color: #ffffff !important;
+    font-weight: 800 !important;
+}
+
 /* Solid OpenBlue Spectrum fills on ALL banners, warnings, alerts, and status states (no washed-out tints!) */
 .delay-transfer-banner,
 .error-banner,

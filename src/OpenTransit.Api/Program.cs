@@ -33,6 +33,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<SharedMobilityServ
 builder.Services.AddSingleton<DisruptionService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DisruptionService>());
 builder.Services.AddSingleton<TrainAmenitiesService>();
+builder.Services.AddSingleton<FlixBusPriceService>();
 builder.Services.AddSingleton(new CustomLayoutStore(Path.Combine(AppContext.BaseDirectory, "cache")));
 builder.Services.AddSingleton(new PlannedTripStore(Path.Combine(AppContext.BaseDirectory, "cache")));
 builder.Services.AddSingleton(new TripReportStore(Path.Combine(AppContext.BaseDirectory, "cache")));
@@ -1639,6 +1640,24 @@ app.MapPost("/api/trips/match", (TripMatchRequest req, TimetableContext ctx, Liv
     return Results.Ok(new { candidates });
 });
 
+app.MapGet("/api/flixbus-tariff", async (
+    string? from,
+    string? to,
+    string? date,
+    string? depTime,
+    string? country,
+    FlixBusPriceService flixBus,
+    CancellationToken ct
+) => {
+    if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to)) {
+        return Results.BadRequest(new { error = "Missing from/to" });
+    }
+    string dayStr = string.IsNullOrWhiteSpace(date) ? GetPragueNow().ToString("yyyy-MM-dd") : date.Trim();
+    string cc = string.IsNullOrWhiteSpace(country) ? "cz" : country.Trim().ToLowerInvariant();
+    FlixBusTariffResult? res = await flixBus.LookupAsync(from, to, dayStr, depTime ?? "", cc, ct);
+    return res is null ? Results.NotFound() : Results.Ok(res);
+});
+
 app.MapGet("/api/routes", async (
     uint                     from,
     uint                     to,
@@ -1659,6 +1678,7 @@ app.MapGet("/api/routes", async (
     IredoTariffClient        iredo,
     IdolTariffClient         idol,
     RegioJetTariffClient     rj,
+    FlixBusPriceService      flixBus,
     LiveDelayStore           liveDelays,
     SharedMobilityService    mobility,
     DisruptionService        disruptionsSvc,
@@ -1718,6 +1738,23 @@ app.MapGet("/api/routes", async (
 
     List<object> journeys = [ ];
     List<(ushort Dep, ushort Arr, int Transfers)> journeyMeta = [ ];
+
+    async Task<FlixBusTariffResult?> LookupFlixForLegsAsync(IReadOnlyList<JourneyLeg> legsToCheck, DateTime refDate) {
+        foreach (JourneyLeg tl in legsToCheck) {
+            TripMetadata trM = meta.GetTrip(tl.TripId);
+            if (trM.AgencyName.Contains("Flix", StringComparison.OrdinalIgnoreCase)
+                || trM.RouteShortName.Contains("Flix", StringComparison.OrdinalIgnoreCase)) {
+                StopMetadata fDep = meta.GetStop(tl.DepartureStopId);
+                StopMetadata fArr = meta.GetStop(tl.ArrivalStopId);
+                string fDate = refDate.Date.AddDays(tl.DepartureTime / 1440).ToString("yyyy-MM-dd");
+                string fDepStr = FormatMinutes((ushort)(tl.DepartureTime % 1440));
+                using CancellationTokenSource flixCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                flixCts.CancelAfter(TimeSpan.FromMilliseconds(2800));
+                return await flixBus.LookupAsync(fDep.Name, fArr.Name, fDate, fDepStr, dsCode, flixCts.Token);
+            }
+        }
+        return null;
+    }
     Stopwatch sw = Stopwatch.StartNew();
 
     int maxAttempts = maxResults * 3;
@@ -1779,6 +1816,7 @@ app.MapGet("/api/routes", async (
             : (null, null, null, 0, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
         object? delayWarning = BuildDelayTransferWarning(trimmed, searchTime, toStopIds, router, meta, liveDelays, options, ds.Code);
+        FlixBusTariffResult? flixBusTariff = await LookupFlixForLegsAsync(tripLegs, searchTime);
 
         object journeyObj = new {
             departureTime = FormatMinutes(depMinutes),
@@ -1804,6 +1842,7 @@ app.MapGet("/api/routes", async (
             cdTariff,
             regioJetQuery,
             regioJetTariff,
+            flixBusTariff,
             tariffSplitStop,
             legs = trimmed.Select(leg => {
                 StopMetadata ds = meta.GetStop(leg.DepartureStopId);
@@ -1889,6 +1928,7 @@ app.MapGet("/api/routes", async (
                             : (null, null, null, 0, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
                         object? fewDelayWarning = BuildDelayTransferWarning(fewTrimmed, initialSearchTime, toStopIds, router, meta, liveDelays, options, ds.Code);
+                        FlixBusTariffResult? fFlixBusTariff = await LookupFlixForLegsAsync(fewTripLegs, initialSearchTime);
 
                         object fewJourneyObj = new {
                             departureTime = FormatMinutes(fewDep),
@@ -1914,6 +1954,7 @@ app.MapGet("/api/routes", async (
                             cdTariff = fCdTariff,
                             regioJetQuery = fRegioJetQuery,
                             regioJetTariff = fRegioJetTariff,
+                            flixBusTariff = fFlixBusTariff,
                             tariffSplitStop = fTariffSplitStop,
                             legs = fewTrimmed.Select(leg => {
                                 StopMetadata ds = meta.GetStop(leg.DepartureStopId);
@@ -2036,6 +2077,8 @@ app.MapGet("/api/routes", async (
                         }
                     }
 
+                    FlixBusTariffResult? rFlixBusTariff = await LookupFlixForLegsAsync(runTripLegs, initialSearchTime);
+
                     object runJourneyObj = new {
                         departureTime = FormatMinutes(runDep),
                         arrivalTime = FormatMinutes(runArr),
@@ -2059,6 +2102,7 @@ app.MapGet("/api/routes", async (
                         cdTariff = rCdTariff,
                         regioJetQuery = rRegioJetQuery,
                         regioJetTariff = rRegioJetTariff,
+                        flixBusTariff = rFlixBusTariff,
                         tariffSplitStop = rTariffSplitStop,
                         legs = runLegsResolved.Select(entry => {
                             JourneyLeg leg = entry.Leg;
@@ -2131,6 +2175,8 @@ app.MapGet("/api/routes", async (
                     CdTariffResult? bCdTariff, RegioJetQuerySpec? bRegioJetQuery, RegioJetTariffResult? bRegioJetTariff, string? bTariffSplitStop
                 ) = ResolveTariffsFast(bikeTripLegs, initialSearchTime, ctx, meta, iredo, idol, rj);
 
+                FlixBusTariffResult? bFlixBusTariff = await LookupFlixForLegsAsync(bikeTripLegs, initialSearchTime);
+
                 object bikeJourneyObj = new {
                     departureTime = FormatMinutes(bDep),
                     arrivalTime = FormatMinutes(bArr),
@@ -2154,6 +2200,7 @@ app.MapGet("/api/routes", async (
                     cdTariff = bCdTariff,
                     regioJetQuery = bRegioJetQuery,
                     regioJetTariff = bRegioJetTariff,
+                    flixBusTariff = bFlixBusTariff,
                     tariffSplitStop = bTariffSplitStop,
                     legs = bikeRes.Legs.Select((leg, legIdx) => {
                         StopMetadata ds = meta.GetStop(leg.DepartureStopId);

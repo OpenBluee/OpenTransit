@@ -28,7 +28,8 @@ enum class SystemKey(val pillLabel: String) {
     IDS_JMK("IDS JMK"),
     IDOL("IDOL"),
     CD("ČD"),
-    REGIOJET("RegioJet")
+    REGIOJET("RegioJet"),
+    FLIXBUS("FlixBus")
 }
 
 data class LatLon(
@@ -335,6 +336,20 @@ data class RegioJetTariff(
     val classes: List<RegioJetClassOption>
 )
 
+data class FlixBusTariff(
+    val fromCity: String,
+    val toCity: String,
+    val departureDate: String,
+    val departureTime: String,
+    val arrivalTime: String,
+    val price: Double,
+    val priceWithFee: Double,
+    val currency: String,
+    val displayPrice: String,
+    val status: String,
+    val bookingUrl: String
+)
+
 data class JourneyItem(
     val departureTime: String,
     val arrivalTime: String,
@@ -357,6 +372,7 @@ data class JourneyItem(
     val regioJetQuery: RegioJetQuery?,
     val regioJetTariff: RegioJetTariff?,
     val regioJetTariffKey: String? = null,
+    val flixBusTariff: FlixBusTariff? = null,
     val tariffSplitStop: String?,
     val legs: List<LegItem>,
     val requiresRunning: Boolean = false,
@@ -372,7 +388,8 @@ data class JourneyItem(
             (!idolFromZone.isNullOrBlank() && !idolToZone.isNullOrBlank()) ||
             cdTariff != null ||
             regioJetTariff != null ||
-            regioJetQuery != null
+            regioJetQuery != null ||
+            flixBusTariff != null
 
     val hasIredo: Boolean get() = iredoTariff != null || (!iredoFromZone.isNullOrBlank() && !iredoToZone.isNullOrBlank())
     val hasPid: Boolean get() = pidTariff != null

@@ -896,10 +896,25 @@ class OpenTransitApi(
                 )
             },
             regioJetTariff = o.optJSONObject("regioJetTariff")?.let(::parseRegioJetTariff),
+            flixBusTariff = o.optJSONObject("flixBusTariff")?.let(::parseFlixBusTariff),
             tariffSplitStop = o.optString("tariffSplitStop", "").takeIf { it.isNotEmpty() && it != "null" },
             legs = legs
         )
     }
+
+    private fun parseFlixBusTariff(o: JSONObject): FlixBusTariff = FlixBusTariff(
+        fromCity = o.optString("fromCity", ""),
+        toCity = o.optString("toCity", ""),
+        departureDate = o.optString("departureDate", ""),
+        departureTime = o.optString("departureTime", ""),
+        arrivalTime = o.optString("arrivalTime", ""),
+        price = o.optDouble("price", 0.0),
+        priceWithFee = o.optDouble("priceWithFee", 0.0),
+        currency = o.optString("currency", "CZK"),
+        displayPrice = o.optString("displayPrice", ""),
+        status = o.optString("status", "available"),
+        bookingUrl = o.optString("bookingUrl", "")
+    )
 
     private fun parseIredoTariff(o: JSONObject): IredoTariff {
         val faresArr = o.getJSONArray("fares")
