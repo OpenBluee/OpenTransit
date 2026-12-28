@@ -236,6 +236,12 @@ fun MainScreen(
                         .fillMaxSize()
                         .padding(innerPadding)
                 )
+            } else if (activeBottomTab == 4) {
+                TicketsScreen(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
             } else {
             LazyColumn(
                 state = mainListState,
@@ -6072,6 +6078,7 @@ private fun MainBottomNavBar(
                 add(Triple(0, tr("Vyhledat", "Search"), CoolIcons.Search))
                 add(Triple(1, tr("Plánovač", "Plan"), CoolIcons.Route))
                 add(Triple(3, tr("Mapa", "Map"), CoolIcons.Map))
+                add(Triple(4, tr("Jízdenky", "Tickets"), CoolIcons.Ticket))
                 if (hasActiveTrip) add(Triple(2, tr("Aktuální", "Live"), CoolIcons.Train))
             }
             items.forEach { (idx, label, iconRes) ->
@@ -6081,13 +6088,13 @@ private fun MainBottomNavBar(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(54.dp)
                         .clickable { onSelectTab(idx) }
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxSize()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp)
                     ) {
                         if (idx == 2) {
                             Box(
@@ -6104,29 +6111,15 @@ private fun MainBottomNavBar(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
-                            text = label,
-                            fontSize = 13.sp,
+                            if (idx == 1 && planLegsCount > 0) "$label ($planLegsCount)" else label,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (selected) Color.White else WebColors.TextSecondary,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (idx == 1 && planLegsCount > 0) {
-                            Spacer(Modifier.width(5.dp))
-                            Surface(
-                                color = WebColors.Orange,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = "$planLegsCount",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = WebColors.OrangeInk,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
                     }
                 }
             }
