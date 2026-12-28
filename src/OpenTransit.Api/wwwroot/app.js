@@ -688,7 +688,7 @@ const COUNTRIES = {
         isBeta: true,
         fromPlaceholderKey: 'placeholder_sk_from',
         toPlaceholderKey: 'placeholder_sk_to',
-        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="5.33" fill="#ffffff"/><rect y="5.33" width="24" height="5.34" fill="#0044ff"/><rect y="10.67" width="24" height="5.33" fill="#ff002b"/><rect x="5" y="4.2" width="5" height="6.8" rx="1.6" fill="#ff002b" stroke="#ffffff" stroke-width="0.7"/></svg>'
+        flagSvg: '<svg viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="5.33" fill="#ffffff"/><rect y="5.33" width="24" height="5.34" fill="#0044ff"/><rect y="10.67" width="24" height="5.33" fill="#ff002b"/><path d="M4.6,3.8 H10.4 V7.9 C10.4,10.2 7.5,11.6 7.5,11.6 C7.5,11.6 4.6,10.2 4.6,7.9 Z" fill="#ff002b" stroke="#ffffff" stroke-width="0.65"/><path d="M5.1,9.3 Q5.9,8.3 6.6,9.0 Q7.5,7.9 8.4,9.0 Q9.1,8.3 9.9,9.3 C9.4,10.4 7.5,11.2 7.5,11.2 C7.5,11.2 5.6,10.4 5.1,9.3 Z" fill="#0044ff"/><rect x="7.05" y="4.6" width="0.9" height="4.2" fill="#ffffff"/><rect x="6.1" y="5.55" width="2.8" height="0.75" fill="#ffffff"/><rect x="5.7" y="6.85" width="3.6" height="0.8" fill="#ffffff"/></svg>'
     },
     nl: {
         code: 'nl',
@@ -1543,7 +1543,7 @@ function flagSvgInner(code) {
         case 'de': return '<rect width="24" height="5.33" fill="#101012"/><rect y="5.33" width="24" height="5.34" fill="#ff002b"/><rect y="10.67" width="24" height="5.33" fill="#ffd000"/>';
         case 'at': return '<rect width="24" height="5.33" fill="#ff002b"/><rect y="5.33" width="24" height="5.34" fill="#ffffff"/><rect y="10.67" width="24" height="5.33" fill="#ff002b"/>';
         case 'pl': return '<rect width="24" height="8" fill="#ffffff"/><rect y="8" width="24" height="8" fill="#ff002b"/>';
-        case 'sk': return '<rect width="24" height="5.33" fill="#ffffff"/><rect y="5.33" width="24" height="5.34" fill="#0044ff"/><rect y="10.67" width="24" height="5.33" fill="#ff002b"/><rect x="5" y="4.2" width="5" height="6.8" rx="1.6" fill="#ff002b" stroke="#ffffff" stroke-width="0.7"/>';
+        case 'sk': return '<rect width="24" height="5.33" fill="#ffffff"/><rect y="5.33" width="24" height="5.34" fill="#0044ff"/><rect y="10.67" width="24" height="5.33" fill="#ff002b"/><path d="M4.6,3.8 H10.4 V7.9 C10.4,10.2 7.5,11.6 7.5,11.6 C7.5,11.6 4.6,10.2 4.6,7.9 Z" fill="#ff002b" stroke="#ffffff" stroke-width="0.65"/><path d="M5.1,9.3 Q5.9,8.3 6.6,9.0 Q7.5,7.9 8.4,9.0 Q9.1,8.3 9.9,9.3 C9.4,10.4 7.5,11.2 7.5,11.2 C7.5,11.2 5.6,10.4 5.1,9.3 Z" fill="#0044ff"/><rect x="7.05" y="4.6" width="0.9" height="4.2" fill="#ffffff"/><rect x="6.1" y="5.55" width="2.8" height="0.75" fill="#ffffff"/><rect x="5.7" y="6.85" width="3.6" height="0.8" fill="#ffffff"/>';
         case 'hu': return '<rect width="24" height="5.33" fill="#ff002b"/><rect y="5.33" width="24" height="5.34" fill="#ffffff"/><rect y="10.67" width="24" height="5.33" fill="#00ff66"/>';
         case 'be': return '<rect width="8" height="16" fill="#101012"/><rect x="8" width="8" height="16" fill="#ffd000"/><rect x="16" width="8" height="16" fill="#ff002b"/>';
         case 'lu': return '<rect width="24" height="5.33" fill="#ff002b"/><rect y="5.33" width="24" height="5.34" fill="#ffffff"/><rect y="10.67" width="24" height="5.33" fill="#008cff"/>';
