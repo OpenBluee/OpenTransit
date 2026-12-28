@@ -34,9 +34,12 @@ builder.Services.AddSingleton<DisruptionService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DisruptionService>());
 builder.Services.AddSingleton<TrainAmenitiesService>();
 builder.Services.AddSingleton<FlixBusPriceService>();
-builder.Services.AddSingleton(new CustomLayoutStore(Path.Combine(AppContext.BaseDirectory, "cache")));
-builder.Services.AddSingleton(new PlannedTripStore(Path.Combine(AppContext.BaseDirectory, "cache")));
-builder.Services.AddSingleton(new TripReportStore(Path.Combine(AppContext.BaseDirectory, "cache")));
+string cacheDirPath = Path.Combine(AppContext.BaseDirectory, "cache");
+IredoTariffClient.ConfigurePersistence(cacheDirPath);
+IredoSplitCache.ConfigurePersistence(cacheDirPath);
+builder.Services.AddSingleton(new CustomLayoutStore(cacheDirPath));
+builder.Services.AddSingleton(new PlannedTripStore(cacheDirPath));
+builder.Services.AddSingleton(new TripReportStore(cacheDirPath));
 
 WebApplication app = builder.Build();
 
@@ -810,6 +813,7 @@ app.MapGet("/api/iredo-tariff", async (
     string?           toZone,
     string?           visitedZones,
     int?              durationMin,
+    bool?             refresh,
     IredoTariffClient iredo,
     CancellationToken ct
 ) => {
@@ -817,6 +821,7 @@ app.MapGet("/api/iredo-tariff", async (
         return Results.BadRequest(new { error = "fromZone and toZone are required." });
     }
 
+    bool forceRefresh = refresh ?? false;
     string fz = fromZone.Trim();
     string tz = toZone.Trim();
     if (!string.IsNullOrWhiteSpace(visitedZones)) {
@@ -824,7 +829,7 @@ app.MapGet("/api/iredo-tariff", async (
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var (primary, tickets, splitZone) = await ResolveIredoByZonesAsync(fz, tz, zList, durationMin ?? 0, iredo, ct);
+        var (primary, tickets, splitZone) = await ResolveIredoByZonesAsync(fz, tz, zList, durationMin ?? 0, iredo, ct, forceRefresh);
         if (primary is null) return Results.NotFound();
         return Results.Ok(new {
             fromZoneCode = primary.FromZoneCode,
@@ -841,7 +846,7 @@ app.MapGet("/api/iredo-tariff", async (
         });
     }
 
-    IredoTariffResult? tariff = await iredo.GetTariffByZoneCodesAsync(fz, tz, ct);
+    IredoTariffResult? tariff = await iredo.GetTariffByZoneCodesAsync(fz, tz, ct, forceRefresh);
     return tariff is null ? Results.NotFound() : Results.Ok(tariff);
 });
 
@@ -2643,10 +2648,24 @@ static (
     string? iredoSplitStop = null;
     if (iredoFrom is not null && iredoTo is not null) {
         string splitCacheKey = $"{iredoFrom}:{iredoTo}:{iredoVisited ?? ""}:{iredoDurMin / 30}";
-        if (IredoSplitCache.TryGetValue(splitCacheKey, out var cachedSplit)) {
+        if (IredoSplitCache.TryGetValue(splitCacheKey, out var cachedSplit, out bool isSplitStale)) {
             iredoPrimary   = cachedSplit.Primary;
             iredoTickets   = cachedSplit.Tickets;
             iredoSplitStop = cachedSplit.SplitStop;
+            if (isSplitStale && IredoSplitCache.TryStartRefresh(splitCacheKey)) {
+                var stopsCopy = iredoStops.ToList();
+                _ = Task.Run(async () => {
+                    try {
+                        IredoTariffClient bgIredo = new();
+                        var res = await ResolveIredoTicketsAsync(stopsCopy, bgIredo, CancellationToken.None, forceRefresh: true);
+                        if (res.Primary is not null) {
+                            IredoSplitCache.Set(splitCacheKey, (res.Primary, res.Tickets, res.SplitStopName));
+                        }
+                    } catch { } finally {
+                        IredoSplitCache.EndRefresh(splitCacheKey);
+                    }
+                });
+            }
         } else {
             // Only return cached single tariff if no split check is needed; otherwise let client fetch async & warm in background
             IredoTariffResult? cachedSingle = iredo.TryGetCachedTariff(iredoFrom, iredoTo);
@@ -2659,7 +2678,8 @@ static (
                 var stopsCopy = iredoStops.ToList();
                 _ = Task.Run(async () => {
                     try {
-                        var res = await ResolveIredoTicketsAsync(stopsCopy, iredo, CancellationToken.None);
+                        IredoTariffClient bgIredo = new();
+                        var res = await ResolveIredoTicketsAsync(stopsCopy, bgIredo, CancellationToken.None);
                         if (res.Primary is not null) {
                             IredoSplitCache.Set(splitCacheKey, (res.Primary, res.Tickets, res.SplitStopName));
                         }
@@ -2679,15 +2699,26 @@ static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>?
     List<string>      distinctZones,
     int               durationMin,
     IredoTariffClient iredo,
-    CancellationToken ct
+    CancellationToken ct,
+    bool              forceRefresh = false
 ) {
     string visitedKey = distinctZones.Count > 2 ? string.Join(',', distinctZones) : "";
     string splitCacheKey = $"{firstZone}:{lastZone}:{visitedKey}:{durationMin / 30}";
-    if (IredoSplitCache.TryGetValue(splitCacheKey, out var cached)) {
+    if (!forceRefresh && IredoSplitCache.TryGetValue(splitCacheKey, out var cached, out bool isStale)) {
+        if (isStale && IredoSplitCache.TryStartRefresh(splitCacheKey)) {
+            List<string> zCopy = distinctZones.ToList();
+            _ = Task.Run(async () => {
+                try {
+                    await ResolveIredoByZonesAsync(firstZone, lastZone, zCopy, durationMin, new IredoTariffClient(), CancellationToken.None, forceRefresh: true);
+                } catch { } finally {
+                    IredoSplitCache.EndRefresh(splitCacheKey);
+                }
+            });
+        }
         return (cached.Primary, cached.Tickets, cached.SplitStop);
     }
 
-    IredoTariffResult? single = await iredo.GetTariffByZoneCodesAsync(firstZone, lastZone, ct);
+    IredoTariffResult? single = await iredo.GetTariffByZoneCodesAsync(firstZone, lastZone, ct, forceRefresh);
     if (single is null) return (null, null, null);
 
     HashSet<int> allowedIds = IredoTariffClient.GetAllowedOredoZoneIds(single);
@@ -2747,7 +2778,8 @@ static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>?
 static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStopName)> ResolveIredoTicketsAsync(
     List<(StopMetadata Stop, ushort Time, string Zone)> iredoStops,
     IredoTariffClient iredo,
-    CancellationToken ct
+    CancellationToken ct,
+    bool              forceRefresh = false
 ) {
     if (iredoStops.Count == 0) return (null, null, null);
     string firstZone = iredoStops[0].Zone;
@@ -2755,7 +2787,7 @@ static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>?
 
     IredoTariffResult? single = null;
     try {
-        single = await iredo.GetTariffByZoneCodesAsync(firstZone, lastZone, ct);
+        single = await iredo.GetTariffByZoneCodesAsync(firstZone, lastZone, ct, forceRefresh);
     } catch {
         return (null, null, null);
     }
@@ -2958,10 +2990,80 @@ static double BearingDeg(double lat1, double lon1, double lat2, double lon2) {
 }
 
 static class IredoSplitCache {
-    static readonly ConcurrentDictionary<string, (IredoTariffResult Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStop)> _map = new();
-    public static bool TryGetValue(string key, out (IredoTariffResult Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStop) val) => _map.TryGetValue(key, out val);
-    public static (IredoTariffResult Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStop) this_set(string key, (IredoTariffResult Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStop) val) => _map[key] = val;
-    public static void Set(string key, (IredoTariffResult Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStop) val) => _map[key] = val;
+    static readonly TimeSpan StaleAfter = TimeSpan.FromHours(12);
+    static readonly System.Text.Json.JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+
+    private sealed record SplitEntry(
+        IredoTariffResult Primary,
+        IReadOnlyList<IredoTariffResult>? Tickets,
+        string? SplitStop,
+        DateTime FetchedUtc);
+
+    static readonly ConcurrentDictionary<string, SplitEntry> _map = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, byte> _inflight = new(StringComparer.OrdinalIgnoreCase);
+    static readonly object _saveLock = new();
+    static Timer? _saveTimer;
+    static string? _filePath;
+
+    public static void ConfigurePersistence(string cacheDirectory) {
+        try {
+            Directory.CreateDirectory(cacheDirectory);
+            _filePath = Path.Combine(cacheDirectory, "iredo-split-cache.json");
+            if (!File.Exists(_filePath)) return;
+            var loaded = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, SplitEntry>>(File.ReadAllText(_filePath), JsonOpts);
+            if (loaded is null) return;
+            foreach (var kv in loaded) {
+                if (kv.Value?.Primary is not null) _map[kv.Key] = kv.Value;
+            }
+            Console.WriteLine($"[IredoSplitCache] Loaded {_map.Count} cached split IREDO tariffs from disk.");
+        } catch (Exception ex) {
+            Console.WriteLine($"[IredoSplitCache] Load warning: {ex.Message}");
+        }
+    }
+
+    public static bool TryGetValue(
+        string key,
+        out (IredoTariffResult Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStop) val,
+        out bool isStale
+    ) {
+        if (_map.TryGetValue(key, out SplitEntry? entry)) {
+            val = (entry.Primary, entry.Tickets, entry.SplitStop);
+            isStale = DateTime.UtcNow - entry.FetchedUtc > StaleAfter;
+            return true;
+        }
+        val = default;
+        isStale = false;
+        return false;
+    }
+
+    public static bool TryStartRefresh(string key) => _inflight.TryAdd(key, 1);
+    public static void EndRefresh(string key) => _inflight.TryRemove(key, out _);
+
+    public static void Set(string key, (IredoTariffResult Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStop) val) {
+        _map[key] = new SplitEntry(val.Primary, val.Tickets, val.SplitStop, DateTime.UtcNow);
+        ScheduleSave();
+    }
+
+    static void ScheduleSave() {
+        if (_filePath is null) return;
+        lock (_saveLock) {
+            _saveTimer ??= new Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
+            _saveTimer.Change(1500, Timeout.Infinite);
+        }
+    }
+
+    static void Flush() {
+        string? path = _filePath;
+        if (path is null) return;
+        try {
+            var snapshot = new Dictionary<string, SplitEntry>(_map, StringComparer.OrdinalIgnoreCase);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, System.Text.Json.JsonSerializer.Serialize(snapshot));
+            File.Move(tmp, path, overwrite: true);
+        } catch (Exception ex) {
+            Console.WriteLine($"[IredoSplitCache] Save warning: {ex.Message}");
+        }
+    }
 }
 
 sealed record TripMatchRequest(

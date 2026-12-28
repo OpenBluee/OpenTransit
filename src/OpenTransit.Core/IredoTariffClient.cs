@@ -34,16 +34,95 @@ public sealed record IredoZonePolygon(
 
 public sealed partial class IredoTariffClient(HttpClient? httpClient = null) {
     const string BaseUrl = "https://tim.oredo.cz/TarifniPocitadlo";
+    static readonly TimeSpan StaleAfter = TimeSpan.FromHours(12);
 
     static readonly CultureInfo CzechCulture = CultureInfo.GetCultureInfo("cs-CZ");
+    static readonly JsonSerializerOptions CacheJsonOpts = new() { PropertyNameCaseInsensitive = true };
 
-    static readonly ConcurrentDictionary<string, int>                      _zoneIdCache    = new();
-    static readonly ConcurrentDictionary<string, int>                      _overzoneIdCache = new();
-    static readonly ConcurrentDictionary<(string, string, string), IredoTariffResult?> _tariffCache = new();
-    static readonly ConcurrentDictionary<string, List<IredoZonePolygon>>   _polygonCache = new();
+    private sealed record CachedTariffEntry(IredoTariffResult Result, DateTime FetchedUtc, string ValidityId);
+    private sealed class DiskCachePayload {
+        public string? ValidityId { get; set; }
+        public DateTime ValidityFetchedUtc { get; set; }
+        public Dictionary<string, int> ZoneIds { get; set; } = new();
+        public Dictionary<string, int> OverzoneIds { get; set; } = new();
+        public Dictionary<string, CachedTariffEntry> Tariffs { get; set; } = new();
+    }
+
+    static readonly ConcurrentDictionary<string, int>               _zoneIdCache     = new();
+    static readonly ConcurrentDictionary<string, int>               _overzoneIdCache = new();
+    static readonly ConcurrentDictionary<string, CachedTariffEntry> _tariffCache     = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, byte>              _inflightRefresh = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, List<IredoZonePolygon>> _polygonCache = new();
+    static readonly HttpClient _bgHttp = new() { Timeout = TimeSpan.FromSeconds(12) };
+    static readonly object _saveLock = new();
+    static Timer? _saveTimer;
+    static string? _cacheFilePath;
     static volatile string? _cachedValidityId;
+    static long _validityFetchedTicks;
 
-    readonly HttpClient _http = httpClient ?? new HttpClient();
+    readonly HttpClient _http = httpClient ?? _bgHttp;
+
+    /// <summary>
+    /// Configures persistent disk caching for IREDO tariffs and loads existing entries immediately
+    /// so cached fares are available instantaneously across server restarts.
+    /// </summary>
+    public static void ConfigurePersistence(string cacheDirectory) {
+        try {
+            Directory.CreateDirectory(cacheDirectory);
+            _cacheFilePath = Path.Combine(cacheDirectory, "iredo-tariff-cache.json");
+            if (!File.Exists(_cacheFilePath)) return;
+
+            string json = File.ReadAllText(_cacheFilePath);
+            DiskCachePayload? payload = JsonSerializer.Deserialize<DiskCachePayload>(json, CacheJsonOpts);
+            if (payload is null) return;
+
+            if (!string.IsNullOrWhiteSpace(payload.ValidityId)) {
+                _cachedValidityId = payload.ValidityId;
+                Interlocked.Exchange(ref _validityFetchedTicks, payload.ValidityFetchedUtc.Ticks);
+            }
+            foreach (var kv in payload.ZoneIds) _zoneIdCache[kv.Key] = kv.Value;
+            foreach (var kv in payload.OverzoneIds) _overzoneIdCache[kv.Key] = kv.Value;
+            foreach (var kv in payload.Tariffs) {
+                if (kv.Value?.Result is not null) {
+                    _tariffCache[kv.Key] = kv.Value;
+                }
+            }
+            Console.WriteLine($"[IredoCache] Loaded {_tariffCache.Count} cached IREDO tariffs, {_zoneIdCache.Count} zone IDs from disk.");
+        } catch (Exception ex) {
+            Console.WriteLine($"[IredoCache] Load warning: {ex.Message}");
+        }
+    }
+
+    public static int CachedTariffCount => _tariffCache.Count;
+
+    static void ScheduleSave() {
+        if (_cacheFilePath is null) return;
+        lock (_saveLock) {
+            _saveTimer ??= new Timer(_ => FlushToDisk(), null, Timeout.Infinite, Timeout.Infinite);
+            _saveTimer.Change(1500, Timeout.Infinite);
+        }
+    }
+
+    static void FlushToDisk() {
+        string? path = _cacheFilePath;
+        if (path is null) return;
+        try {
+            DiskCachePayload payload = new() {
+                ValidityId = _cachedValidityId,
+                ValidityFetchedUtc = new DateTime(Interlocked.Read(ref _validityFetchedTicks), DateTimeKind.Utc),
+                ZoneIds = new Dictionary<string, int>(_zoneIdCache),
+                OverzoneIds = new Dictionary<string, int>(_overzoneIdCache),
+                Tariffs = new Dictionary<string, CachedTariffEntry>(_tariffCache, StringComparer.OrdinalIgnoreCase)
+            };
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(payload));
+            File.Move(tmp, path, overwrite: true);
+        } catch (Exception ex) {
+            Console.WriteLine($"[IredoCache] Save warning: {ex.Message}");
+        }
+    }
+
+    static string PairKey(string fromZoneCode, string toZoneCode) => $"{fromZoneCode}:{toZoneCode}";
 
     public static string? ExtractIredoZoneCode(StopMetadata stop) {
         if (!string.IsNullOrEmpty(stop.ZoneId)) {
@@ -64,29 +143,45 @@ public sealed partial class IredoTariffClient(HttpClient? httpClient = null) {
         return null;
     }
 
-    public async Task<string> GetCurrentValidityIdAsync(CancellationToken ct = default) {
-        if (_cachedValidityId is not null) return _cachedValidityId;
+    public async Task<string> GetCurrentValidityIdAsync(CancellationToken ct = default, bool forceRefresh = false) {
+        string? existing = _cachedValidityId;
+        long fetchedTicks = Interlocked.Read(ref _validityFetchedTicks);
+        bool isFresh = existing is not null && (DateTime.UtcNow.Ticks - fetchedTicks) < StaleAfter.Ticks;
+        if (existing is not null && !forceRefresh && isFresh) return existing;
 
-        string html   = await _http.GetStringAsync(BaseUrl, ct);
-        Match  select = ValiditySelectRegex().Match(html);
-        if (!select.Success) {
-            throw new InvalidOperationException("Could not find tarifValidity select in OREDO response.");
-        }
-
-        string? fallback = null;
-        foreach (Match opt in OptionRegex().Matches(select.Groups[1].Value)) {
-            string val   = opt.Groups[1].Value;
-            string label = WebUtility.HtmlDecode(opt.Groups[2].Value);
-            fallback ??= val;
-
-            if (label.Contains("AKTU", StringComparison.OrdinalIgnoreCase)) {
-                _cachedValidityId = val;
-                return val;
+        try {
+            string html   = await _http.GetStringAsync(BaseUrl, ct);
+            Match  select = ValiditySelectRegex().Match(html);
+            if (!select.Success) {
+                if (existing is not null) return existing;
+                throw new InvalidOperationException("Could not find tarifValidity select in OREDO response.");
             }
+
+            string? fallback = null;
+            string? resolved = null;
+            foreach (Match opt in OptionRegex().Matches(select.Groups[1].Value)) {
+                string val   = opt.Groups[1].Value;
+                string label = WebUtility.HtmlDecode(opt.Groups[2].Value);
+                fallback ??= val;
+
+                if (label.Contains("AKTU", StringComparison.OrdinalIgnoreCase)) {
+                    resolved = val;
+                    break;
+                }
+            }
+
+            resolved ??= fallback;
+            if (resolved is not null) {
+                _cachedValidityId = resolved;
+                Interlocked.Exchange(ref _validityFetchedTicks, DateTime.UtcNow.Ticks);
+                ScheduleSave();
+                return resolved;
+            }
+        } catch when (existing is not null) {
+            return existing;
         }
 
-        _cachedValidityId = fallback ?? throw new InvalidOperationException("No tariff validity options found.");
-        return _cachedValidityId;
+        return existing ?? throw new InvalidOperationException("No tariff validity options found.");
     }
 
     public async Task<int?> ResolveZoneIdAsync(
@@ -128,28 +223,66 @@ public sealed partial class IredoTariffClient(HttpClient? httpClient = null) {
 
         if (matchedId.HasValue) {
             _zoneIdCache[cacheKey] = matchedId.Value;
+            ScheduleSave();
         }
 
         return matchedId;
     }
 
+    /// <summary>
+    /// Instantly returns a cached IREDO tariff if available on disk/memory.
+    /// If the cached entry is older than 12 hours, triggers a deduplicated background refresh
+    /// (stale-while-revalidate) so the caller never waits.
+    /// </summary>
     public IredoTariffResult? TryGetCachedTariff(string fromZoneCode, string toZoneCode) {
-        if (_cachedValidityId is null) return null;
-        return _tariffCache.TryGetValue((_cachedValidityId, fromZoneCode, toZoneCode), out IredoTariffResult? cached)
-            ? cached
-            : null;
+        string key = PairKey(fromZoneCode, toZoneCode);
+        if (!_tariffCache.TryGetValue(key, out CachedTariffEntry? entry)) return null;
+
+        if (DateTime.UtcNow - entry.FetchedUtc > StaleAfter) {
+            TriggerBackgroundRefresh(fromZoneCode, toZoneCode);
+        }
+        return entry.Result;
+    }
+
+    void TriggerBackgroundRefresh(string fromZoneCode, string toZoneCode) {
+        string key = PairKey(fromZoneCode, toZoneCode);
+        if (!_inflightRefresh.TryAdd(key, 1)) return;
+
+        _ = Task.Run(async () => {
+            try {
+                IredoTariffClient bgClient = new(_bgHttp);
+                await bgClient.FetchAndStoreTariffAsync(fromZoneCode, toZoneCode, CancellationToken.None);
+            } catch {
+                // Keep serving the last known good cached tariff if OREDO is temporarily unreachable.
+            } finally {
+                _inflightRefresh.TryRemove(key, out _);
+            }
+        });
     }
 
     public async Task<IredoTariffResult?> GetTariffByZoneCodesAsync(
         string            fromZoneCode,
         string            toZoneCode,
-        CancellationToken ct = default
+        CancellationToken ct           = default,
+        bool              forceRefresh = false
+    ) {
+        string key = PairKey(fromZoneCode, toZoneCode);
+        if (!forceRefresh && _tariffCache.TryGetValue(key, out CachedTariffEntry? cached)) {
+            if (DateTime.UtcNow - cached.FetchedUtc > StaleAfter) {
+                TriggerBackgroundRefresh(fromZoneCode, toZoneCode);
+            }
+            return cached.Result;
+        }
+
+        return await FetchAndStoreTariffAsync(fromZoneCode, toZoneCode, ct);
+    }
+
+    async Task<IredoTariffResult?> FetchAndStoreTariffAsync(
+        string            fromZoneCode,
+        string            toZoneCode,
+        CancellationToken ct
     ) {
         string validityId = await GetCurrentValidityIdAsync(ct);
-        var    cacheKey   = (validityId, fromZoneCode, toZoneCode);
-        if (_tariffCache.TryGetValue(cacheKey, out IredoTariffResult? cached)) {
-            return cached;
-        }
 
         Task<int?> fromTask = ResolveZoneIdAsync(fromZoneCode, validityId, ct);
         Task<int?> toTask   = ResolveZoneIdAsync(toZoneCode, validityId, ct);
@@ -157,10 +290,7 @@ public sealed partial class IredoTariffClient(HttpClient? httpClient = null) {
 
         int? fromId = await fromTask;
         int? toId   = await toTask;
-        if (fromId is null || toId is null) {
-            _tariffCache[cacheKey] = null;
-            return null;
-        }
+        if (fromId is null || toId is null) return null;
 
         IredoTariffResult? result = await GetTariffByOredoIdsAsync(
             fromId.Value, toId.Value, fromZoneCode, toZoneCode, validityId, ct);
@@ -168,8 +298,9 @@ public sealed partial class IredoTariffClient(HttpClient? httpClient = null) {
         if (result is not null) {
             if (result.FromOredoZoneId.HasValue) _overzoneIdCache[$"{validityId}:{fromZoneCode}"] = result.FromOredoZoneId.Value;
             if (result.ToOredoZoneId.HasValue)   _overzoneIdCache[$"{validityId}:{toZoneCode}"]   = result.ToOredoZoneId.Value;
+            _tariffCache[PairKey(fromZoneCode, toZoneCode)] = new CachedTariffEntry(result, DateTime.UtcNow, validityId);
+            ScheduleSave();
         }
-        _tariffCache[cacheKey] = result;
         return result;
     }
 
