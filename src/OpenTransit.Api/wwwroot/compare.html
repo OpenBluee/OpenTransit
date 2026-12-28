@@ -268,6 +268,8 @@
     .m-mark.part .m-icon { color: var(--yellow); }
     .m-mark.part .m-label { color: var(--yellow); font-size: 12px; font-weight: 700; }
     .m-mark.no .m-label { color: #8c8c9c; font-size: 12px; font-weight: 600; }
+    .m-num { font-size: 16px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+    td.ot-col .m-num { color: var(--green); }
 
     .cell-note {
       display: block;
@@ -969,13 +971,23 @@
           ]
         },
         {
-          en: 'Trip planner & 8 European countries', cs: 'Plánovač cest a 8 evropských zemí',
+          en: 'Trip planner & sharing', cs: 'Plánovač a sdílení cest',
           vals: [
             ['yes', '', '', 'Share trips with one link', 'Sdílení cesty jedním odkazem'],
             ['part', 'Search only', 'Jen hledání', '', ''],
             ['no', '', '', '', ''],
             ['part', 'Basic', 'Základ', '', ''],
             ['part', 'Search only', 'Jen hledání', '', '']
+          ]
+        },
+        {
+          en: 'Supported countries', cs: 'Počet zemí',
+          vals: [
+            ['num', '8', '8', 'CZ, SK, NL, CH, LU, DK, EE, IE', 'CZ, SK, NL, CH, LU, DK, EE, IE'],
+            ['num', '1', '1', 'Czechia + select cross-border', 'Česko + vybrané mezistátní'],
+            ['num', '1', '1', 'Prague & Central Bohemia', 'Praha a Středočeský kraj'],
+            ['num', '100+', '100+', 'Worldwide (varying quality)', 'Celý svět (různá kvalita)'],
+            ['num', '30+', '30+', 'Community feeds', 'Komunitní zdroje']
           ]
         },
         {
@@ -1203,9 +1215,17 @@
             <td>${isCs ? r.cs : r.en}</td>
             ${r.vals.map((v, idx) => {
               const kind = v[0];
-              const icon = kind === 'yes' ? ICON_YES : kind === 'part' ? ICON_PART : ICON_NO;
               const label = isCs ? v[2] : v[1];
               const note = isCs ? v[4] : v[3];
+              if (kind === 'num') {
+                return `
+                  <td${idx === 0 ? ' class="ot-col"' : ''}>
+                    <span class="m-num">${label}</span>
+                    ${note ? `<span class="cell-note">${note}</span>` : ''}
+                  </td>
+                `;
+              }
+              const icon = kind === 'yes' ? ICON_YES : kind === 'part' ? ICON_PART : ICON_NO;
               const aria = kind === 'yes' ? (isCs ? 'Ano' : 'Yes') : kind === 'part' ? (label || (isCs ? 'Částečně' : 'Partial')) : (label || (isCs ? 'Ne' : 'No'));
               return `
                 <td${idx === 0 ? ' class="ot-col"' : ''}>
