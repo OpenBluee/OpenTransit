@@ -1827,7 +1827,7 @@ function renderResults(data) {
                 </div>
                 ${delayWarnHtml}
                 <div class="legs-list">${legsHtml}</div>
-                ${(j.iredoTariff || (j.iredoFromZone && j.iredoToZone) || j.pidTariff || j.idsJmkTariff || j.idolTariff || (j.idolFromZone && j.idolToZone) || j.cdTariff || j.regioJetTariff || j.regioJetQuery || j.flixBusTariff) ? `
+                ${(j.iredoTariff || (j.iredoFromZone && j.iredoToZone) || j.pidTariff || j.idsJmkTariff || j.idolTariff || (j.idolFromZone && j.idolToZone) || j.cdTariff || j.regioJetTariff || j.regioJetQuery || j.flixBusTariff || j.mhdTrutnovTariff) ? `
                     <div class="card-pricing-footer">
                         <button type="button" class="btn-primary card-pricing-btn pricing-open-btn" data-journey-idx="${idx}">
                             <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-banknote"></use></svg>
@@ -1844,7 +1844,7 @@ function renderResults(data) {
 }
 
 function getOrderedTicketKeys(journey) {
-    const fallbackOrder = ['iredo', 'pid', 'jmk', 'idol', 'cd', 'rj', 'flix'];
+    const fallbackOrder = ['iredo', 'mhd_trutnov', 'pid', 'jmk', 'idol', 'cd', 'rj', 'flix'];
     const legs = journey?.legs || [];
     const seen = new Map();
     const record = (key, idx) => {
@@ -1863,6 +1863,7 @@ function getOrderedTicketKeys(journey) {
         if (agency.includes('regiojet')) record('rj', idx);
         if (agency.includes('české dráhy')) record('cd', idx);
         if (agency.includes('flix') || rsn.includes('flix')) record('flix', idx);
+        if (agency.includes('mhd trutnov')) record('mhd_trutnov', idx);
 
         const dz = leg.departureStop?.zoneId;
         const az = leg.arrivalStop?.zoneId;
@@ -1894,6 +1895,9 @@ function renderOrderedSystemPills(j) {
         iredo: (j.iredoTickets?.length > 1)
             ? `<span class="meta-pill system-pill">${j.iredoTickets.length}× IREDO</span>`
             : (j.iredoTariff || (j.iredoFromZone && j.iredoToZone)) ? `<span class="meta-pill system-pill">IREDO</span>` : '',
+        mhd_trutnov: j.mhdTrutnovTariff
+            ? `<span class="meta-pill mhd-trutnov-pill">MHD Trutnov ${formatPrice(j.mhdTrutnovTariff.cardPriceCzk)}</span>`
+            : '',
         pid: j.pidTariff ? `<span class="meta-pill pid-price-pill">PID</span>` : '',
         jmk: j.idsJmkTariff ? `<span class="meta-pill idsjmk-pill">IDS JMK</span>` : '',
         idol: (j.idolTariff || (j.idolFromZone && j.idolToZone)) ? `<span class="meta-pill idol-pill">IDOL</span>` : '',
@@ -1938,6 +1942,7 @@ function renderPricingModalContent(journey) {
     const idol = journey.idolTariff;
     const cd = journey.cdTariff;
     const flix = journey.flixBusTariff;
+    const mhdTrutnov = journey.mhdTrutnovTariff;
     const rj = (journey.regioJetTariff && (!journey.regioJetTariffKey || journey.regioJetTariffKey === age.rjTariff))
         ? journey.regioJetTariff
         : null;
@@ -2027,6 +2032,41 @@ function renderPricingModalContent(journey) {
         `).join('');
     } else if (journey.iredoFromZone && journey.iredoToZone) {
         iredoCard = renderTicketSkeletonCard('IREDO', `${journey.iredoFromZone} → ${journey.iredoToZone}`);
+    }
+
+    let mhdTrutnovCard = '';
+    let mhdTrutnovCardP = 0;
+    let mhdTrutnovCashP = 0;
+    if (mhdTrutnov) {
+        let mhdTariffLabel;
+        if (age.freeAll) {
+            mhdTrutnovCardP = 0;
+            mhdTrutnovCashP = 0;
+            mhdTariffLabel = t('child_free');
+        } else if (age.key === 'child12') {
+            mhdTrutnovCardP = Number(mhdTrutnov.childCardPriceCzk);
+            mhdTrutnovCashP = Number(mhdTrutnov.childCashPriceCzk);
+            mhdTariffLabel = currentLang === 'en' ? 'Child 6–15 (50%)' : 'Děti 6–15 let (50 %)';
+        } else {
+            mhdTrutnovCardP = Number(mhdTrutnov.cardPriceCzk);
+            mhdTrutnovCashP = Number(mhdTrutnov.cashPriceCzk);
+            mhdTariffLabel = age.key === 'senior'
+                ? (currentLang === 'en' ? 'Standard 15+ (70+ free)' : 'Základní 15+ (senioři 70+ zdarma)')
+                : (currentLang === 'en' ? 'Standard (15+)' : 'Základní (15+ let)');
+        }
+        mhdTrutnovCard = `
+            <div class="ticket-card">
+                <div class="ticket-card-top">
+                    <span class="meta-pill mhd-trutnov-pill">MHD Trutnov</span>
+                    <span class="ticket-price">${formatPrice(mhdTrutnovCardP)} <span class="pricing-total-sub">${escapeHtml(currentLang === 'en' ? '(card / IREDO)' : '(karta / IREDO)')}</span> • ${formatPrice(mhdTrutnovCashP)} <span class="pricing-total-sub">${escapeHtml(t('cash'))}</span></span>
+                </div>
+                <div class="ticket-route">${escapeHtml(mhdTrutnov.fromStop)} → ${escapeHtml(mhdTrutnov.toStop)} (${escapeHtml(mhdTrutnov.zoneLabel)})</div>
+                <div class="ticket-meta">
+                    <span>${escapeHtml(t('tariff_label'))} <strong>${escapeHtml(mhdTariffLabel)}</strong></span>
+                    <span>${escapeHtml(t('validity_label'))} <strong>${escapeHtml(mhdTrutnov.validity)}</strong> (${mhdTrutnov.stopsCount} ${escapeHtml(currentLang === 'en' ? 'stops' : 'zast.')})</span>
+                </div>
+            </div>
+        `;
     }
 
     let pidCard = '';
@@ -2211,12 +2251,13 @@ function renderPricingModalContent(journey) {
     if (idolFare) { totalCard += Number(idolFare.cardPriceCzk); totalCash += Number(idolFare.cashPriceCzk); }
     if (cd) { totalCard += cdPrice; totalCash += cdPrice; }
     if (rj) { totalCard += rjPrice; totalCash += rjPrice; }
+    if (mhdTrutnov) { totalCard += mhdTrutnovCardP; totalCash += mhdTrutnovCashP; }
     if (flix && flix.status !== 'full' && flix.currency === 'CZK') {
         totalCard += Number(flix.price);
         totalCash += Number(flix.price);
     }
 
-    const summaryHtml = (resolvedIredoPairs.length > 0 || pidFare || jmkFare || idolFare || cd || rj || (flix && flix.status !== 'full' && flix.currency === 'CZK')) ? `
+    const summaryHtml = (resolvedIredoPairs.length > 0 || mhdTrutnov || pidFare || jmkFare || idolFare || cd || rj || (flix && flix.status !== 'full' && flix.currency === 'CZK')) ? `
         <div class="pricing-summary-card">
             <div class="pricing-summary-row">
                 <span class="pricing-total-label">${escapeHtml(t('trip_total'))}</span>
@@ -2229,6 +2270,7 @@ function renderPricingModalContent(journey) {
 
     const cardsByKey = {
         iredo: iredoCard,
+        mhd_trutnov: mhdTrutnovCard,
         pid: pidCard,
         jmk: jmkCard,
         idol: idolCard,

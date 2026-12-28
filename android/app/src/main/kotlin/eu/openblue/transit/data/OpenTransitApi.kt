@@ -897,6 +897,7 @@ class OpenTransitApi(
             },
             regioJetTariff = o.optJSONObject("regioJetTariff")?.let(::parseRegioJetTariff),
             flixBusTariff = o.optJSONObject("flixBusTariff")?.let(::parseFlixBusTariff),
+            mhdTrutnovTariff = o.optJSONObject("mhdTrutnovTariff")?.let(::parseMhdTrutnovTariff),
             tariffSplitStop = o.optString("tariffSplitStop", "").takeIf { it.isNotEmpty() && it != "null" },
             legs = legs
         )
@@ -914,6 +915,20 @@ class OpenTransitApi(
         displayPrice = o.optString("displayPrice", ""),
         status = o.optString("status", "available"),
         bookingUrl = o.optString("bookingUrl", "")
+    )
+
+    private fun parseMhdTrutnovTariff(o: JSONObject): MhdTrutnovTariff = MhdTrutnovTariff(
+        fromStop = o.optString("fromStop", ""),
+        toStop = o.optString("toStop", ""),
+        stopsCount = o.optInt("stopsCount", 1),
+        zone = o.optInt("zone", 1),
+        zoneLabel = o.optString("zoneLabel", ""),
+        ticketCount = o.optInt("ticketCount", 1),
+        validity = o.optString("validity", "1 jízda (nepřestupní)"),
+        cardPriceCzk = o.optDouble("cardPriceCzk", 8.0),
+        cashPriceCzk = o.optDouble("cashPriceCzk", 12.0),
+        childCardPriceCzk = o.optDouble("childCardPriceCzk", 4.0),
+        childCashPriceCzk = o.optDouble("childCashPriceCzk", 6.0)
     )
 
     private fun parseIredoTariff(o: JSONObject): IredoTariff {

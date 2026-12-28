@@ -1341,7 +1341,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         fun getOrderedSystems(j: JourneyItem): List<SystemKey> {
-            val fallback = listOf(SystemKey.IREDO, SystemKey.PID, SystemKey.IDS_JMK, SystemKey.IDOL, SystemKey.CD, SystemKey.REGIOJET, SystemKey.FLIXBUS)
+            val fallback = listOf(SystemKey.IREDO, SystemKey.MHD_TRUTNOV, SystemKey.PID, SystemKey.IDS_JMK, SystemKey.IDOL, SystemKey.CD, SystemKey.REGIOJET, SystemKey.FLIXBUS)
             val seen = mutableMapOf<SystemKey, Int>()
             fun rec(k: SystemKey, idx: Int) { if (k !in seen) seen[k] = idx }
             fun tokens(z: String) = z.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -1357,6 +1357,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 if ("regiojet" in agency) rec(SystemKey.REGIOJET, idx)
                 if ("české dráhy" in agency) rec(SystemKey.CD, idx)
                 if ("flix" in agency || "flix" in rsn) rec(SystemKey.FLIXBUS, idx)
+                if ("mhd trutnov" in agency) rec(SystemKey.MHD_TRUTNOV, idx)
                 val dz = leg.departureStop.zoneId
                 val az = leg.arrivalStop.zoneId
                 if (hasIredo(dz) && hasIredo(az)) rec(SystemKey.IREDO, idx)

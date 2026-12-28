@@ -3215,6 +3215,7 @@ internal fun JourneyCard(
                 SystemKey.CD -> journey.cdTariff != null
                 SystemKey.REGIOJET -> journey.regioJetTariff != null || journey.regioJetQuery != null
                 SystemKey.FLIXBUS -> journey.flixBusTariff != null
+                SystemKey.MHD_TRUTNOV -> journey.mhdTrutnovTariff != null
             }
         }
     }
@@ -3355,6 +3356,8 @@ internal fun JourneyCard(
                             val lbl = if (isFull) tr("FlixBus • Vyprodáno", "FlixBus • Sold out")
                                 else "FlixBus ${fb.displayPrice}".trim()
                             SystemPill(sys, labelOverride = lbl, isAlert = isFull)
+                        } else if (sys == SystemKey.MHD_TRUTNOV && journey.mhdTrutnovTariff != null) {
+                            SystemPill(sys, labelOverride = "MHD Trutnov ${formatCzk(journey.mhdTrutnovTariff.cardPriceCzk)}")
                         } else {
                             SystemPill(sys)
                         }
@@ -3477,6 +3480,7 @@ private fun SystemPill(sys: SystemKey, labelOverride: String? = null, isAlert: B
         SystemKey.CD -> WebColors.CdBg to WebColors.CdFg
         SystemKey.REGIOJET -> WebColors.RjBg to WebColors.RjFg
         SystemKey.FLIXBUS -> if (isAlert) WebColors.ObRed to Color.White else WebColors.Success to Color.Black
+        SystemKey.MHD_TRUTNOV -> Color(0xFF008CFF) to Color.White
     }
     Surface(color = bg, shape = RoundedCornerShape(10.dp)) {
         Text(
@@ -5027,6 +5031,45 @@ private fun PricingDialog(
                                                 }
                                             }
                                         } else null
+                                    )
+                                }
+                            }
+
+                            SystemKey.MHD_TRUTNOV -> {
+                                val mt = journey.mhdTrutnovTariff
+                                if (mt != null) {
+                                    hasAnyComputed = true
+                                    val cardP = when {
+                                        ageProfile.freeAll -> 0.0
+                                        ageProfile == AgeProfile.CHILD_12 -> mt.childCardPriceCzk
+                                        else -> mt.cardPriceCzk
+                                    }
+                                    val cashP = when {
+                                        ageProfile.freeAll -> 0.0
+                                        ageProfile == AgeProfile.CHILD_12 -> mt.childCashPriceCzk
+                                        else -> mt.cashPriceCzk
+                                    }
+                                    val tLabel = when {
+                                        ageProfile.freeAll -> tr("Dítě do 6 let (zdarma)", "Child under 6 (free)")
+                                        ageProfile == AgeProfile.CHILD_12 -> tr("Děti 6–15 let (50 %)", "Child 6–15 (50%)")
+                                        ageProfile == AgeProfile.SENIOR -> tr("Základní 15+ (senioři 70+ zdarma)", "Standard 15+ (70+ free)")
+                                        else -> tr("Základní (15+ let)", "Standard (15+)")
+                                    }
+                                    totalCard += cardP
+                                    totalCash += cashP
+                                    TicketCard(
+                                        sys = SystemKey.MHD_TRUTNOV,
+                                        priceAnnotated = buildAnnotatedString {
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)) { append(formatCzk(cardP)) }
+                                            withStyle(SpanStyle(color = WebColors.TextSecondary, fontSize = 12.sp)) { append(tr(" (karta / IREDO) • ", " (card / IREDO) • ")) }
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)) { append(formatCzk(cashP)) }
+                                            withStyle(SpanStyle(color = WebColors.TextSecondary, fontSize = 12.sp)) { append(tr(" (hotově)", " (cash)")) }
+                                        },
+                                        routeText = "${mt.fromStop} → ${mt.toStop} (${mt.zoneLabel})",
+                                        leftLabel = tr("Tarif: ", "Tariff: "),
+                                        leftValue = tLabel,
+                                        rightLabel = tr("Platnost: ", "Validity: "),
+                                        rightValue = "${mt.validity} (${mt.stopsCount} ${tr("zast.", "stops")})"
                                     )
                                 }
                             }

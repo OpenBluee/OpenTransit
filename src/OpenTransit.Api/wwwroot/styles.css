@@ -3797,6 +3797,13 @@ input[type="datetime-local"] {
     font-weight: 800 !important;
 }
 
+.mhd-trutnov-pill {
+    background: #008cff !important;
+    border-color: #008cff !important;
+    color: #ffffff !important;
+    font-weight: 800 !important;
+}
+
 /* Solid OpenBlue Spectrum fills on ALL banners, warnings, alerts, and status states (no washed-out tints!) */
 .delay-transfer-banner,
 .error-banner,

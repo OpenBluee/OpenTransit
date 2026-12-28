@@ -1832,6 +1832,7 @@ app.MapGet("/api/routes", async (
 
         object? delayWarning = BuildDelayTransferWarning(trimmed, searchTime, toStopIds, router, meta, liveDelays, options, ds.Code);
         FlixBusTariffResult? flixBusTariff = await LookupFlixForLegsAsync(tripLegs, searchTime);
+        MhdTrutnovTariffResult? mhdTrutnovTariff = isCz ? MhdTrutnovTariffCalculator.Calculate(tripLegs, ctx, meta) : null;
 
         object journeyObj = new {
             departureTime = FormatMinutes(depMinutes),
@@ -1858,6 +1859,7 @@ app.MapGet("/api/routes", async (
             regioJetQuery,
             regioJetTariff,
             flixBusTariff,
+            mhdTrutnovTariff,
             tariffSplitStop,
             legs = trimmed.Select(leg => {
                 StopMetadata ds = meta.GetStop(leg.DepartureStopId);
@@ -1944,6 +1946,7 @@ app.MapGet("/api/routes", async (
 
                         object? fewDelayWarning = BuildDelayTransferWarning(fewTrimmed, initialSearchTime, toStopIds, router, meta, liveDelays, options, ds.Code);
                         FlixBusTariffResult? fFlixBusTariff = await LookupFlixForLegsAsync(fewTripLegs, initialSearchTime);
+                        MhdTrutnovTariffResult? fMhdTrutnovTariff = isCz ? MhdTrutnovTariffCalculator.Calculate(fewTripLegs, ctx, meta) : null;
 
                         object fewJourneyObj = new {
                             departureTime = FormatMinutes(fewDep),
@@ -1970,6 +1973,7 @@ app.MapGet("/api/routes", async (
                             regioJetQuery = fRegioJetQuery,
                             regioJetTariff = fRegioJetTariff,
                             flixBusTariff = fFlixBusTariff,
+                            mhdTrutnovTariff = fMhdTrutnovTariff,
                             tariffSplitStop = fTariffSplitStop,
                             legs = fewTrimmed.Select(leg => {
                                 StopMetadata ds = meta.GetStop(leg.DepartureStopId);
@@ -2093,6 +2097,7 @@ app.MapGet("/api/routes", async (
                     }
 
                     FlixBusTariffResult? rFlixBusTariff = await LookupFlixForLegsAsync(runTripLegs, initialSearchTime);
+                    MhdTrutnovTariffResult? rMhdTrutnovTariff = isCz ? MhdTrutnovTariffCalculator.Calculate(runTripLegs, ctx, meta) : null;
 
                     object runJourneyObj = new {
                         departureTime = FormatMinutes(runDep),
@@ -2118,6 +2123,7 @@ app.MapGet("/api/routes", async (
                         regioJetQuery = rRegioJetQuery,
                         regioJetTariff = rRegioJetTariff,
                         flixBusTariff = rFlixBusTariff,
+                        mhdTrutnovTariff = rMhdTrutnovTariff,
                         tariffSplitStop = rTariffSplitStop,
                         legs = runLegsResolved.Select(entry => {
                             JourneyLeg leg = entry.Leg;
@@ -2191,6 +2197,7 @@ app.MapGet("/api/routes", async (
                 ) = ResolveTariffsFast(bikeTripLegs, initialSearchTime, ctx, meta, iredo, idol, rj);
 
                 FlixBusTariffResult? bFlixBusTariff = await LookupFlixForLegsAsync(bikeTripLegs, initialSearchTime);
+                MhdTrutnovTariffResult? bMhdTrutnovTariff = isCz ? MhdTrutnovTariffCalculator.Calculate(bikeTripLegs, ctx, meta) : null;
 
                 object bikeJourneyObj = new {
                     departureTime = FormatMinutes(bDep),
@@ -2216,6 +2223,7 @@ app.MapGet("/api/routes", async (
                     regioJetQuery = bRegioJetQuery,
                     regioJetTariff = bRegioJetTariff,
                     flixBusTariff = bFlixBusTariff,
+                    mhdTrutnovTariff = bMhdTrutnovTariff,
                     tariffSplitStop = bTariffSplitStop,
                     legs = bikeRes.Legs.Select((leg, legIdx) => {
                         StopMetadata ds = meta.GetStop(leg.DepartureStopId);
@@ -2643,9 +2651,15 @@ static (
     }
 
     // Single-system or independent spans — 0 ms cache-only!
-    var iredoStops = stopZones
-        .Where(x => x.Iredo is not null)
-        .Select(x => (x.Stop, x.Time, Zone: x.Iredo!))
+    // Exclude MHD Trutnov legs from IREDO single-ticket calculation so pure MHD Trutnov rides show MHD Trutnov (8/10 Kč) instead of IREDO 400→400.
+    List<JourneyLeg> nonMhdTrutnovLegs = tripLegs.Where(l => !MhdTrutnovTariffCalculator.IsMhdTrutnovLeg(l, meta)).ToList();
+    List<(StopMetadata Stop, ushort Time)> iredoSourceStops = nonMhdTrutnovLegs.Count == tripLegs.Count
+        ? stops
+        : (nonMhdTrutnovLegs.Count > 0 ? ExpandJourneyStops(nonMhdTrutnovLegs, ctx, meta) : [ ]);
+    var iredoStops = iredoSourceStops
+        .Select(s => (s.Stop, s.Time, Zone: IredoTariffClient.ExtractIredoZoneCode(s.Stop)))
+        .Where(x => x.Zone is not null)
+        .Select(x => (x.Stop, x.Time, Zone: x.Zone!))
         .ToList();
     string? iredoFrom = iredoStops.Count > 0 ? iredoStops[0].Zone : null;
     string? iredoTo   = iredoStops.Count > 0 ? iredoStops[^1].Zone : null;
