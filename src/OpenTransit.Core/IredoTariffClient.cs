@@ -304,10 +304,30 @@ public sealed partial class IredoTariffClient(HttpClient? httpClient = null) {
         return result;
     }
 
+    public async Task EnsureAllOverzoneIdsLoadedAsync(CancellationToken ct = default) {
+        string validityId = await GetCurrentValidityIdAsync(ct);
+        string prefix = $"{validityId}:";
+        int count = 0;
+        foreach (string k in _overzoneIdCache.Keys) {
+            if (k.StartsWith(prefix, StringComparison.Ordinal)) {
+                count++;
+                if (count >= 100) return;
+            }
+        }
+        try {
+            await GetZonePolygonsAsync(ct: ct);
+        } catch {
+            // Fallback to individual lookups if map endpoint is temporarily unavailable
+        }
+    }
+
     public async Task<int?> GetOverzoneIdAsync(string zoneCode, CancellationToken ct = default) {
         string validityId = await GetCurrentValidityIdAsync(ct);
         string key = $"{validityId}:{zoneCode}";
         if (_overzoneIdCache.TryGetValue(key, out int cached)) return cached;
+
+        await EnsureAllOverzoneIdsLoadedAsync(ct);
+        if (_overzoneIdCache.TryGetValue(key, out cached)) return cached;
 
         IredoTariffResult? selfTariff = await GetTariffByZoneCodesAsync(zoneCode, zoneCode, ct);
         return selfTariff?.FromOredoZoneId;
@@ -391,13 +411,19 @@ public sealed partial class IredoTariffClient(HttpClient? httpClient = null) {
                     }
 
                     if (pts.Count >= 3) {
-                        parsed.Add(new(idEl.GetInt32(), text, pts));
+                        int zid = idEl.GetInt32();
+                        parsed.Add(new(zid, text, pts));
+                        Match zm = ZoneCodeInParensRegex().Match(text);
+                        if (zm.Success) {
+                            _overzoneIdCache[$"{validityId}:{zm.Groups[1].Value}"] = zid;
+                        }
                     }
                 }
             }
 
             if (parsed.Count > 0) {
                 _polygonCache[validityId] = parsed;
+                ScheduleSave();
             }
             baseZones = parsed;
         }
@@ -528,6 +554,9 @@ public sealed partial class IredoTariffClient(HttpClient? httpClient = null) {
 
     [GeneratedRegex(@"<[^>]+>")]
     private static partial Regex HtmlTagRegex();
+
+    [GeneratedRegex(@"\((\d+)\)\s*$")]
+    private static partial Regex ZoneCodeInParensRegex();
 
     [GeneratedRegex(@"id=""overzones""[^>]*value=""([^""]*)""[^>]*data-zone-from-id=""(\d+)""[^>]*data-zone-to-id=""(\d+)""", RegexOptions.IgnoreCase)]
     private static partial Regex OverzonesRegex();

@@ -825,10 +825,8 @@ app.MapGet("/api/iredo-tariff", async (
     string fz = fromZone.Trim();
     string tz = toZone.Trim();
     if (!string.IsNullOrWhiteSpace(visitedZones)) {
-        List<string> zList = visitedZones
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        List<string> zList = CompressConsecutiveZones(
+            visitedZones.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         var (primary, tickets, splitZone) = await ResolveIredoByZonesAsync(fz, tz, zList, durationMin ?? 0, iredo, ct, forceRefresh);
         if (primary is null) return Results.NotFound();
         return Results.Ok(new {
@@ -2640,8 +2638,8 @@ static (
     string? iredoFrom = iredoStops.Count > 0 ? iredoStops[0].Zone : null;
     string? iredoTo   = iredoStops.Count > 0 ? iredoStops[^1].Zone : null;
     int iredoDurMin   = iredoStops.Count >= 2 ? Math.Max(0, iredoStops[^1].Time - iredoStops[0].Time) : 0;
-    List<string> iredoDistinct = iredoStops.Select(s => s.Zone).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    string? iredoVisited = iredoDistinct.Count > 2 ? string.Join(',', iredoDistinct) : null;
+    List<string> iredoZoneSeq = CompressConsecutiveZones(iredoStops.Select(s => s.Zone));
+    string? iredoVisited = iredoZoneSeq.Count > 2 ? string.Join(',', iredoZoneSeq) : null;
 
     IredoTariffResult? iredoPrimary = null;
     IReadOnlyList<IredoTariffResult>? iredoTickets = null;
@@ -2658,7 +2656,7 @@ static (
                     try {
                         IredoTariffClient bgIredo = new();
                         var res = await ResolveIredoTicketsAsync(stopsCopy, bgIredo, CancellationToken.None, forceRefresh: true);
-                        if (res.Primary is not null) {
+                        if (res.Primary is not null && res.AllZonesResolved) {
                             IredoSplitCache.Set(splitCacheKey, (res.Primary, res.Tickets, res.SplitStopName));
                         }
                     } catch { } finally {
@@ -2669,7 +2667,7 @@ static (
         } else {
             // Only return cached single tariff if no split check is needed; otherwise let client fetch async & warm in background
             IredoTariffResult? cachedSingle = iredo.TryGetCachedTariff(iredoFrom, iredoTo);
-            bool mightNeedSplit = iredoDistinct.Count > 2 || iredoDurMin > 60;
+            bool mightNeedSplit = iredoZoneSeq.Count > 2 || iredoDurMin > 60;
             if (cachedSingle is not null && !mightNeedSplit) {
                 iredoPrimary = cachedSingle;
                 iredoTickets = [ cachedSingle ];
@@ -2680,7 +2678,7 @@ static (
                     try {
                         IredoTariffClient bgIredo = new();
                         var res = await ResolveIredoTicketsAsync(stopsCopy, bgIredo, CancellationToken.None);
-                        if (res.Primary is not null) {
+                        if (res.Primary is not null && res.AllZonesResolved) {
                             IredoSplitCache.Set(splitCacheKey, (res.Primary, res.Tickets, res.SplitStopName));
                         }
                     } catch { }
@@ -2693,20 +2691,223 @@ static (
     return (iredoFrom, iredoTo, iredoVisited, iredoDurMin, iredoPrimary, iredoTickets, iredoSplitStop, pidRes, idsJmk, idolFrom, idolTo, idolTraversed, cachedIdol, cdRes, rjQuery, rjRes, null);
 }
 
+static List<string> CompressConsecutiveZones(IEnumerable<string> zones) {
+    List<string> seq = [ ];
+    foreach (string z in zones) {
+        if (seq.Count == 0 || !string.Equals(seq[^1], z, StringComparison.OrdinalIgnoreCase)) {
+            seq.Add(z);
+        }
+    }
+    return seq;
+}
+
+static bool CoversZoneRange(
+    IredoTariffResult tariff,
+    IReadOnlyList<string> zoneSeq,
+    int startIdx,
+    int endIdx,
+    Dictionary<string, int?> oredoIds
+) {
+    HashSet<int> allowed = IredoTariffClient.GetAllowedOredoZoneIds(tariff);
+    for (int i = startIdx; i <= endIdx; i++) {
+        string z = zoneSeq[i];
+        if (string.Equals(z, tariff.FromZoneCode, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(z, tariff.ToZoneCode, StringComparison.OrdinalIgnoreCase)) {
+            continue;
+        }
+        if (oredoIds.TryGetValue(z, out int? oid) && oid.HasValue && !allowed.Contains(oid.Value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStopName, bool AllZonesResolved)> ResolveIredoCoreAsync(
+    List<string>      zoneSeq,
+    List<string>?     stopNames,
+    List<int>?        timesMin,
+    int               fallbackTotalDurMin,
+    IredoTariffClient iredo,
+    CancellationToken ct,
+    bool              forceRefresh = false
+) {
+    if (zoneSeq.Count == 0) return (null, null, null, true);
+    string firstZone = zoneSeq[0];
+    string lastZone  = zoneSeq[^1];
+
+    IredoTariffResult? single = null;
+    try {
+        single = await iredo.GetTariffByZoneCodesAsync(firstZone, lastZone, ct, forceRefresh);
+    } catch {
+        return (null, null, null, false);
+    }
+    if (single is null) return (null, null, null, false);
+
+    // Load all 774 IREDO zone -> OREDO ID mappings in 1 single cached call so no zone ever times out!
+    await iredo.EnsureAllOverzoneIdsLoadedAsync(ct);
+
+    List<string> distinctZones = zoneSeq.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    Dictionary<string, int?> oredoIds = new(StringComparer.OrdinalIgnoreCase);
+    bool allResolved = true;
+    if (distinctZones.Count > 2) {
+        var resolved = await Task.WhenAll(distinctZones.Select(async z => {
+            int? id = null;
+            try { id = await iredo.GetOverzoneIdAsync(z, ct); } catch { }
+            return (Zone: z, Id: id);
+        }));
+        foreach (var r in resolved) {
+            oredoIds[r.Zone] = r.Id;
+            if (!r.Id.HasValue) allResolved = false;
+        }
+    }
+
+    int SegmentDuration(int a, int b) {
+        if (timesMin is not null && a >= 0 && b < timesMin.Count && b > a) {
+            return Math.Max(0, timesMin[b] - timesMin[a]);
+        }
+        if (a == 0 && b == zoneSeq.Count - 1) return fallbackTotalDurMin;
+        return 0;
+    }
+
+    bool CoversSegment(IredoTariffResult t, int a, int b) {
+        if (!CoversZoneRange(t, zoneSeq, a, b, oredoIds)) return false;
+        int valMin = IredoTariffClient.ParseValidityMinutes(t.Fares.FirstOrDefault().Validity);
+        int durMin = SegmentDuration(a, b);
+        if (valMin > 0 && durMin > valMin && (b - a) >= 2) return false;
+        return true;
+    }
+
+    if (CoversSegment(single, 0, zoneSeq.Count - 1)) {
+        return (single, [ single ], null, allResolved);
+    }
+
+    // 1) Try optimal 2-ticket split first (cheapest full-coverage pair).
+    HashSet<int> singleAllowed = IredoTariffClient.GetAllowedOredoZoneIds(single);
+    List<int> candIndices = [ ];
+    HashSet<string> seenCandZones = new(StringComparer.OrdinalIgnoreCase);
+
+    // Prioritize uncovered indices first (and last occurrence of each uncovered zone, e.g. transfer/turnaround stop).
+    for (int i = zoneSeq.Count - 2; i >= 1; i--) {
+        string z = zoneSeq[i];
+        bool isUncovered = oredoIds.TryGetValue(z, out int? oid) && oid.HasValue && !singleAllowed.Contains(oid.Value);
+        if (isUncovered && seenCandZones.Add(z)) {
+            candIndices.Add(i);
+        }
+    }
+    // Also add middle / big-gap indices if we need a time-validity split or extra candidates.
+    for (int i = 1; i < zoneSeq.Count - 1; i++) {
+        string z = zoneSeq[i];
+        if (seenCandZones.Add(z)) {
+            candIndices.Add(i);
+        }
+    }
+
+    var evals = await Task.WhenAll(candIndices.Take(8).Select(async idx => {
+        string splitZone = zoneSeq[idx];
+        IredoTariffResult? t1 = null;
+        IredoTariffResult? t2 = null;
+        try {
+            var task1 = iredo.GetTariffByZoneCodesAsync(firstZone, splitZone, ct);
+            var task2 = iredo.GetTariffByZoneCodesAsync(splitZone, lastZone, ct);
+            await Task.WhenAll(task1, task2);
+            t1 = await task1;
+            t2 = await task2;
+        } catch { }
+
+        if (t1 is null || t2 is null) {
+            return (Valid: false, FullCover: false, Price: decimal.MaxValue, T1: t1, T2: t2, SplitName: splitZone);
+        }
+
+        bool full = CoversSegment(t1, 0, idx) && CoversSegment(t2, idx, zoneSeq.Count - 1);
+        decimal price = t1.Fares.FirstOrDefault().CardPriceCzk + t2.Fares.FirstOrDefault().CardPriceCzk;
+        string sName = stopNames is not null && idx < stopNames.Count && !string.IsNullOrWhiteSpace(stopNames[idx])
+            ? stopNames[idx]
+            : t1.ToZoneName;
+        return (Valid: true, FullCover: full, Price: price, T1: t1, T2: t2, SplitName: sName);
+    }));
+
+    var bestFull2 = evals
+        .Where(e => e.Valid && e.FullCover)
+        .OrderBy(e => e.Price)
+        .FirstOrDefault();
+
+    if (bestFull2.Valid && bestFull2.T1 is not null && bestFull2.T2 is not null) {
+        return (bestFull2.T1, [ bestFull2.T1, bestFull2.T2 ], bestFull2.SplitName, allResolved);
+    }
+
+    // 2) 2 tickets weren't enough -> greedy multi-ticket split (3, 4, ... tickets) so EVERY visited zone is covered!
+    List<IredoTariffResult> multiTickets = [ ];
+    List<string> multiSplitNames = [ ];
+    int cur = 0;
+    const int maxTickets = 6;
+    while (cur < zoneSeq.Count - 1 && multiTickets.Count < maxTickets) {
+        int chosenNext = -1;
+        IredoTariffResult? chosenTariff = null;
+
+        // Try furthest reachable index first (fewest tickets)
+        for (int next = zoneSeq.Count - 1; next > cur; next--) {
+            IredoTariffResult? cand = null;
+            try { cand = await iredo.GetTariffByZoneCodesAsync(zoneSeq[cur], zoneSeq[next], ct); } catch { }
+            if (cand is not null && CoversSegment(cand, cur, next)) {
+                chosenNext = next;
+                chosenTariff = cand;
+                break;
+            }
+        }
+
+        // Fallback to immediate next step if even that had an issue
+        if (chosenTariff is null) {
+            int next = Math.Min(cur + 1, zoneSeq.Count - 1);
+            try { chosenTariff = await iredo.GetTariffByZoneCodesAsync(zoneSeq[cur], zoneSeq[next], ct); } catch { }
+            if (chosenTariff is null) break;
+            chosenNext = next;
+        }
+
+        multiTickets.Add(chosenTariff);
+        if (chosenNext < zoneSeq.Count - 1) {
+            string sName = stopNames is not null && chosenNext < stopNames.Count && !string.IsNullOrWhiteSpace(stopNames[chosenNext])
+                ? stopNames[chosenNext]
+                : chosenTariff.ToZoneName;
+            multiSplitNames.Add(sName);
+        }
+        cur = chosenNext;
+    }
+
+    if (cur == zoneSeq.Count - 1 && multiTickets.Count >= 2) {
+        return (multiTickets[0], multiTickets, string.Join(" • ", multiSplitNames), allResolved);
+    }
+
+    // Fallback to best 2-ticket split if greedy didn't finish, else single
+    var bestAny2 = evals.Where(e => e.Valid).OrderBy(e => e.Price).FirstOrDefault();
+    if (bestAny2.Valid && bestAny2.T1 is not null && bestAny2.T2 is not null) {
+        return (bestAny2.T1, [ bestAny2.T1, bestAny2.T2 ], bestAny2.SplitName, allResolved);
+    }
+
+    return (single, [ single ], null, allResolved);
+}
+
 static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStopName)> ResolveIredoByZonesAsync(
     string            firstZone,
     string            lastZone,
-    List<string>      distinctZones,
+    List<string>      zoneSeq,
     int               durationMin,
     IredoTariffClient iredo,
     CancellationToken ct,
     bool              forceRefresh = false
 ) {
-    string visitedKey = distinctZones.Count > 2 ? string.Join(',', distinctZones) : "";
+    List<string> normalized = CompressConsecutiveZones(zoneSeq);
+    if (normalized.Count == 0 || !string.Equals(normalized[0], firstZone, StringComparison.OrdinalIgnoreCase)) {
+        normalized.Insert(0, firstZone);
+    }
+    if (!string.Equals(normalized[^1], lastZone, StringComparison.OrdinalIgnoreCase)) {
+        normalized.Add(lastZone);
+    }
+
+    string visitedKey = normalized.Count > 2 ? string.Join(',', normalized) : "";
     string splitCacheKey = $"{firstZone}:{lastZone}:{visitedKey}:{durationMin / 30}";
     if (!forceRefresh && IredoSplitCache.TryGetValue(splitCacheKey, out var cached, out bool isStale)) {
         if (isStale && IredoSplitCache.TryStartRefresh(splitCacheKey)) {
-            List<string> zCopy = distinctZones.ToList();
+            List<string> zCopy = normalized.ToList();
             _ = Task.Run(async () => {
                 try {
                     await ResolveIredoByZonesAsync(firstZone, lastZone, zCopy, durationMin, new IredoTariffClient(), CancellationToken.None, forceRefresh: true);
@@ -2718,185 +2919,38 @@ static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>?
         return (cached.Primary, cached.Tickets, cached.SplitStop);
     }
 
-    IredoTariffResult? single = await iredo.GetTariffByZoneCodesAsync(firstZone, lastZone, ct, forceRefresh);
-    if (single is null) return (null, null, null);
-
-    HashSet<int> allowedIds = IredoTariffClient.GetAllowedOredoZoneIds(single);
-    Dictionary<string, int?> oredoIds = new(StringComparer.OrdinalIgnoreCase);
-    if (distinctZones.Count > 2) {
-        var resolved = await Task.WhenAll(distinctZones.Select(async z => {
-            int? id = null;
-            try { id = await iredo.GetOverzoneIdAsync(z, ct); } catch { }
-            return (Zone: z, Id: id);
-        }));
-        foreach (var r in resolved) oredoIds[r.Zone] = r.Id;
+    var res = await ResolveIredoCoreAsync(normalized, null, null, durationMin, iredo, ct, forceRefresh);
+    if (res.Primary is not null && res.AllZonesResolved) {
+        IredoSplitCache.Set(splitCacheKey, (res.Primary, res.Tickets, res.SplitStopName));
     }
-
-    List<string> uncovered = distinctZones
-        .Where(z => !string.Equals(z, firstZone, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(z, lastZone, StringComparison.OrdinalIgnoreCase) &&
-                    oredoIds.TryGetValue(z, out int? oid) && oid.HasValue && !allowedIds.Contains(oid.Value))
-        .ToList();
-
-    int validityMin = IredoTariffClient.ParseValidityMinutes(single.Fares.FirstOrDefault().Validity);
-    bool exceedsValidity = validityMin > 0 && durationMin > validityMin && distinctZones.Count >= 3;
-
-    if (uncovered.Count == 0 && !exceedsValidity) {
-        IReadOnlyList<IredoTariffResult> one = [ single ];
-        IredoSplitCache.Set(splitCacheKey, (single, one, null));
-        return (single, one, null);
-    }
-
-    List<string> candZones = uncovered.Count > 0 ? uncovered : distinctZones.Skip(1).Take(distinctZones.Count - 2).ToList();
-    var evals = await Task.WhenAll(candZones.Take(5).Select(async z => {
-        try {
-            var t1Task = iredo.GetTariffByZoneCodesAsync(firstZone, z, ct);
-            var t2Task = iredo.GetTariffByZoneCodesAsync(z, lastZone, ct);
-            await Task.WhenAll(t1Task, t2Task);
-            var t1 = await t1Task;
-            var t2 = await t2Task;
-            if (t1 is null || t2 is null) return (Valid: false, Price: decimal.MaxValue, T1: t1, T2: t2, ZoneName: z);
-            decimal p = t1.Fares.FirstOrDefault().CardPriceCzk + t2.Fares.FirstOrDefault().CardPriceCzk;
-            return (Valid: true, Price: p, T1: t1, T2: t2, ZoneName: t1.ToZoneName);
-        } catch {
-            return (Valid: false, Price: decimal.MaxValue, T1: (IredoTariffResult?)null, T2: (IredoTariffResult?)null, ZoneName: z);
-        }
-    }));
-
-    var best = evals.Where(e => e.Valid).OrderBy(e => e.Price).FirstOrDefault();
-    if (best.Valid && best.T1 is not null && best.T2 is not null) {
-        IReadOnlyList<IredoTariffResult> pair = [ best.T1, best.T2 ];
-        IredoSplitCache.Set(splitCacheKey, (best.T1, pair, best.ZoneName));
-        return (best.T1, pair, best.ZoneName);
-    }
-
-    IReadOnlyList<IredoTariffResult> fallback = [ single ];
-    IredoSplitCache.Set(splitCacheKey, (single, fallback, null));
-    return (single, fallback, null);
+    return (res.Primary, res.Tickets, res.SplitStopName);
 }
 
-static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStopName)> ResolveIredoTicketsAsync(
+static async Task<(IredoTariffResult? Primary, IReadOnlyList<IredoTariffResult>? Tickets, string? SplitStopName, bool AllZonesResolved)> ResolveIredoTicketsAsync(
     List<(StopMetadata Stop, ushort Time, string Zone)> iredoStops,
     IredoTariffClient iredo,
     CancellationToken ct,
     bool              forceRefresh = false
 ) {
-    if (iredoStops.Count == 0) return (null, null, null);
-    string firstZone = iredoStops[0].Zone;
-    string lastZone  = iredoStops[^1].Zone;
+    if (iredoStops.Count == 0) return (null, null, null, true);
 
-    IredoTariffResult? single = null;
-    try {
-        single = await iredo.GetTariffByZoneCodesAsync(firstZone, lastZone, ct, forceRefresh);
-    } catch {
-        return (null, null, null);
-    }
-    if (single is null) return (null, null, null);
-
-    // Collect distinct visited IREDO zones & resolve their OREDO IDs
-    List<string> distinctZones = iredoStops.Select(s => s.Zone).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    HashSet<int> allowedIds = IredoTariffClient.GetAllowedOredoZoneIds(single);
-    Dictionary<string, int?> oredoIds = new(StringComparer.OrdinalIgnoreCase);
-
-    if (distinctZones.Count > 2) {
-        var resolved = await Task.WhenAll(distinctZones.Select(async z => {
-            int? id = null;
-            try { id = await iredo.GetOverzoneIdAsync(z, ct); } catch { }
-            return (Zone: z, Id: id);
-        }));
-        foreach (var r in resolved) oredoIds[r.Zone] = r.Id;
-    }
-
-    HashSet<string> uncoveredZones = new(StringComparer.OrdinalIgnoreCase);
-    foreach (string z in distinctZones) {
-        if (string.Equals(z, firstZone, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(z, lastZone, StringComparison.OrdinalIgnoreCase)) continue;
-        if (oredoIds.TryGetValue(z, out int? oid) && oid.HasValue && !allowedIds.Contains(oid.Value)) {
-            uncoveredZones.Add(z);
+    List<string> zoneSeq = [ ];
+    List<string> stopNames = [ ];
+    List<int> timesMin = [ ];
+    foreach (var s in iredoStops) {
+        if (zoneSeq.Count == 0 || !string.Equals(zoneSeq[^1], s.Zone, StringComparison.OrdinalIgnoreCase)) {
+            zoneSeq.Add(s.Zone);
+            stopNames.Add(s.Stop.Name);
+            timesMin.Add(s.Time);
+        } else {
+            // Update to latest stop/time in the same consecutive zone (e.g. transfer stop at exit of zone)
+            stopNames[^1] = s.Stop.Name;
+            timesMin[^1] = s.Time;
         }
     }
 
-    int validityMin = IredoTariffClient.ParseValidityMinutes(single.Fares.FirstOrDefault().Validity);
-    int totalDurMin = iredoStops[^1].Time - iredoStops[0].Time;
-    bool exceedsValidity = validityMin > 0 && totalDurMin > validityMin && iredoStops.Count >= 3;
-
-    if (uncoveredZones.Count == 0 && !exceedsValidity) {
-        return (single, [ single ], null);
-    }
-
-    // Build candidate split points (prefer uncovered zones and large time gaps)
-    Dictionary<string, (int Idx, string StopName, string Zone)> candidateMap = new(StringComparer.OrdinalIgnoreCase);
-    for (int i = 1; i < iredoStops.Count - 1; i++) {
-        var cur = iredoStops[i];
-        bool isUncovered = uncoveredZones.Contains(cur.Zone);
-        bool isBigGap = (cur.Time - iredoStops[i - 1].Time >= 15) || (iredoStops[i + 1].Time - cur.Time >= 15);
-        if (isUncovered || (exceedsValidity && isBigGap)) {
-            // Prefer the last occurrence of a stop before a big gap (the transfer stop)
-            if (!candidateMap.ContainsKey(cur.Zone) || isBigGap) {
-                candidateMap[cur.Zone] = (i, cur.Stop.Name, cur.Zone);
-            }
-        }
-    }
-
-    // Fallback: if still empty (e.g. long ride without big gap), consider middle distinct zones
-    if (candidateMap.Count == 0) {
-        for (int i = 1; i < iredoStops.Count - 1; i++) {
-            var cur = iredoStops[i];
-            if (!candidateMap.ContainsKey(cur.Zone)) {
-                candidateMap[cur.Zone] = (i, cur.Stop.Name, cur.Zone);
-            }
-        }
-    }
-
-    var evals = await Task.WhenAll(candidateMap.Values.Take(6).Select(async cand => {
-        IredoTariffResult? t1 = null;
-        IredoTariffResult? t2 = null;
-        try {
-            var task1 = iredo.GetTariffByZoneCodesAsync(firstZone, cand.Zone, ct);
-            var task2 = iredo.GetTariffByZoneCodesAsync(cand.Zone, lastZone, ct);
-            await Task.WhenAll(task1, task2);
-            t1 = await task1;
-            t2 = await task2;
-        } catch { }
-
-        if (t1 is null || t2 is null) {
-            return (Valid: false, FullCover: false, Price: decimal.MaxValue, T1: t1, T2: t2, cand.StopName);
-        }
-
-        HashSet<int> allow1 = IredoTariffClient.GetAllowedOredoZoneIds(t1);
-        HashSet<int> allow2 = IredoTariffClient.GetAllowedOredoZoneIds(t2);
-        bool fullCover = true;
-        for (int i = 0; i <= cand.Idx; i++) {
-            if (oredoIds.TryGetValue(iredoStops[i].Zone, out int? oid) && oid.HasValue && !allow1.Contains(oid.Value)) {
-                fullCover = false;
-                break;
-            }
-        }
-        if (fullCover) {
-            for (int i = cand.Idx; i < iredoStops.Count; i++) {
-                if (oredoIds.TryGetValue(iredoStops[i].Zone, out int? oid) && oid.HasValue && !allow2.Contains(oid.Value)) {
-                    fullCover = false;
-                    break;
-                }
-            }
-        }
-
-        decimal p1 = t1.Fares.FirstOrDefault().CardPriceCzk;
-        decimal p2 = t2.Fares.FirstOrDefault().CardPriceCzk;
-        return (Valid: true, FullCover: fullCover, Price: p1 + p2, T1: t1, T2: t2, cand.StopName);
-    }));
-
-    var bestSplit = evals
-        .Where(e => e.Valid)
-        .OrderByDescending(e => e.FullCover)
-        .ThenBy(e => e.Price)
-        .FirstOrDefault();
-
-    if (bestSplit.Valid && bestSplit.T1 is not null && bestSplit.T2 is not null) {
-        return (bestSplit.T1, [ bestSplit.T1, bestSplit.T2 ], bestSplit.StopName);
-    }
-
-    return (single, [ single ], null);
+    int totalDurMin = iredoStops.Count >= 2 ? Math.Max(0, iredoStops[^1].Time - iredoStops[0].Time) : 0;
+    return await ResolveIredoCoreAsync(zoneSeq, stopNames, timesMin, totalDurMin, iredo, ct, forceRefresh);
 }
 
 static PidTariffResult? CalculatePidFromStops(List<(StopMetadata Stop, ushort Time)> stops) {
