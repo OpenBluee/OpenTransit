@@ -1442,4 +1442,73 @@ class OpenTransitApi(
             null
         }
     }
+
+    suspend fun createLiveShare(
+        country: String,
+        tripId: Long,
+        date: String,
+        line: String,
+        headsign: String,
+        fromStop: String,
+        toStop: String,
+        departureTime: String,
+        arrivalTime: String
+    ): String? = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("country", country)
+            put("tripId", tripId)
+            put("date", date)
+            put("line", line)
+            put("headsign", headsign)
+            put("fromStop", fromStop)
+            put("toStop", toStop)
+            put("departureTime", departureTime)
+            put("arrivalTime", arrivalTime)
+        }
+        val conn = (URL("$baseUrl/api/live-share").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 8000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) return@withContext null
+            val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            o.optString("url", "").takeIf { it.isNotBlank() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun fetchLastTripHome(
+        fromLat: Double?,
+        fromLon: Double?,
+        toStopIndex: Long,
+        country: String = "cz"
+    ): LastTripHomeResult? = withContext(Dispatchers.IO) {
+        try {
+            val sb = StringBuilder("/api/last-trip-home?toStop=$toStopIndex&country=${encode(country)}")
+            if (fromLat != null && fromLon != null) {
+                sb.append("&fromLat=$fromLat&fromLon=$fromLon")
+            }
+            val o = JSONObject(httpGet(sb.toString()))
+            val lArr = o.optJSONArray("lines") ?: JSONArray()
+            LastTripHomeResult(
+                boardingStop = o.optString("boardingStop", ""),
+                destinationStop = o.optString("destinationStop", ""),
+                departureTime = o.optString("departureTime", ""),
+                arrivalTime = o.optString("arrivalTime", ""),
+                leaveByTime = o.optString("leaveByTime", ""),
+                walkMeters = o.optInt("walkMeters", 0),
+                walkMinutes = o.optInt("walkMinutes", 0),
+                durationMinutes = o.optInt("durationMinutes", 0),
+                transfers = o.optInt("transfers", 0),
+                lines = List(lArr.length()) { i -> lArr.optString(i, "") }.filter { it.isNotBlank() }
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

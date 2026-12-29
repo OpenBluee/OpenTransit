@@ -68,9 +68,23 @@ class MainActivity : ComponentActivity() {
         }
         val uri = intent?.data
         if (intent?.action == Intent.ACTION_VIEW && uri != null) {
-            val tripCode = uri.getQueryParameter("trip")?.trim()
-            if (!tripCode.isNullOrEmpty()) {
-                TripPlannerStore.queueDeepLinkCode(tripCode)
+            if (uri.scheme == "http" || uri.scheme == "https") {
+                val tripCode = uri.getQueryParameter("trip")?.trim()
+                if (!tripCode.isNullOrEmpty()) {
+                    TripPlannerStore.queueDeepLinkCode(tripCode)
+                }
+            } else {
+                eu.openblue.transit.data.SharedTicketBus.offer(uri)
+            }
+        } else if (intent?.action == Intent.ACTION_SEND) {
+            val sharedUri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (sharedUri != null) {
+                eu.openblue.transit.data.SharedTicketBus.offer(sharedUri)
             }
         }
     }

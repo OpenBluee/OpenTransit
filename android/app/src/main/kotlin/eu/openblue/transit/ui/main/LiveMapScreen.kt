@@ -1512,7 +1512,7 @@ private fun isNearCountry(lat: Double, lon: Double, code: String): Boolean = whe
     else -> false
 }
 
-private fun getLastKnownLocation(context: Context): Pair<Double, Double>? {
+internal fun getLastKnownLocation(context: Context): Pair<Double, Double>? {
     val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     if (!fine && !coarse) return null

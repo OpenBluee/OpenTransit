@@ -80,6 +80,24 @@ internal fun TicketsScreen(
     var activeCarrierFilter by remember { mutableStateOf<TicketCarrier?>(null) }
     var viewingTicket by remember { mutableStateOf<StoredTicket?>(null) }
 
+    // Auto-import PDF / QR image shared to OpenTransit via Android Share Sheet or "Open with"
+    val pendingSharedUri by eu.openblue.transit.data.SharedTicketBus.pendingUri.collectAsState()
+    LaunchedEffect(pendingSharedUri) {
+        val uri = eu.openblue.transit.data.SharedTicketBus.consume() ?: return@LaunchedEffect
+        isParsing = true
+        importError = null
+        val (rawName, _) = TicketWalletStore.resolveDisplayName(context, uri)
+        val result = withContext(Dispatchers.IO) {
+            runCatching { TicketWalletStore.stageAndParse(context, uri) }.getOrNull()
+        }
+        isParsing = false
+        if (result != null) {
+            stagedImport = StagedImport(result.first, result.second, rawName, result.third)
+        } else {
+            importError = if (isEn) "Could not read shared file ($rawName)." else "Nepodařilo se načíst sdílený soubor ($rawName)."
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->

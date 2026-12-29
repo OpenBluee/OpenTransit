@@ -195,6 +195,12 @@ fun MainScreen(
         }
     }
     val activePlanTrip = TripPlannerStore.activeTrip()
+    val pendingSharedTicket by eu.openblue.transit.data.SharedTicketBus.pendingUri.collectAsState()
+    LaunchedEffect(pendingSharedTicket) {
+        if (pendingSharedTicket != null) {
+            activeBottomTab = 4 // Switch straight to Tickets tab to import shared PDF/QR
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -1108,9 +1114,35 @@ private fun WebNavbar(
 
                 var showFareProfileDialog by remember { mutableStateOf(false) }
                 var showWrappedDialog by remember { mutableStateOf(false) }
+                var showLastTripHomeDialog by remember { mutableStateOf(false) }
                 val headerCtx = LocalContext.current
                 var headerFareProfile by remember { mutableStateOf(eu.openblue.transit.data.FareProfileStore.load(headerCtx)) }
                 val isEnHeader = LocalIsEnglish.current
+
+                Surface(
+                    color = WebColors.Surface2,
+                    border = BorderStroke(1.dp, WebColors.Border),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clickable { showLastTripHomeDialog = true }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(CoolIcons.Moon),
+                            contentDescription = tr("Poslední spoj domů", "Last trip home"),
+                            tint = Color(0xFFFBBF24),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                if (showLastTripHomeDialog) {
+                    LastTripHomeDialog(
+                        countryCode = ActiveCountryState.code,
+                        onDismiss = { showLastTripHomeDialog = false }
+                    )
+                }
 
                 Surface(
                     color = WebColors.Surface2,

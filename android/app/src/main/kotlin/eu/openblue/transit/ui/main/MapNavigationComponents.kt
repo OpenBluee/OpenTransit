@@ -1756,3 +1756,224 @@ private fun WrappedStatBox(label: String, value: String, valueColor: Color, modi
     }
 }
 
+@Composable
+internal fun LastTripHomeDialog(
+    countryCode: String,
+    onDismiss: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = remember { OpenTransitApi() }
+    var homeStop by remember { mutableStateOf(eu.openblue.transit.data.HomeStopStore.load(context)) }
+    var editingHome by remember { mutableStateOf(homeStop == null) }
+    var homeQuery by remember { mutableStateOf("") }
+    var stopMatches by remember { mutableStateOf<List<NavPlaceResult>>(emptyList()) }
+    var searchingStops by remember { mutableStateOf(false) }
+
+    var lastTrip by remember { mutableStateOf<eu.openblue.transit.data.LastTripHomeResult?>(null) }
+    var loadingTrip by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var reminderSetAt by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(homeQuery, editingHome) {
+        if (!editingHome || homeQuery.trim().length < 2) {
+            stopMatches = emptyList()
+            return@LaunchedEffect
+        }
+        delay(250)
+        searchingStops = true
+        stopMatches = runCatching {
+            api.searchPlaces(homeQuery.trim(), country = countryCode).filter { it.stopIndex != null }
+        }.getOrDefault(emptyList())
+        searchingStops = false
+    }
+
+    LaunchedEffect(homeStop, editingHome) {
+        val hs = homeStop
+        if (hs == null || editingHome) return@LaunchedEffect
+        loadingTrip = true
+        errorMsg = null
+        lastTrip = null
+        val gps = getLastKnownLocation(context)
+        if (gps == null) {
+            loadingTrip = false
+            errorMsg = "Zapni prosím GPS, abych věděl, odkud jedeš domů."
+            return@LaunchedEffect
+        }
+        val res = runCatching {
+            api.fetchLastTripHome(gps.first, gps.second, hs.stopIndex, hs.country)
+        }.getOrNull()
+        loadingTrip = false
+        if (res == null) {
+            errorMsg = "Do 02:30 už bohužel nejede žádný spoj domů na ${hs.stopName}."
+        } else {
+            lastTrip = res
+        }
+    }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = WebColors.Surface1,
+            border = BorderStroke(1.dp, WebColors.BorderStrong),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(painterResource(CoolIcons.Moon), null, tint = Color(0xFFFBBF24), modifier = Modifier.size(20.dp))
+                        Text(tr("Poslední spoj domů", "Last trip home"), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = WebColors.TextPrimary)
+                    }
+                    Icon(
+                        painterResource(CoolIcons.Close),
+                        tr("Zavřít", "Close"),
+                        tint = WebColors.TextSecondary,
+                        modifier = Modifier.size(20.dp).clickable { onDismiss() }
+                    )
+                }
+
+                if (editingHome || homeStop == null) {
+                    Text(
+                        tr("Vyber svou domovskou zastávku (stačí jednou):", "Choose your Home stop (saved for next time):"),
+                        fontSize = 12.5.sp,
+                        color = WebColors.TextSecondary
+                    )
+                    Surface(color = WebColors.Surface2, border = BorderStroke(1.dp, WebColors.Accent), shape = RoundedCornerShape(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (homeQuery.isEmpty()) Text(tr("Např. Praha hl.n., Hořice…", "e.g. Home stop name…"), fontSize = 13.sp, color = WebColors.TextTertiary)
+                                BasicTextField(
+                                    value = homeQuery,
+                                    onValueChange = { homeQuery = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = WebColors.TextPrimary, fontSize = 13.5.sp),
+                                    cursorBrush = SolidColor(WebColors.Accent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (searchingStops) CircularProgressIndicator(strokeWidth = 2.dp, color = WebColors.Accent, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.heightIn(max = 200.dp)) {
+                        stopMatches.take(6).forEach { st ->
+                            Surface(
+                                color = WebColors.Surface2,
+                                border = BorderStroke(1.dp, WebColors.Border),
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    val saved = eu.openblue.transit.data.SavedHomeStop(st.stopIndex!!, st.name, countryCode)
+                                    eu.openblue.transit.data.HomeStopStore.save(context, saved)
+                                    homeStop = saved
+                                    editingHome = false
+                                }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                                ) {
+                                    Icon(painterResource(CoolIcons.House), null, tint = Color(0xFFFBBF24), modifier = Modifier.size(15.dp))
+                                    Column {
+                                        Text(st.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = WebColors.TextPrimary)
+                                        if (st.subtitle.isNotBlank()) Text(st.subtitle, fontSize = 11.sp, color = WebColors.TextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val hs = homeStop!!
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(painterResource(CoolIcons.House), null, tint = Color(0xFFFBBF24), modifier = Modifier.size(15.dp))
+                            Text("${tr("Domov", "Home")}: ${hs.stopName}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                        }
+                        Text(
+                            tr("Změnit", "Change"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WebColors.AccentLight,
+                            modifier = Modifier.clickable { editingHome = true }
+                        )
+                    }
+
+                    if (loadingTrip) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
+                            Text(tr("Hledám úplně poslední spoj domů…", "Finding the last trip home…"), fontSize = 13.sp, color = WebColors.TextSecondary)
+                        }
+                    } else if (errorMsg != null) {
+                        Text(errorMsg!!, fontSize = 13.sp, color = Color(0xFFF87171))
+                    } else if (lastTrip != null) {
+                        val lt = lastTrip!!
+                        Surface(
+                            color = Color(0xFF2A1D08),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(tr("Nejpozději vyraz z místa v", "Leave latest at"), fontSize = 11.5.sp, color = Color(0xFFFDE68A))
+                                Text(lt.leaveByTime, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFBBF24))
+                                Text(
+                                    "${tr("Odjezd", "Dep")} ${lt.departureTime} (${lt.boardingStop}) -> ${tr("Příjezd", "Arr")} ${lt.arrivalTime}",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    "${formatNavDistance(lt.walkMeters)} ${tr("pěšky", "walk")} (${lt.walkMinutes} min) | ${lt.lines.joinToString(" -> ")} | ${lt.durationMinutes} min",
+                                    fontSize = 11.5.sp,
+                                    color = WebColors.TextSecondary
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = if (reminderSetAt != null) Color(0xFF0E2A22) else WebColors.Accent,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                val rem = eu.openblue.transit.service.DepartureReminderReceiver.scheduleReminder(
+                                    context = context,
+                                    fromStop = lt.boardingStop,
+                                    toStop = lt.destinationStop,
+                                    lineName = lt.lines.firstOrNull() ?: "Poslední spoj",
+                                    departureHHMM = lt.departureTime,
+                                    leadMinutes = (lt.walkMinutes + 5).coerceAtLeast(10)
+                                )
+                                reminderSetAt = rem
+                            }
+                        ) {
+                            Text(
+                                text = reminderSetAt?.let { tr("Připomínka nastavena na $it", "Reminder set for $it") }
+                                    ?: tr("Připomenout odchod domů", "Remind me to leave"),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

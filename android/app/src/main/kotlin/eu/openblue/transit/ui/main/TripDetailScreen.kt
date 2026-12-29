@@ -505,6 +505,97 @@ fun TripDetailScreen(
                 .padding(horizontal = 12.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Alighting sleep alarm card (GPS wake-up 1.2 km before target stop) + Live Arrival Share ("Jedu za tebou")
+            var sharingLive by remember { mutableStateOf(false) }
+            val liveShareScope = rememberCoroutineScope()
+            val liveShareApi = remember { OpenTransitApi() }
+            Surface(
+                color = WebColors.Surface1,
+                border = BorderStroke(1.dp, WebColors.Border),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            painter = painterResource(CoolIcons.RadioTower),
+                            contentDescription = null,
+                            tint = Color(0xFF34D399),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = tr("Jedu za tebou (živý odkaz)", "Share live arrival"),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WebColors.TextPrimary
+                            )
+                            Text(
+                                text = tr("Pošli odkaz se živým příjezdem a zpožděním", "Send a web link with live ETA & delay"),
+                                fontSize = 11.5.sp,
+                                color = WebColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        color = Color(0xFF10B981),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.clickable(enabled = !sharingLive) {
+                            sharingLive = true
+                            liveShareScope.launch {
+                                val lineLbl = trip?.routeShortName?.ifBlank { trip.shortName } ?: "Spoj"
+                                val shareUrl = runCatching {
+                                    liveShareApi.createLiveShare(
+                                        country = "cz",
+                                        tripId = trip?.tripId ?: -1L,
+                                        date = baseDateStr,
+                                        line = lineLbl,
+                                        headsign = trip?.headsign ?: effectiveArrStop.name,
+                                        fromStop = effectiveDepStop.name,
+                                        toStop = effectiveArrStop.name,
+                                        departureTime = effectiveDepTime,
+                                        arrivalTime = effectiveArrTime
+                                    )
+                                }.getOrNull()
+                                sharingLive = false
+                                if (shareUrl != null) {
+                                    val shareText = "Jedu spojem $lineLbl (${effectiveDepStop.name} -> ${effectiveArrStop.name}, příjezd $effectiveArrTime). Sleduj můj živý příjezd: $shareUrl"
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareText)
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, "Sdílet živý příjezd"))
+                                }
+                            }
+                        }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                        ) {
+                            if (sharingLive) {
+                                CircularProgressIndicator(strokeWidth = 2.dp, color = Color(0xFF052E16), modifier = Modifier.size(13.dp))
+                            } else {
+                                Text(tr("Sdílet", "Share"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF052E16))
+                            }
+                        }
+                    }
+                }
+            }
+
             // Alighting sleep alarm card (GPS wake-up 1.2 km before target stop)
             val alarmState by AlightingAlarmController.state.collectAsState()
             val thisTripId = trip?.tripId ?: -1L

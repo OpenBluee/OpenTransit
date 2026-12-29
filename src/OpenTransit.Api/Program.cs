@@ -44,6 +44,7 @@ builder.Services.AddSingleton(new CustomLayoutStore(cacheDirPath));
 builder.Services.AddSingleton(new PlannedTripStore(cacheDirPath));
 builder.Services.AddSingleton(new TripReportStore(cacheDirPath));
 builder.Services.AddSingleton(new CommunityToiletStore(cacheDirPath));
+builder.Services.AddSingleton(new LiveShareStore(cacheDirPath));
 
 WebApplication app = builder.Build();
 
@@ -1193,6 +1194,262 @@ app.MapGet("/api/openwc/guess", async (
             merged.Add(g);
     }
     return Results.Ok(merged.OrderBy(t => t.DistanceMeters).ToList());
+});
+
+app.MapPost("/api/live-share", async (
+    HttpRequest    req,
+    LiveShareStore store
+) => {
+    using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body);
+    var r = doc.RootElement;
+    string country = r.TryGetProperty("country", out var co) ? (co.GetString() ?? "cz") : "cz";
+    long tripId = r.TryGetProperty("tripId", out var tid) ? tid.GetInt64() : -1;
+    string date = r.TryGetProperty("date", out var dt) ? (dt.GetString() ?? GetPragueNow().ToString("yyyy-MM-dd")) : GetPragueNow().ToString("yyyy-MM-dd");
+    string line = r.TryGetProperty("line", out var ln) ? (ln.GetString() ?? "Spoj") : "Spoj";
+    string headsign = r.TryGetProperty("headsign", out var hs) ? (hs.GetString() ?? "") : "";
+    string fromStop = r.TryGetProperty("fromStop", out var fs) ? (fs.GetString() ?? "") : "";
+    string toStop = r.TryGetProperty("toStop", out var ts) ? (ts.GetString() ?? "") : "";
+    string depTime = r.TryGetProperty("departureTime", out var dp) ? (dp.GetString() ?? "") : "";
+    string arrTime = r.TryGetProperty("arrivalTime", out var ar) ? (ar.GetString() ?? "") : "";
+
+    var rec = store.Create(country, tripId, date, line, headsign, fromStop, toStop, depTime, arrTime);
+    return Results.Ok(new {
+        code = rec.Code,
+        url = $"https://transit.open-blue.eu/live/{rec.Code}",
+        expiresAtUtc = rec.ExpiresAtUtc
+    });
+});
+
+app.MapGet("/api/live-share/{code}", (
+    string                   code,
+    LiveShareStore           store,
+    LiveDelayStore           liveDelays,
+    CountryTimetableRegistry reg
+) => {
+    var rec = store.Get(code);
+    if (rec is null) return Results.NotFound(new { error = "Sdílený spoj vypršel nebo neexistuje." });
+
+    LiveDelayReport? live = rec.TripId >= 0 ? liveDelays.TryGet(rec.Date, (uint)rec.TripId, rec.Country) : null;
+    int delayMin = live?.DelayMinutes ?? 0;
+    string eta = rec.ArrivalTime;
+    if (delayMin != 0 && rec.ArrivalTime.Contains(':')) {
+        var parts = rec.ArrivalTime.Split(':');
+        if (parts.Length >= 2 && int.TryParse(parts[0], out int hh) && int.TryParse(parts[1], out int mm)) {
+            int tot = ((hh * 60 + mm + delayMin) % 1440 + 1440) % 1440;
+            eta = $"{tot / 60:D2}:{tot % 60:D2}";
+        }
+    }
+
+    return Results.Ok(new {
+        code = rec.Code,
+        line = rec.Line,
+        headsign = rec.Headsign,
+        fromStop = rec.FromStop,
+        toStop = rec.ToStop,
+        departureTime = rec.DepartureTime,
+        arrivalTime = rec.ArrivalTime,
+        estimatedArrivalTime = eta,
+        liveDelayMinutes = live?.DelayMinutes,
+        liveDelayStopName = live?.StopName,
+        liveLatitude = live?.Latitude,
+        liveLongitude = live?.Longitude,
+        updatedAtUtc = DateTime.UtcNow
+    });
+});
+
+app.MapGet("/live/{code}", (string code) => {
+    string safeCode = System.Text.RegularExpressions.Regex.Replace(code, @"[^a-zA-Z0-9_-]", "");
+    string html = $$"""
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OpenTransit | Živý příjezd</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0F0F11; color:#F3F3F5; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:18px; box-sizing:border-box; }
+    .card { width:100%; max-width:440px; background:#161619; border:1px solid #2A2A31; border-radius:18px; padding:22px; box-shadow:0 20px 50px rgba(0,0,0,.45); }
+    .brand { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; font-size:13px; color:#A9A9B3; }
+    .live-dot { display:inline-flex; align-items:center; gap:6px; color:#34D399; font-weight:700; }
+    .dot { width:8px; height:8px; border-radius:50%; background:#00FF66; box-shadow:0 0 8px #00FF66; }
+    .line { display:inline-block; background:#0044FF; color:#fff; font-weight:800; font-size:18px; padding:6px 14px; border-radius:10px; margin-bottom:12px; }
+    .route { font-size:17px; font-weight:700; margin-bottom:16px; line-height:1.35; }
+    .eta-box { background:#1F1F24; border:1px solid #32323B; border-radius:14px; padding:16px; display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+    .eta-label { font-size:12px; color:#A9A9B3; margin-bottom:4px; }
+    .eta-time { font-size:32px; font-weight:900; letter-spacing:-0.02em; }
+    .badge { padding:6px 10px; border-radius:9px; font-size:13px; font-weight:800; }
+    .ok { background:#0E2A22; color:#34D399; border:1px solid #10B981; }
+    .warn { background:#3B240C; color:#FBBF24; border:1px solid #F59E0B; }
+    .late { background:#3F1219; color:#FCA5A5; border:1px solid #EF4444; }
+    .meta { font-size:12.5px; color:#A9A9B3; line-height:1.5; }
+    .foot { margin-top:16px; padding-top:12px; border-top:1px solid #2A2A31; font-size:11.5px; color:#7C7C87; display:flex; justify-content:space-between; }
+    a { color:#5C8DFF; text-decoration:none; font-weight:600; }
+  </style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="brand">
+      <span><strong>OpenTransit</strong> | Jedu za tebou</span>
+      <span class="live-dot"><span class="dot"></span>ŽIVĚ</span>
+    </div>
+    <div id="content">Načítám živou polohu a příjezd…</div>
+    <div class="foot">
+      <span id="upd">Automatická aktualizace každých 15 s</span>
+      <a href="https://transit.open-blue.eu">OpenTransit</a>
+    </div>
+  </div>
+  <script>
+    const code = "{{safeCode}}";
+    async function load() {
+      try {
+        const r = await fetch("/api/live-share/" + encodeURIComponent(code));
+        if (!r.ok) {
+          document.getElementById("content").innerHTML = "<p>Tento sdílený odkaz už vypršel nebo neexistuje.</p>";
+          return;
+        }
+        const d = await r.json();
+        const del = d.liveDelayMinutes;
+        let badgeCls = "ok", badgeTxt = "Včas";
+        if (del !== null && del !== undefined) {
+          if (del >= 5) { badgeCls = "late"; badgeTxt = "+" + del + " min"; }
+          else if (del >= 1) { badgeCls = "warn"; badgeTxt = "+" + del + " min"; }
+          else if (del < 0) { badgeCls = "ok"; badgeTxt = del + " min"; }
+        } else {
+          badgeTxt = "Dle JŘ";
+        }
+        const pos = d.liveDelayStopName ? ("Aktuálně u: <strong>" + d.liveDelayStopName + "</strong><br/>") : "";
+        document.getElementById("content").innerHTML = `
+          <div class="line">${d.line}</div>
+          <div class="route">${d.fromStop} → ${d.toStop}</div>
+          <div class="eta-box">
+            <div>
+              <div class="eta-label">Očekávaný příjezd (plán ${d.arrivalTime})</div>
+              <div class="eta-time">${d.estimatedArrivalTime || d.arrivalTime}</div>
+            </div>
+            <div class="badge ${badgeCls}">${badgeTxt}</div>
+          </div>
+          <div class="meta">
+            ${pos}Odjezd ze zastávky ${d.fromStop} v <strong>${d.departureTime}</strong>${d.headsign ? " (směr " + d.headsign + ")" : ""}.
+          </div>`;
+        document.getElementById("upd").textContent = "Aktualizováno " + new Date().toLocaleTimeString("cs-CZ", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+      } catch {
+        document.getElementById("upd").textContent = "Chyba připojení, zkouším znovu…";
+      }
+    }
+    load();
+    setInterval(load, 15000);
+  </script>
+</body>
+</html>
+""";
+    return Results.Content(html, "text/html; charset=utf-8");
+});
+
+app.MapGet("/api/last-trip-home", (
+    double?                  fromLat,
+    double?                  fromLon,
+    uint?                    fromStop,
+    uint                     toStop,
+    string?                  country,
+    CountryTimetableRegistry reg
+) => {
+    CountryDataset ds = reg.Get(country);
+    TimetableContext ctx = ds.Context;
+    MetadataContext? meta = ctx.Metadata;
+    if (meta is null) return Results.Problem("MetadataContext is not loaded.");
+
+    IReadOnlyList<uint> toStopIds = ds.StopIndex.ResolveStopIds(toStop);
+    if (toStopIds.Count == 0) return Results.NotFound(new { error = "Cílová zastávka Domov nebyla nalezena." });
+
+    List<uint> fromStopIds = [];
+    int walkMetersToStart = 0;
+    if (fromStop.HasValue) {
+        fromStopIds.AddRange(ds.StopIndex.ResolveStopIds(fromStop.Value));
+    } else if (fromLat.HasValue && fromLon.HasValue && (fromLat.Value != 0 || fromLon.Value != 0)) {
+        double lat = fromLat.Value, lon = fromLon.Value;
+        double latSpan = 1500.0 / 111_320.0;
+        double lonSpan = 1500.0 / (111_320.0 * Math.Cos(lat * Math.PI / 180.0));
+        var nearby = meta.Stops
+            .Where(s => (s.Latitude != 0 || s.Longitude != 0) && Math.Abs(s.Latitude - lat) <= latSpan && Math.Abs(s.Longitude - lon) <= lonSpan)
+            .Select(s => (Stop: s, Dist: SharedMobilityService.FastMeters(lat, lon, s.Latitude, s.Longitude)))
+            .Where(x => x.Dist <= 1500.0)
+            .OrderBy(x => x.Dist)
+            .Take(16)
+            .ToList();
+        if (nearby.Count > 0) {
+            walkMetersToStart = (int)Math.Round(nearby[0].Dist);
+            fromStopIds.AddRange(nearby.Select(x => x.Stop.Index));
+        }
+    }
+    if (fromStopIds.Count == 0) return Results.NotFound(new { error = "V okolí 1,5 km není žádná zastávka." });
+
+    DateTime now = GetPragueNow();
+    // Search forward until 02:30 next morning to find the LAST departure home
+    DateTime cutoff = now.Hour < 3 ? now.Date.AddHours(3) : now.Date.AddDays(1).AddHours(2).AddMinutes(30);
+    DateTime cursor = now;
+    var options = new OpenTransit.Core.RouteOptions(MaxWalkMinutes: 15, MinTransferMinutes: 2, MaxTransfers: 4);
+
+    List<JourneyLeg>? lastValid = null;
+    for (int step = 0; step < 30 && cursor < cutoff; step++) {
+        var legs = ds.Router.FindEarliestArrival(fromStopIds, toStopIds, cursor, options);
+        if (legs is null || legs.Count == 0) break;
+        var transitLegs = legs.Where(l => !l.IsTransfer).ToList();
+        if (transitLegs.Count == 0) break;
+
+        DateTime depDt = cursor.Date.AddMinutes(transitLegs[0].DepartureTime);
+        if (depDt > cutoff) break;
+
+        lastValid = transitLegs;
+        // Jump cursor forward (at least +20 min or after this departure) so we scan the whole evening fast
+        DateTime nextCursor = depDt.AddMinutes(20);
+        if (nextCursor <= cursor) nextCursor = cursor.AddMinutes(25);
+        cursor = nextCursor;
+    }
+
+    if (lastValid is null) return Results.NotFound(new { error = "Do 02:30 už bohužel nejede žádný spoj domů." });
+
+    // Refine right after lastValid's departure (+1 min steps up to +25 min) so we catch the EXACT last departure!
+    DateTime refineBase = now.Hour < 3 ? now.Date : now.Date;
+    DateTime refineCursor = refineBase.AddMinutes(lastValid[0].DepartureTime + 1);
+    for (int rStep = 0; rStep < 12 && refineCursor < cutoff; rStep++) {
+        var legs = ds.Router.FindEarliestArrival(fromStopIds, toStopIds, refineCursor, options);
+        if (legs is null || legs.Count == 0) break;
+        var tl = legs.Where(l => !l.IsTransfer).ToList();
+        if (tl.Count == 0) break;
+        DateTime depDt = refineCursor.Date.AddMinutes(tl[0].DepartureTime);
+        if (depDt > cutoff) break;
+        lastValid = tl;
+        refineCursor = depDt.AddMinutes(1);
+    }
+
+    StopMetadata boardStop = meta.GetStop(lastValid[0].DepartureStopId);
+    StopMetadata destStop  = meta.GetStop(lastValid[^1].ArrivalStopId);
+    if (fromLat.HasValue && fromLon.HasValue && (boardStop.Latitude != 0 || boardStop.Longitude != 0)) {
+        walkMetersToStart = (int)Math.Round(SharedMobilityService.FastMeters(fromLat.Value, fromLon.Value, boardStop.Latitude, boardStop.Longitude));
+    }
+    int walkMin = Math.Max(1, (int)Math.Ceiling(walkMetersToStart / 75.0));
+    int depMin = lastValid[0].DepartureTime;
+    int arrMin = lastValid[^1].ArrivalTime;
+    int leaveMin = ((depMin - walkMin - 3) % 1440 + 1440) % 1440;
+
+    List<string> lines = lastValid.Select(l => {
+        TripMetadata tm = meta.GetTrip(l.TripId);
+        return !string.IsNullOrWhiteSpace(tm.RouteShortName) ? tm.RouteShortName : tm.ShortName;
+    }).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+
+    return Results.Ok(new {
+        boardingStop = boardStop.Name,
+        destinationStop = destStop.Name,
+        departureTime = FormatMinutes((ushort)depMin),
+        arrivalTime = FormatMinutes((ushort)arrMin),
+        leaveByTime = FormatMinutes((ushort)leaveMin),
+        walkMeters = walkMetersToStart,
+        walkMinutes = walkMin,
+        durationMinutes = Math.Max(1, arrMin - depMin),
+        transfers = Math.Max(0, lastValid.Count - 1),
+        lines
+    });
 });
 
 app.MapGet("/api/navigate/plan", async (
