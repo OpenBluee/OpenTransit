@@ -564,14 +564,38 @@ private fun buildCarriageFloorplan(car: TrainCarriageInfo): CarriageFloorplanDat
 @Composable
 fun TrainCompositionCard(
     composition: TrainCompositionInfo,
+    initialCoachNumber: String? = null,
+    highlightedSeatNumber: String? = null,
     modifier: Modifier = Modifier
 ) {
     if (composition.cars.isEmpty()) return
     val isEn = LocalIsEnglish.current
-    var selectedIdx by remember(composition) { mutableIntStateOf(0) }
-    var selectedSeat by remember(composition, selectedIdx) { mutableStateOf<FloorSeat?>(null) }
-
+    val reservedCoachClean = initialCoachNumber?.trim()?.trimStart('0')?.ifBlank { "0" }
+    val reservedSeatInt = highlightedSeatNumber?.trim()?.filter { it.isDigit() }?.toIntOrNull()
+    val reservedCarIdx = remember(composition, reservedCoachClean) {
+        if (reservedCoachClean.isNullOrBlank()) -1
+        else {
+            val exact = composition.cars.indexOfFirst {
+                it.number.trim().trimStart('0').ifBlank { "0" }.equals(reservedCoachClean, ignoreCase = true)
+            }
+            if (exact >= 0) exact
+            else {
+                val asPos = reservedCoachClean.toIntOrNull()
+                if (asPos != null && asPos in 1..composition.cars.size) asPos - 1 else -1
+            }
+        }
+    }
+    var selectedIdx by remember(composition, reservedCarIdx) {
+        mutableIntStateOf(if (reservedCarIdx >= 0) reservedCarIdx else 0)
+    }
     val activeCar = composition.cars.getOrElse(selectedIdx) { composition.cars.first() }
+    val isReservedCarActive = reservedCarIdx >= 0 && selectedIdx == reservedCarIdx
+    val initialSeat = remember(activeCar, isReservedCarActive, reservedSeatInt) {
+        if (isReservedCarActive && reservedSeatInt != null) {
+            buildCarriageFloorplan(activeCar).seats.firstOrNull { it.num == reservedSeatInt }
+        } else null
+    }
+    var selectedSeat by remember(composition, selectedIdx, initialSeat) { mutableStateOf<FloorSeat?>(initialSeat) }
     val activeAccent = parseHexColor(activeCar.accent)
 
     Surface(
@@ -776,7 +800,7 @@ fun TrainCompositionCard(
                                             car.number,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = WebColors.TextPrimary,
+                                            color = if (idx == reservedCarIdx) Color(0xFF00FF66) else WebColors.TextPrimary,
                                             maxLines = 1
                                         )
                                         if (car.sector.isNotBlank()) {
@@ -842,6 +866,7 @@ fun TrainCompositionCard(
                             car = activeCar,
                             accentColor = activeAccent,
                             selectedSeat = selectedSeat,
+                            reservedSeatNum = if (isReservedCarActive) reservedSeatInt else null,
                             onSelectSeat = { selectedSeat = it },
                             scale = scale,
                             modifier = Modifier.size(width = canvasW, height = canvasH)
@@ -878,12 +903,17 @@ fun TrainCompositionCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Surface(color = WebColors.Accent, shape = RoundedCornerShape(5.dp)) {
+                        val isYourSeat = isReservedCarActive && reservedSeatInt != null && seat.num == reservedSeatInt
+                        Surface(
+                            color = if (isYourSeat) Color(0xFF00FF66) else WebColors.Accent,
+                            shape = RoundedCornerShape(5.dp)
+                        ) {
                             Text(
-                                text = tr("Místo ${seat.num}", "Seat ${seat.num}"),
+                                text = if (isYourSeat) tr("Tvoje místo ${seat.num}", "Your seat ${seat.num}")
+                                else tr("Místo ${seat.num}", "Seat ${seat.num}"),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = if (isYourSeat) Color.Black else Color.White,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -891,6 +921,28 @@ fun TrainCompositionCard(
                             text = details,
                             fontSize = 11.5.sp,
                             color = WebColors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                } else if (isReservedCarActive && !highlightedSeatNumber.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Surface(color = Color(0xFF00FF66), shape = RoundedCornerShape(5.dp)) {
+                            Text(
+                                text = tr("Vůz ${activeCar.number} | Místo $highlightedSeatNumber", "Car ${activeCar.number} | Seat $highlightedSeatNumber"),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.Black,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            tr("Tvůj rezervovaný vůz (orientační číslování)", "Your reserved coach (estimated numbering)"),
+                            fontSize = 11.5.sp,
+                            color = WebColors.TextSecondary,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -923,6 +975,7 @@ private fun RotatedWebCarriageFloorplan(
     car: TrainCarriageInfo,
     accentColor: Color,
     selectedSeat: FloorSeat?,
+    reservedSeatNum: Int? = null,
     onSelectSeat: (FloorSeat) -> Unit,
     scale: Float,
     modifier: Modifier = Modifier
@@ -1237,11 +1290,28 @@ private fun RotatedWebCarriageFloorplan(
         // Layer 6: Clickable seats at exact 90° CCW rotated positions (identical to Web CSS)
         for (seat in plan.seats) {
             val vb = rotRect(seat.x, seat.y, seat.w, seat.h)
+            val isReserved = reservedSeatNum != null && seat.num == reservedSeatNum
             val isSel = selectedSeat?.num == seat.num
-            val cushionBg = if (isSel) Color(0xFF0099FF) else Color(0xFF252B37)
-            val cushionBorder = if (isSel) Color(0xFF7DD3FC) else Color(0xFF434D61)
-            val backrestCol = if (isSel) Color(0xFFE0F2FE) else Color(0xFF5C6882)
-            val numCol = if (isSel) Color.White else Color(0xFFCBD5E1)
+            val cushionBg = when {
+                isReserved -> Color(0xFF00FF66)
+                isSel -> Color(0xFF0099FF)
+                else -> Color(0xFF252B37)
+            }
+            val cushionBorder = when {
+                isReserved -> Color.White
+                isSel -> Color(0xFF7DD3FC)
+                else -> Color(0xFF434D61)
+            }
+            val backrestCol = when {
+                isReserved -> Color(0xFF065F46)
+                isSel -> Color(0xFFE0F2FE)
+                else -> Color(0xFF5C6882)
+            }
+            val numCol = when {
+                isReserved -> Color.Black
+                isSel -> Color.White
+                else -> Color(0xFFCBD5E1)
+            }
             val seatShape = RoundedCornerShape((4f * scale).dp)
 
             Box(
@@ -1251,7 +1321,7 @@ private fun RotatedWebCarriageFloorplan(
                     .clip(seatShape)
                     .background(cushionBg)
                     .border(
-                        width = (if (isSel) 1.5f else 1f).dp,
+                        width = (if (isReserved || isSel) 1.6f else 1f).dp,
                         color = cushionBorder,
                         shape = seatShape
                     )

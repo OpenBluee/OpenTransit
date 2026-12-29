@@ -38,11 +38,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import eu.openblue.transit.data.CustomVehicleLayout
+import eu.openblue.transit.data.OpenTransitApi
 import eu.openblue.transit.data.ParsedTicketData
 import eu.openblue.transit.data.StoredTicket
 import eu.openblue.transit.data.TicketCarrier
 import eu.openblue.transit.data.TicketParser
 import eu.openblue.transit.data.TicketWalletStore
+import eu.openblue.transit.data.TrainCompositionInfo
 import eu.openblue.transit.ui.theme.CoolIcons
 import eu.openblue.transit.ui.theme.WebColors
 import eu.openblue.transit.ui.theme.tr
@@ -427,34 +430,56 @@ private fun TicketPassCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(color = accent, shape = RoundedCornerShape(7.dp)) {
-                            Text(
-                                ticket.carrier.label(isEn),
-                                color = Color(ticket.carrier.fgHex),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                        if (ticket.hasDecodedBarcode) {
-                            Surface(color = Color(0xFF00FF66), shape = RoundedCornerShape(6.dp)) {
-                                Icon(
-                                    painter = painterResource(CoolIcons.QrCode),
-                                    contentDescription = ticket.barcodeFormat.ifBlank { "QR" },
-                                    tint = Color.Black,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).size(14.dp)
+                        Surface(
+                            color = accent,
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.height(26.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 9.dp)
+                            ) {
+                                Text(
+                                    ticket.carrier.label(isEn),
+                                    color = Color(ticket.carrier.fgHex),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
+                        if (ticket.hasDecodedBarcode) {
+                            Surface(
+                                color = Color(0xFF00FF66),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(
+                                        painter = painterResource(CoolIcons.QrCode),
+                                        contentDescription = ticket.barcodeFormat.ifBlank { "QR" },
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
                         if (ticket.trainOrLine.isNotBlank()) {
-                            Surface(color = WebColors.Surface3, shape = RoundedCornerShape(6.dp)) {
-                                Text(
-                                    ticket.trainOrLine,
-                                    color = WebColors.TextPrimary,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
+                            Surface(
+                                color = WebColors.Surface3,
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.height(26.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                ) {
+                                    Text(
+                                        ticket.trainOrLine,
+                                        color = WebColors.TextPrimary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
@@ -878,11 +903,47 @@ private fun TicketPassViewerDialog(
     var scale by remember(ticket.id, showOriginal) { mutableFloatStateOf(1f) }
     var offset by remember(ticket.id, showOriginal) { mutableStateOf(Offset.Zero) }
 
+    // Parse coach & seat numbers from ticket.coachSeat (e.g. "Vůz 5, Místo 94", "5/94", "Car 368, Seat 25")
+    val (reservedCoach, reservedSeat) = remember(ticket.coachSeat) {
+        extractCoachAndSeat(ticket.coachSeat)
+    }
+    var loadingComposition by remember(ticket.id) { mutableStateOf(false) }
+    var ticketComposition by remember(ticket.id) { mutableStateOf<TrainCompositionInfo?>(null) }
+    var ticketCustomLayout by remember(ticket.id) { mutableStateOf<CustomVehicleLayout?>(null) }
+
     LaunchedEffect(ticket.id) {
         if (ticket.hasDecodedBarcode) {
             barcodeBmp = withContext(Dispatchers.Default) {
                 TicketParser.generateBarcodeBitmap(ticket.barcodeFormat, ticket.barcodeText, ticket.barcodeRawB64, 760)
             }
+        }
+    }
+
+    LaunchedEffect(ticket.id, ticket.trainOrLine, ticket.coachSeat) {
+        if (ticket.trainOrLine.isNotBlank() && (reservedCoach != null || reservedSeat != null)) {
+            loadingComposition = true
+            val fetched = withContext(Dispatchers.IO) {
+                runCatching {
+                    val api = OpenTransitApi()
+                    val cleanQuery = ticket.trainOrLine
+                        .replace(Regex("""(?i)^vlak\s+"""), "")
+                        .trim()
+                    val isoDate = Regex("""^(\d{1,2})\.(\d{1,2})\.(20\d{2})$""").find(ticket.travelDate)?.let { m ->
+                        "${m.groupValues[3]}-${m.groupValues[2].padStart(2, '0')}-${m.groupValues[1].padStart(2, '0')}"
+                    }
+                    var trips = api.searchTrips(cleanQuery, date = isoDate, country = "cz", limit = 10)
+                    if (trips.isEmpty() && isoDate != null) {
+                        trips = api.searchTrips(cleanQuery, date = null, country = "cz", limit = 10)
+                    }
+                    val best = trips.firstOrNull { it.routeType == 2 } ?: trips.firstOrNull()
+                    if (best != null && best.tripId >= 0L) {
+                        api.getTripInfo(best.tripId)
+                    } else null
+                }.getOrNull()
+            }
+            ticketComposition = fetched?.composition
+            ticketCustomLayout = fetched?.customLayout
+            loadingComposition = false
         }
     }
 
@@ -1153,6 +1214,44 @@ private fun TicketPassViewerDialog(
                             }
                         }
                     }
+
+                    // Carriage plan with reserved coach & seat highlighted right under the ticket
+                    if (loadingComposition) {
+                        Surface(
+                            color = WebColors.Surface1,
+                            border = BorderStroke(1.dp, WebColors.Border),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = WebColors.Accent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    tr("Načítám plánek vozu pro tvoji rezervaci…", "Loading carriage plan for your reservation…"),
+                                    fontSize = 12.5.sp,
+                                    color = WebColors.TextSecondary
+                                )
+                            }
+                        }
+                    } else {
+                        ticketCustomLayout?.let { cl ->
+                            CustomLayoutCard(layout = cl)
+                        }
+                        ticketComposition?.let { comp ->
+                            TrainCompositionCard(
+                                composition = comp,
+                                initialCoachNumber = reservedCoach,
+                                highlightedSeatNumber = reservedSeat
+                            )
+                        }
+                    }
                 }
             } else {
                 // Original PDF / image fallback viewer with pinch-to-zoom
@@ -1212,4 +1311,13 @@ private fun PassField(label: String, value: String, modifier: Modifier = Modifie
         Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextTertiary)
         Text(value, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
     }
+}
+
+private fun extractCoachAndSeat(raw: String): Pair<String?, String?> {
+    if (raw.isBlank()) return null to null
+    val slash = Regex("""\b(\d{1,3})/(\d{1,3}[A-F]?)\b""").find(raw)
+    if (slash != null) return slash.groupValues[1] to slash.groupValues[2]
+    val coach = Regex("""(?i)(?:vůz|vuz|vozu|car|coach|wagen)\s*(?:č\.?\s*)?(\d{1,3})""").find(raw)?.groupValues?.getOrNull(1)
+    val seat = Regex("""(?i)(?:místo|misto|sedadlo|seat|platz)\s*(?:č\.?\s*)?(\d{1,3}[A-F]?)""").find(raw)?.groupValues?.getOrNull(1)
+    return coach to seat
 }
