@@ -72,6 +72,7 @@ internal fun TicketsScreen(
     LaunchedEffect(Unit) { TicketWalletStore.ensureLoaded(context) }
 
     var isParsing by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf<String?>(null) }
     var stagedImport by remember { mutableStateOf<StagedImport?>(null) }
     var activeCarrierFilter by remember { mutableStateOf<TicketCarrier?>(null) }
     var viewingTicket by remember { mutableStateOf<StoredTicket?>(null) }
@@ -81,14 +82,17 @@ internal fun TicketsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             isParsing = true
+            importError = null
             scope.launch {
                 val (rawName, _) = TicketWalletStore.resolveDisplayName(context, uri)
                 val result = withContext(Dispatchers.IO) {
-                    TicketWalletStore.stageAndParse(context, uri)
+                    runCatching { TicketWalletStore.stageAndParse(context, uri) }.getOrNull()
                 }
                 isParsing = false
                 if (result != null) {
                     stagedImport = StagedImport(result.first, result.second, rawName, result.third)
+                } else {
+                    importError = if (isEn) "Could not read selected file ($rawName)." else "Nepodařilo se načíst vybraný soubor ($rawName)."
                 }
             }
         }
@@ -151,6 +155,28 @@ internal fun TicketsScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
+                        }
+                    }
+                }
+            }
+
+            importError?.let { err ->
+                item {
+                    Surface(
+                        color = Color(0x22FF002B),
+                        border = BorderStroke(1.dp, Color(0xFFFF002B)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(err, fontSize = 12.5.sp, color = WebColors.TextPrimary, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { importError = null }, modifier = Modifier.size(26.dp)) {
+                                Icon(painter = painterResource(CoolIcons.Close), contentDescription = null, tint = WebColors.TextSecondary, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }

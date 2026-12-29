@@ -162,8 +162,13 @@ object TicketWalletStore {
             return null
         }
 
-        val parsed = TicketParser.parseFile(context, tempFile, rawName, isPdf)
-        val mime = if (isPdf) "application/pdf" else resolvedMime.ifBlank { "image/*" }
+        val header = ByteArray(4)
+        val isPdfByMagic = runCatching {
+            tempFile.inputStream().use { it.read(header) == 4 && header[0] == '%'.code.toByte() && header[1] == 'P'.code.toByte() && header[2] == 'D'.code.toByte() && header[3] == 'F'.code.toByte() }
+        }.getOrDefault(false)
+        val finalIsPdf = isPdf || isPdfByMagic
+        val parsed = TicketParser.parseFile(context, tempFile, rawName, finalIsPdf)
+        val mime = if (finalIsPdf) "application/pdf" else resolvedMime.ifBlank { "image/*" }
         return Triple(tempFile, mime, parsed)
     }
 

@@ -95,9 +95,9 @@ object TicketParser {
         var trainOrLine = uicParsed?.trainOrLine.orEmpty()
         var coachSeat = uicParsed?.coachSeat.orEmpty()
         var ticketClass = uicParsed?.ticketClass.orEmpty()
-        val direction = uicParsed?.direction.orEmpty()
-        val price = uicParsed?.price.orEmpty()
-        val passengers = uicParsed?.passengers.orEmpty()
+        var direction = uicParsed?.direction.orEmpty()
+        var price = uicParsed?.price.orEmpty()
+        var passengers = uicParsed?.passengers.orEmpty()
         val viaRoute = uicParsed?.viaRoute.orEmpty()
         val distanceKm = uicParsed?.distanceKm.orEmpty()
         var ticketCode = uicParsed?.ticketCode.orEmpty()
@@ -127,6 +127,8 @@ object TicketParser {
             if (trainOrLine.isBlank()) trainOrLine = rj.trainOrLine
             if (coachSeat.isBlank()) coachSeat = rj.coachSeat
             if (ticketClass.isBlank()) ticketClass = rj.ticketClass
+            if (price.isBlank()) price = rj.price
+            if (passengers.isBlank()) passengers = rj.passengers
             if (ticketCode.isBlank()) ticketCode = rj.ticketCode
             if (passengerName.isBlank()) passengerName = rj.passengerName
         }
@@ -815,25 +817,123 @@ object TicketParser {
         )
     }
 
+    private fun parseAmPmOr24Time(raw: String): String? {
+        val m12 = Regex("""^(\d{1,2}):(\d{2})\s*([AP]M)$""", RegexOption.IGNORE_CASE).find(raw.trim())
+        if (m12 != null) {
+            var h = m12.groupValues[1].toIntOrNull() ?: return null
+            val min = m12.groupValues[2].toIntOrNull() ?: return null
+            val ampm = m12.groupValues[3].uppercase()
+            if (ampm == "PM" && h < 12) h += 12
+            if (ampm == "AM" && h == 12) h = 0
+            return "%02d:%02d".format(h, min)
+        }
+        val m24 = Regex("""^([01]?\d|2[0-3]):([0-5]\d)$""").find(raw.trim())
+        if (m24 != null) {
+            return "%02d:%02d".format(m24.groupValues[1].toInt(), m24.groupValues[2].toInt())
+        }
+        return null
+    }
+
     private fun parseRegioJetText(qrText: String, pdfText: String): ParsedTicketData {
-        val all = "$qrText\n$pdfText"
+        val cleanPdf = pdfText.replace('\u00A0', ' ')
+        val lines = cleanPdf.lines().map { it.trim() }.filter { it.isNotBlank() }
+        val all = "$qrText\n$cleanPdf"
+
         var code = ""
         if (qrText.trim().matches(Regex("""^\d{8,12}$"""))) {
             code = qrText.trim()
         } else {
             Regex("""\b(\d{10})\b""").find(all)?.let { code = it.groupValues[1] }
         }
+
         var cls = ""
-        Regex("""(?i)\b(Low cost|Standard|Relax|Business|Astra)\b""").find(all)?.let { cls = it.groupValues[1] }
+        Regex("""(?i)\b(Low cost|Standard|Relax|Business|Astra)\b""").find(all)?.let { m ->
+            cls = m.groupValues[1].lowercase().replaceFirstChar { it.uppercase() }
+        }
+
         var line = ""
-        Regex("""\b(RJ\s?\d{3,4})\b""").find(all)?.let { line = it.groupValues[1] }
-        val (from, to) = extractRoutePair(pdfText)
+        Regex("""\b(RJ\s?\d{3,4})\b""").find(all)?.let { line = it.value.replace(Regex("""\s+"""), " ").trim() }
+
+        var price = ""
+        Regex("""\b(\d+(?:[.,]\d{1,2})?)\s*(CZK|Kč|EUR|€)\b""", RegexOption.IGNORE_CASE).find(cleanPdf)?.let { m ->
+            val unit = if (m.groupValues[2].equals("CZK", ignoreCase = true)) "Kč" else m.groupValues[2]
+            price = "${m.groupValues[1]} $unit"
+        }
+
+        // Coach/Seat in RegioJet PDF is printed as e.g. "5/94" on its own line
+        var coachSeat = ""
+        lines.firstOrNull { it.matches(Regex("""^\d{1,2}/\d{1,3}[A-F]?$""")) }?.let { cs ->
+            val parts = cs.split('/')
+            coachSeat = "Vůz ${parts[0]}, Místo ${parts[1]}"
+        }
+
+        // Passengers line (e.g. "1 (Youth 13-17 years)" or "1 (Mládež 13-17 let)")
+        var passengers = ""
+        lines.firstOrNull { it.matches(Regex("""^\d+\s*\(.+\)$""")) }?.let { passengers = it }
+
+        // Date + From/To + Departure/Arrival from the Route table lines
+        var travelDate = ""
+        var fromStation = ""
+        var toStation = ""
+        var depTime = ""
+        var arrTime = ""
+
+        val dateIdx = lines.indexOfFirst { l ->
+            Regex("""\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b""").containsMatchIn(l) ||
+            Regex("""\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{2,4})\b""").containsMatchIn(l)
+        }
+        if (dateIdx >= 0) {
+            val dl = lines[dateIdx]
+            Regex("""\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b""").find(dl)?.let { m ->
+                val mm = m.groupValues[1].padStart(2, '0')
+                val dd = m.groupValues[2].padStart(2, '0')
+                val yy = m.groupValues[3].let { if (it.length == 2) "20$it" else it }
+                travelDate = "$dd.$mm.$yy"
+            } ?: Regex("""\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{2,4})\b""").find(dl)?.let { m ->
+                val dd = m.groupValues[1].padStart(2, '0')
+                val mm = m.groupValues[2].padStart(2, '0')
+                val yy = m.groupValues[3].let { if (it.length == 2) "20$it" else it }
+                travelDate = "$dd.$mm.$yy"
+            }
+
+            // Scan the next few lines after the date for From, DepTime, (Connection), To, ArrTime
+            val stopRegex = Regex("""^(?!Price:|Cena:|Fare:|Tarif:|Cancellation|Storno|Rebook|Operators|Dopravci)(?!.*\b(?:CZK|Kč|EUR)\b).+$""", RegexOption.IGNORE_CASE)
+            for (k in (dateIdx + 1) until minOf(dateIdx + 9, lines.size)) {
+                val cur = lines[k]
+                if (cur.startsWith("Price:", ignoreCase = true) || cur.startsWith("Cena:", ignoreCase = true)) break
+                val parsedT = parseAmPmOr24Time(cur)
+                if (parsedT != null) {
+                    if (depTime.isBlank()) depTime = parsedT
+                    else if (arrTime.isBlank()) arrTime = parsedT
+                    continue
+                }
+                if ("→" in cur || "->" in cur || "(RJ" in cur) continue
+                if (cur.matches(Regex("""^\d{1,2}[A-Z]?$"""))) continue // platform number
+                if (stopRegex.matches(cur) && cur.length in 2..45 && cur.any { it.isLetter() }) {
+                    if (fromStation.isBlank()) fromStation = cur
+                    else if (toStation.isBlank()) toStation = cur
+                }
+            }
+        }
+
+        if (fromStation.isBlank() && toStation.isBlank()) {
+            val (f, t) = extractRoutePair(cleanPdf)
+            fromStation = f
+            toStation = t
+        }
+
         return ParsedTicketData(
             carrier = TicketCarrier.REGIOJET,
-            fromStation = from,
-            toStation = to,
+            fromStation = fromStation,
+            toStation = toStation,
+            travelDate = travelDate,
+            departureTime = depTime,
+            arrivalTime = arrTime,
             trainOrLine = line,
+            coachSeat = coachSeat,
             ticketClass = cls,
+            price = price,
+            passengers = passengers,
             ticketCode = code
         )
     }
@@ -850,26 +950,20 @@ object TicketParser {
     }
 
     /**
-     * Lightweight pure-Kotlin PDF text extractor (inflates FlateDecode streams and reads Tj/TJ string literals).
+     * Lightweight pure-Kotlin PDF text extractor:
+     * inflates FlateDecode streams, builds ToUnicode CMap tables (beginbfrange / beginbfchar),
+     * and decodes both plain ASCII (...) and 2-byte CID-mapped (...) / <HEX> text operators.
      */
     private fun extractPdfText(file: File): String {
         return runCatching {
             val raw = file.readBytes()
             val latin = String(raw, StandardCharsets.ISO_8859_1)
-            val sb = StringBuilder()
 
-            fun collectTextOps(content: String) {
-                Regex("""\(([^()\\]{2,120})\)""").findAll(content).forEach { m ->
-                    val s = m.groupValues[1].trim()
-                    if (s.length >= 2 && s.any { it.isLetterOrDigit() }) {
-                        sb.append(s).append('\n')
-                    }
-                }
-            }
-
-            // Decompress FlateDecode streams
+            // Pass 1: inflate all FlateDecode streams and collect ToUnicode CMaps + BT content streams
+            val gidToChar = HashMap<Int, Char>(256)
+            val btStreams = mutableListOf<String>()
             var idx = 0
-            while (idx < latin.length && sb.length < 16000) {
+            while (idx < latin.length) {
                 val streamStart = latin.indexOf("stream", idx)
                 if (streamStart < 0) break
                 val endStream = latin.indexOf("endstream", streamStart + 6)
@@ -887,7 +981,7 @@ object TicketParser {
                         val out = ByteArrayOutputStream()
                         val buf = ByteArray(4096)
                         var total = 0
-                        while (!inf.finished() && total < 200_000) {
+                        while (!inf.finished() && total < 250_000) {
                             val n = inf.inflate(buf)
                             if (n <= 0) break
                             out.write(buf, 0, n)
@@ -898,13 +992,119 @@ object TicketParser {
                     }.getOrNull()
 
                     if (inflated != null && inflated.isNotEmpty()) {
-                        val s = String(inflated, StandardCharsets.UTF_8)
+                        val s = String(inflated, StandardCharsets.ISO_8859_1)
+                        if ("beginbfrange" in s || "beginbfchar" in s) {
+                            Regex("""<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>""").findAll(s).forEach { m ->
+                                val st = m.groupValues[1].toIntOrNull(16) ?: return@forEach
+                                val en = m.groupValues[2].toIntOrNull(16) ?: return@forEach
+                                val dst = m.groupValues[3].toIntOrNull(16) ?: return@forEach
+                                if (en - st in 0..512) {
+                                    for (g in st..en) gidToChar[g] = (dst + (g - st)).toChar()
+                                }
+                            }
+                            Regex("""beginbfchar(.*?)endbfchar""", RegexOption.DOT_MATCHES_ALL).findAll(s).forEach { blk ->
+                                Regex("""<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>""").findAll(blk.groupValues[1]).forEach { m ->
+                                    val g = m.groupValues[1].toIntOrNull(16) ?: return@forEach
+                                    val u = m.groupValues[2].toIntOrNull(16) ?: return@forEach
+                                    gidToChar[g] = u.toChar()
+                                }
+                            }
+                        }
                         if ("BT" in s && ("Tj" in s || "TJ" in s)) {
-                            collectTextOps(s)
+                            btStreams.add(s)
                         }
                     }
                 }
                 idx = endStream + 9
+            }
+
+            fun unescapePdfLiteral(lit: String): ByteArray {
+                val out = ByteArrayOutputStream(lit.length)
+                var i = 0
+                while (i < lit.length) {
+                    val ch = lit[i]
+                    if (ch == '\\' && i + 1 < lit.length) {
+                        when (val nx = lit[i + 1]) {
+                            'n' -> { out.write(10); i += 2 }
+                            'r' -> { out.write(13); i += 2 }
+                            't' -> { out.write(9); i += 2 }
+                            'b' -> { out.write(8); i += 2 }
+                            'f' -> { out.write(12); i += 2 }
+                            '(', ')', '\\' -> { out.write(nx.code); i += 2 }
+                            in '0'..'7' -> {
+                                var oct = nx.toString()
+                                var j = i + 2
+                                while (j < lit.length && oct.length < 3 && lit[j] in '0'..'7') {
+                                    oct += lit[j]; j++
+                                }
+                                out.write(oct.toInt(8) and 0xFF)
+                                i = j
+                            }
+                            else -> { out.write(nx.code); i += 2 }
+                        }
+                    } else {
+                        out.write(ch.code and 0xFF)
+                        i++
+                    }
+                }
+                return out.toByteArray()
+            }
+
+            val sb = StringBuilder()
+            for (content in btStreams) {
+                var i = 0
+                val n = content.length
+                while (i < n && sb.length < 24000) {
+                    if (content[i] == '(') {
+                        var depth = 1
+                        var j = i + 1
+                        while (j < n && depth > 0) {
+                            if (content[j] == '\\') { j += 2; continue }
+                            if (content[j] == '(') depth++
+                            else if (content[j] == ')') depth--
+                            j++
+                        }
+                        val lit = content.substring(i + 1, (j - 1).coerceAtLeast(i + 1))
+                        val bs = unescapePdfLiteral(lit)
+                        var appended = false
+                        if (gidToChar.isNotEmpty() && bs.size >= 2 && bs.size % 2 == 0) {
+                            val mapped = StringBuilder(bs.size / 2)
+                            for (k in 0 until bs.size step 2) {
+                                val gid = ((bs[k].toInt() and 0xFF) shl 8) or (bs[k + 1].toInt() and 0xFF)
+                                gidToChar[gid]?.let { mapped.append(it) }
+                            }
+                            if (mapped.length >= bs.size / 4) {
+                                val clean = mapped.toString().replace('\u00A0', ' ').trim()
+                                if (clean.isNotBlank()) sb.append(clean).append('\n')
+                                appended = true
+                            }
+                        }
+                        if (!appended) {
+                            val txt = String(bs, StandardCharsets.UTF_8).replace('\u00A0', ' ').trim()
+                            if (txt.length >= 2 && txt.any { it.isLetterOrDigit() }) {
+                                sb.append(txt).append('\n')
+                            }
+                        }
+                        i = j
+                    } else if (content[i] == '<' && i + 1 < n && content[i + 1] != '<') {
+                        val j = content.indexOf('>', i + 1)
+                        if (j > i) {
+                            val hx = content.substring(i + 1, j).filter { !it.isWhitespace() }
+                            if (gidToChar.isNotEmpty() && hx.length >= 4 && hx.length % 4 == 0 && hx.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                                val mapped = StringBuilder(hx.length / 4)
+                                for (k in 0 until hx.length step 4) {
+                                    val gid = hx.substring(k, k + 4).toInt(16)
+                                    gidToChar[gid]?.let { mapped.append(it) }
+                                }
+                                val clean = mapped.toString().replace('\u00A0', ' ').trim()
+                                if (clean.isNotBlank()) sb.append(clean).append('\n')
+                            }
+                            i = j + 1
+                        } else i++
+                    } else {
+                        i++
+                    }
+                }
             }
             sb.toString()
         }.getOrDefault("")
