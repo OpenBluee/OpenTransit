@@ -1506,30 +1506,81 @@ private fun ExactSvgCarriageFloorplan(
             drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + 2f * s, marginY + 40f * s), Offset(marginX + 2f * s, marginY + hullH - 40f * s), 2f * s)
             drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + hullW - 2f * s, marginY + 40f * s), Offset(marginX + hullW - 2f * s, marginY + hullH - 40f * s), 2f * s)
 
-            // Exact facilities (tables, WCs, racks) from SVG
+            // Exact facilities (zones, tables, WCs, service rooms, racks, boarding doors) from SVG
+            val doorDash = PathEffect.dashPathEffect(floatArrayOf(4f * s, 3f * s), 0f)
+            // First draw background zones (quiet, kids, luggage_zone, service, wc, rack)
             for (f in plan.facilities) {
                 val tl = Offset(f.x * s, f.y * s)
                 val sz = Size(f.w * s, f.h * s)
                 when (f.type) {
-                    "table" -> {
-                        drawRoundRect(Color(0xFF3E3125), tl, sz, CornerRadius(3f * s, 3f * s))
-                        drawRoundRect(Color(0xFF785A3D), tl, sz, CornerRadius(3f * s, 3f * s), style = Stroke(1f * s))
+                    "quiet" -> {
+                        drawRoundRect(Color(0x1FFACC15), tl, sz, CornerRadius(4f * s, 4f * s))
+                        drawRoundRect(Color(0x66FACC15), tl, sz, CornerRadius(4f * s, 4f * s), style = Stroke(1f * s))
+                    }
+                    "kids" -> {
+                        drawRoundRect(Color(0x24FB923C), tl, sz, CornerRadius(4f * s, 4f * s))
+                        drawRoundRect(Color(0x80FB923C), tl, sz, CornerRadius(4f * s, 4f * s), style = Stroke(1.2f * s))
+                    }
+                    "luggage_zone" -> {
+                        drawRoundRect(Color(0xFF1F242E), tl, sz, CornerRadius(4f * s, 4f * s))
+                        drawRoundRect(Color(0xFF3E4656), tl, sz, CornerRadius(4f * s, 4f * s), style = Stroke(1f * s, pathEffect = doorDash))
+                    }
+                    "service" -> {
+                        drawRoundRect(Color(0xFF131D30), tl, sz, CornerRadius(4f * s, 4f * s))
+                        drawRoundRect(Color(0xFF2B3C59), tl, sz, CornerRadius(4f * s, 4f * s), style = Stroke(1f * s))
                     }
                     "wc" -> {
                         drawRoundRect(Color(0xFF1E293B), tl, sz, CornerRadius(5f * s, 5f * s))
-                        drawRoundRect(Color(0xFF475569), tl, sz, CornerRadius(5f * s, 5f * s), style = Stroke(1f * s))
+                        drawRoundRect(Color(0xFF475569), tl, sz, CornerRadius(5f * s, 5f * s), style = Stroke(1.2f * s))
                     }
                     "rack" -> {
                         drawRoundRect(Color(0xFF162724), tl, sz, CornerRadius(5f * s, 5f * s))
-                        drawRoundRect(Color(0xFF34D399).copy(alpha = 0.55f), tl, sz, CornerRadius(5f * s, 5f * s), style = Stroke(1f * s))
+                        drawRoundRect(Color(0xFF34D399).copy(alpha = 0.6f), tl, sz, CornerRadius(5f * s, 5f * s), style = Stroke(1.1f * s))
+                    }
+                    "wheelchair" -> {
+                        drawRoundRect(Color(0x1E38BDF8), tl, sz, CornerRadius(4f * s, 4f * s))
+                        drawRoundRect(Color(0x8038BDF8), tl, sz, CornerRadius(4f * s, 4f * s), style = Stroke(1.1f * s))
+                    }
+                    "door_step" -> {
+                        // Boarding door track on left/right wall
+                        val isLeft = (f.x + f.w / 2f) < plan.viewW / 2f
+                        val wallX = if (isLeft) marginX else (marginX + hullW)
+                        drawLine(Color(0xFF008CFF), Offset(wallX, f.y * s), Offset(wallX, (f.y + f.h) * s), 2.8f * s, pathEffect = doorDash)
                     }
                 }
             }
+            // Draw tables on top of zone fills
+            for (f in plan.facilities) {
+                if (f.type == "table") {
+                    val tl = Offset(f.x * s, f.y * s)
+                    val sz = Size(f.w * s, f.h * s)
+                    drawRoundRect(Color(0xFF4B3726), tl, sz, CornerRadius(3f * s, 3f * s))
+                    drawRoundRect(Color(0xFF8B6745), tl, sz, CornerRadius(3f * s, 3f * s), style = Stroke(1f * s))
+                }
+            }
+            // Draw compartment & section dividers (solid walls + dashed interior doors)
+            for (dv in plan.dividers) {
+                drawLine(
+                    color = if (dv.dashed) Color(0xFF64748B) else Color(0xFF4B5568),
+                    start = Offset(dv.x1 * s, dv.y1 * s),
+                    end = Offset(dv.x2 * s, dv.y2 * s),
+                    strokeWidth = (if (dv.dashed) 1.3f else 1.5f) * s,
+                    pathEffect = if (dv.dashed) doorDash else null
+                )
+            }
         }
 
-        // Facility icons (WC & bike/luggage rack)
+        // Facility & zone icons (WC, rack, quiet, kids, wheelchair)
         for (f in plan.facilities) {
-            if (f.type == "wc" || f.type == "rack") {
+            val iconSpec = when (f.type) {
+                "wc" -> CoolIcons.Toilet to Color(0xFF94A3B8)
+                "rack" -> CoolIcons.Briefcase to Color(0xFF34D399)
+                "quiet" -> CoolIcons.VolumeOff to Color(0xFFFACC15)
+                "kids" -> CoolIcons.Baby to Color(0xFFFB923C)
+                "wheelchair" -> CoolIcons.Wheelchair to Color(0xFF38BDF8)
+                else -> null
+            }
+            if (iconSpec != null) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1537,10 +1588,10 @@ private fun ExactSvgCarriageFloorplan(
                         .size(width = (f.w * scale).dp, height = (f.h * scale).dp)
                 ) {
                     Icon(
-                        painter = painterResource(if (f.type == "wc") CoolIcons.Toilet else CoolIcons.Briefcase),
+                        painter = painterResource(iconSpec.first),
                         contentDescription = null,
-                        tint = if (f.type == "wc") Color(0xFF94A3B8) else Color(0xFF34D399),
-                        modifier = Modifier.size((minOf(f.w, f.h) * 0.42f * scale).coerceIn(11f, 20f).dp)
+                        tint = iconSpec.second,
+                        modifier = Modifier.size((minOf(f.w, f.h) * 0.36f * scale).coerceIn(11f, 22f).dp)
                     )
                 }
             }

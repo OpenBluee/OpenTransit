@@ -581,12 +581,26 @@ class OpenTransitApi(
                                 )
                             }.filter { it.type.isNotBlank() }
                         } else emptyList()
+                        val dArr = epObj.optJSONArray("dividers")
+                        val divs = if (dArr != null) {
+                            List(dArr.length()) { j ->
+                                val dv = dArr.getJSONObject(j)
+                                ExactDividerLine(
+                                    x1 = dv.optDouble("x1", 0.0).toFloat(),
+                                    y1 = dv.optDouble("y1", 0.0).toFloat(),
+                                    x2 = dv.optDouble("x2", 0.0).toFloat(),
+                                    y2 = dv.optDouble("y2", 0.0).toFloat(),
+                                    dashed = dv.optBoolean("dashed", false)
+                                )
+                            }
+                        } else emptyList()
                         if (seats.isNotEmpty()) {
                             ExactCoachPlan(
                                 viewW = epObj.optDouble("viewW", 186.0).toFloat(),
                                 viewH = epObj.optDouble("viewH", 1325.0).toFloat(),
                                 seats = seats,
-                                facilities = facs
+                                facilities = facs,
+                                dividers = divs
                             )
                         } else null
                     } else null

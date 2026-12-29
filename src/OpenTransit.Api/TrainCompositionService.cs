@@ -19,18 +19,27 @@ public sealed record ExactSeatPoint(
 );
 
 public sealed record ExactFacilityRect(
-    string Type,   // "wc" | "table" | "rack"
+    string Type,   // "wc" | "service" | "table" | "rack" | "quiet" | "kids" | "wheelchair" | "luggage_zone" | "door_step"
     float  X,
     float  Y,
     float  W,
     float  H
 );
 
+public sealed record ExactDividerLine(
+    float X1,
+    float Y1,
+    float X2,
+    float Y2,
+    bool  Dashed
+);
+
 public sealed record ExactCoachPlan(
-    float                   ViewW,
-    float                   ViewH,
-    List<ExactSeatPoint>    Seats,
-    List<ExactFacilityRect> Facilities
+    float                    ViewW,
+    float                    ViewH,
+    List<ExactSeatPoint>     Seats,
+    List<ExactFacilityRect>  Facilities,
+    List<ExactDividerLine>   Dividers
 );
 
 public sealed record TrainCarriageInfo(
@@ -134,8 +143,22 @@ public sealed class TrainCompositionService {
         float ViewW,
         float ViewH,
         List<(int Num, float X, float Y, float W, float H)> Seats,
-        List<ExactFacilityRect> Facilities
+        List<ExactFacilityRect> Facilities,
+        List<ExactDividerLine> Dividers
     );
+
+    private readonly record struct Affine2D(float A, float B, float C, float D, float E, float F) {
+        public static readonly Affine2D Identity = new(1f, 0f, 0f, 1f, 0f, 0f);
+        public (float X, float Y) Apply(float x, float y) => (A * x + C * y + E, B * x + D * y + F);
+        public Affine2D Multiply(Affine2D o) => new(
+            A * o.A + C * o.B,
+            B * o.A + D * o.B,
+            A * o.C + C * o.D,
+            B * o.C + D * o.D,
+            A * o.E + C * o.F + E,
+            B * o.E + D * o.F + F
+        );
+    }
 
     private static readonly ConcurrentDictionary<string, CachedSvgTemplate?> SvgCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -158,7 +181,32 @@ public sealed class TrainCompositionService {
         List<ExactSeatPoint> seats = tmpl.Seats
             .Select(s => new ExactSeatPoint(s.Num, s.X, s.Y, s.W, s.H, freeSet.Contains(s.Num)))
             .ToList();
-        return new ExactCoachPlan(tmpl.ViewW, tmpl.ViewH, seats, tmpl.Facilities);
+        return new ExactCoachPlan(tmpl.ViewW, tmpl.ViewH, seats, tmpl.Facilities, tmpl.Dividers);
+    }
+
+    private static Affine2D ParseTransform(string? attr) {
+        if (string.IsNullOrWhiteSpace(attr)) return Affine2D.Identity;
+        Affine2D acc = Affine2D.Identity;
+        foreach (Match m in Regex.Matches(attr, @"(matrix|translate|scale|rotate)\s*\(([^)]+)\)", RegexOptions.IgnoreCase)) {
+            string fn = m.Groups[1].Value.ToLowerInvariant();
+            float[] vals = Regex.Matches(m.Groups[2].Value, @"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+                .Select(n => float.TryParse(n.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : 0f)
+                .ToArray();
+            Affine2D next = Affine2D.Identity;
+            if (fn == "matrix" && vals.Length >= 6) {
+                next = new Affine2D(vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]);
+            } else if (fn == "translate" && vals.Length >= 1) {
+                next = new Affine2D(1f, 0f, 0f, 1f, vals[0], vals.Length >= 2 ? vals[1] : 0f);
+            } else if (fn == "scale" && vals.Length >= 1) {
+                next = new Affine2D(vals[0], 0f, 0f, vals.Length >= 2 ? vals[1] : vals[0], 0f, 0f);
+            } else if (fn == "rotate" && vals.Length >= 1) {
+                float rad = vals[0] * MathF.PI / 180f;
+                float cos = MathF.Cos(rad), sin = MathF.Sin(rad);
+                next = new Affine2D(cos, sin, -sin, cos, 0f, 0f);
+            }
+            acc = acc.Multiply(next);
+        }
+        return acc;
     }
 
     private static CachedSvgTemplate? ParseRegioJetSvg(string svgXml) {
@@ -180,123 +228,277 @@ public sealed class TrainCompositionService {
             }
         }
 
+        // Index all <symbol> and <defs> reusable elements by id
+        Dictionary<string, XElement> symbols = new(StringComparer.OrdinalIgnoreCase);
+        foreach (XElement sym in root.Descendants()) {
+            if (sym.Name.LocalName == "symbol") {
+                string? sid = sym.Attribute("id")?.Value;
+                if (!string.IsNullOrWhiteSpace(sid)) symbols[sid] = sym;
+            }
+        }
+
         Dictionary<int, (float X, float Y, float W, float H)> seatBoxes = new();
         List<ExactFacilityRect> facilities = [];
+        List<ExactDividerLine> dividers = [];
 
-        foreach (XElement el in root.Descendants()) {
-            string id = el.Attribute("id")?.Value ?? "";
+        void Walk(XElement el, Affine2D curTransform, int depth) {
+            if (depth > 10) return;
             string tag = el.Name.LocalName;
+            if (tag is "symbol" or "defs" or "mask" or "clipPath" or "style" or "title" or "desc") return;
+
+            Affine2D m = curTransform.Multiply(ParseTransform(el.Attribute("transform")?.Value));
+            string id = el.Attribute("id")?.Value ?? "";
+
+            // Expand <use xlink:href="#symId" x="..." y="..." width="..." height="..." transform="..."/>
+            if (tag == "use") {
+                string href = el.Attributes().FirstOrDefault(a => a.Name.LocalName == "href")?.Value ?? "";
+                string symId = href.TrimStart('#');
+                float ux = TryF(el, "x", out float vx) ? vx : 0f;
+                float uy = TryF(el, "y", out float vy) ? vy : 0f;
+                Affine2D um = m.Multiply(new Affine2D(1f, 0f, 0f, 1f, ux, uy));
+
+                if (!string.IsNullOrEmpty(symId) && symbols.TryGetValue(symId, out XElement? symEl)) {
+                    // Apply SVG <symbol viewBox> -> <use width/height> viewport transform
+                    string? symVb = symEl.Attribute("viewBox")?.Value;
+                    if (!string.IsNullOrWhiteSpace(symVb)) {
+                        string[] sp = Regex.Split(symVb.Trim(), @"[\s,]+");
+                        if (sp.Length == 4
+                            && float.TryParse(sp[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float svx)
+                            && float.TryParse(sp[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float svy)
+                            && float.TryParse(sp[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float svw)
+                            && float.TryParse(sp[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float svh)
+                            && svw > 0f && svh > 0f) {
+                            float uw = TryF(el, "width", out float uwv) && uwv > 0f ? uwv : svw;
+                            float uh = TryF(el, "height", out float uhv) && uhv > 0f ? uhv : svh;
+                            um = um
+                                .Multiply(new Affine2D(uw / svw, 0f, 0f, uh / svh, 0f, 0f))
+                                .Multiply(new Affine2D(1f, 0f, 0f, 1f, -svx, -svy));
+                        }
+                    }
+
+                    string sLow = symId.ToLowerInvariant();
+                    // Emit semantic zones/doors directly from known RegioJet symbol names
+                    if (sLow.Contains("door-interior") && TryGetSubtreeBBox(symEl, um, out float dx, out float dy, out float dw, out float dh)) {
+                        float midY = MathF.Round(dy + dh / 2f - vbY, 1);
+                        AddUniqueDivider(dividers, new ExactDividerLine(MathF.Round(dx - vbX, 1), midY, MathF.Round(dx + dw - vbX, 1), midY, true));
+                        return;
+                    }
+                    if (sLow == "steps" && TryGetSubtreeBBox(symEl, um, out float stx, out float sty, out float stw, out float sth)) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("door_step", MathF.Round(stx - vbX, 1), MathF.Round(sty - vbY, 1), MathF.Round(stw, 1), MathF.Round(sth, 1)));
+                        return;
+                    }
+                    if (sLow.Contains("wheelchair") && TryGetSubtreeBBox(symEl, um, out float wx, out float wy, out float ww, out float wh)) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("wheelchair", MathF.Round(wx - vbX, 1), MathF.Round(wy - vbY, 1), MathF.Round(ww, 1), MathF.Round(wh, 1)));
+                        return;
+                    }
+                    if (sLow.Contains("silence") && TryGetSubtreeBBox(symEl, um, out float qx, out float qy, out float qw, out float qh)) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("quiet", MathF.Round(qx - vbX, 1), MathF.Round(qy - vbY, 1), MathF.Round(qw, 1), MathF.Round(qh, 1)));
+                    }
+                    if (sLow.Contains("children") && TryGetSubtreeBBox(symEl, um, out float kx, out float ky, out float kw, out float kh)) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("kids", MathF.Round(kx - vbX, 1), MathF.Round(ky - vbY, 1), MathF.Round(kw, 1), MathF.Round(kh, 1)));
+                    }
+                    if (sLow.Contains("coupe-empty") && TryGetSubtreeBBox(symEl, um, out float lx, out float ly, out float lw, out float lh)) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("luggage_zone", MathF.Round(lx - vbX, 1), MathF.Round(ly - vbY, 1), MathF.Round(lw, 1), MathF.Round(lh, 1)));
+                    }
+                    if (sLow == "wc-empty" && TryGetSubtreeBBox(symEl, um, out float ex, out float ey, out float ew, out float eh)) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("service", MathF.Round(ex - vbX, 1), MathF.Round(ey - vbY, 1), MathF.Round(ew, 1), MathF.Round(eh, 1)));
+                        return;
+                    }
+                    if (sLow.StartsWith("coupe-") && TryGetSubtreeBBox(symEl, um, out float cx, out float cy, out float cw, out float ch)) {
+                        // Compartment divider walls: top & bottom horizontal walls + left corridor wall
+                        float x0c = MathF.Round(cx - vbX, 1), x1c = MathF.Round(cx + cw - vbX, 1);
+                        float y0c = MathF.Round(cy - vbY, 1), y1c = MathF.Round(cy + ch - vbY, 1);
+                        AddUniqueDivider(dividers, new ExactDividerLine(x0c, y0c, x1c, y0c, false));
+                        AddUniqueDivider(dividers, new ExactDividerLine(x0c, y1c, x1c, y1c, false));
+                        AddUniqueDivider(dividers, new ExactDividerLine(x0c, y0c, x0c, y1c, false));
+                    }
+                    if (sLow is "bumper" or "window" or "windows" or "seat-blue" or "seat-grey" or "seat-gray" or "seat-gray-double" or "seat-grey-business") {
+                        return; // already handled by s{num} seats or outer hull
+                    }
+                    foreach (XElement child in symEl.Elements()) {
+                        Walk(child, um, depth + 1);
+                    }
+                }
+                return;
+            }
 
             // 1. Seats: <g id="s2"> or <path/circle/rect id="c2">
             Match sm = Regex.Match(id, @"^[sc](\d{1,3})$");
             if (sm.Success && int.TryParse(sm.Groups[1].Value, out int seatNum)) {
-                // Prefer the shape element ("c{num}") or first shape inside <g id="s{num}">
                 XElement? shape = id.StartsWith('c')
                     ? el
                     : el.Descendants().FirstOrDefault(d =>
                         (d.Attribute("id")?.Value ?? "").Equals($"c{seatNum}", StringComparison.OrdinalIgnoreCase)
                         || d.Name.LocalName is "path" or "rect" or "circle" or "ellipse");
-                if (shape is not null && TryGetElementBBox(shape, out float sx, out float sy, out float sw, out float sh)) {
+                if (shape is not null && TryGetElementBBox(shape, m, out float sx, out float sy, out float sw, out float sh)) {
                     if (sw is >= 8f and <= 60f && sh is >= 8f and <= 60f) {
                         seatBoxes[seatNum] = (MathF.Round(sx - vbX, 1), MathF.Round(sy - vbY, 1), MathF.Round(sw, 1), MathF.Round(sh, 1));
                     }
                 }
-                continue;
+                return;
             }
 
-            // 2. WCs: <g id="wc*"> or steel-blue rect/path #849BB7
-            string fill = (el.Attribute("fill")?.Value ?? "").Trim().ToUpperInvariant();
-            if ((tag == "g" && id.StartsWith("wc", StringComparison.OrdinalIgnoreCase) && !id.Contains("empty", StringComparison.OrdinalIgnoreCase))
-                || fill == "#849BB7") {
-                XElement? target = tag == "g"
-                    ? el.Descendants().FirstOrDefault(d => d.Name.LocalName is "path" or "rect")
-                    : el;
-                if (target is not null && TryGetElementBBox(target, out float fx, out float fy, out float fw, out float fh)) {
-                    if (fw >= 25f && fh >= 25f) {
-                        AddUniqueFacility(facilities, new ExactFacilityRect("wc", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
-                    }
+            // 2. Named interior doors (non-symbol SVGs like Bp1_ver_flipped_2)
+            if (tag == "g" && id.StartsWith("door-interior", StringComparison.OrdinalIgnoreCase)) {
+                if (TryGetSubtreeBBox(el, m, out float dx, out float dy, out float dw, out float dh)) {
+                    float midY = MathF.Round(dy + dh / 2f - vbY, 1);
+                    AddUniqueDivider(dividers, new ExactDividerLine(MathF.Round(dx - vbX, 1), midY, MathF.Round(dx + dw - vbX, 1), midY, true));
                 }
-                continue;
+                return;
             }
 
-            // 3. Tables: brown fill #B07F48 / #B17F4A / #A87943 / #C49A6C
-            if (fill is "#B07F48" or "#B17F4A" or "#A87943" or "#C49A6C" or "#B08048") {
-                if (TryGetElementBBox(el, out float fx, out float fy, out float fw, out float fh)) {
-                    if (fw >= 12f && fh >= 8f && fw <= 140f && fh <= 80f) {
+            // 3. Named WCs & racks
+            if (tag == "g" && id.StartsWith("wc", StringComparison.OrdinalIgnoreCase)) {
+                if (TryGetSubtreeBBox(el, m, out float fx, out float fy, out float fw, out float fh) && fw >= 20f && fh >= 20f) {
+                    string ftype = id.Contains("empty", StringComparison.OrdinalIgnoreCase) ? "service" : "wc";
+                    AddUniqueFacility(facilities, new ExactFacilityRect(ftype, MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
+                }
+                return;
+            }
+            if (tag == "g" && id.StartsWith("rack", StringComparison.OrdinalIgnoreCase)) {
+                if (TryGetSubtreeBBox(el, m, out float fx, out float fy, out float fw, out float fh) && fw >= 18f && fh >= 18f) {
+                    AddUniqueFacility(facilities, new ExactFacilityRect("rack", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
+                }
+                return;
+            }
+
+            // 4. Colored shapes: tables, WCs, dark-navy service rooms, quiet/kids zones, compartment divider lines
+            if (tag is "path" or "rect" or "polygon" or "polyline" or "line") {
+                string fill = (el.Attribute("fill")?.Value ?? "").Trim().ToUpperInvariant();
+                string stroke = (el.Attribute("stroke")?.Value ?? "").Trim().ToUpperInvariant();
+                if (fill is "#B07F48" or "#B17F4A" or "#A87943" or "#C49A6C" or "#B08048" or "#B57E45") {
+                    if (TryGetElementBBox(el, m, out float fx, out float fy, out float fw, out float fh) && fw >= 6f && fh >= 6f && fw <= 150f && fh <= 80f) {
                         AddUniqueFacility(facilities, new ExactFacilityRect("table", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
                     }
+                    return;
                 }
-                continue;
-            }
-
-            // 4. Bike / luggage racks: <g id="rack*">
-            if (tag == "g" && id.StartsWith("rack", StringComparison.OrdinalIgnoreCase)) {
-                if (TryGetGroupBBox(el, out float fx, out float fy, out float fw, out float fh)) {
-                    if (fw >= 20f && fh >= 20f) {
-                        AddUniqueFacility(facilities, new ExactFacilityRect("rack", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
+                if (fill == "#849BB7") {
+                    if (TryGetElementBBox(el, m, out float fx, out float fy, out float fw, out float fh) && fw >= 22f && fh >= 22f) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("wc", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
+                    }
+                    return;
+                }
+                if (fill is "#1E3D69" or "#1E3E6A" or "#192945" or "#1D2F53" or "#19325A" or "#1B2E4E") {
+                    if (TryGetElementBBox(el, m, out float fx, out float fy, out float fw, out float fh) && fw >= 18f && fh >= 18f && fw <= 140f && fh <= 160f) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("service", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
+                    }
+                    return;
+                }
+                // Horizontal/vertical divider walls in flat SVGs
+                if ((tag == "line" || stroke is "#4F4E4D" or "#4F4E4E" or "#656565" or "#333333")
+                    && TryGetElementBBox(el, m, out float lx, out float ly, out float lw, out float lh)) {
+                    float nx = lx - vbX, ny = ly - vbY;
+                    if (ny > 55f && ny < vbH - 55f) {
+                        bool isDashed = !string.IsNullOrWhiteSpace(el.Attribute("stroke-dasharray")?.Value);
+                        float minSpan = isDashed ? 22f : 45f;
+                        if (lw >= minSpan && lh <= 3.5f) {
+                            AddUniqueDivider(dividers, new ExactDividerLine(MathF.Round(nx, 1), MathF.Round(ny + lh / 2f, 1), MathF.Round(nx + lw, 1), MathF.Round(ny + lh / 2f, 1), isDashed));
+                        } else if (lh >= 45f && lw <= 3.5f && nx > 18f && nx < vbW - 18f) {
+                            AddUniqueDivider(dividers, new ExactDividerLine(MathF.Round(nx + lw / 2f, 1), MathF.Round(ny, 1), MathF.Round(nx + lw / 2f, 1), MathF.Round(ny + lh, 1), isDashed));
+                        }
                     }
                 }
+                return;
+            }
+
+            foreach (XElement child in el.Elements()) {
+                Walk(child, m, depth + 1);
             }
         }
 
+        Walk(root, Affine2D.Identity, 0);
+
         if (seatBoxes.Count == 0) return null;
         var orderedSeats = seatBoxes.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value.X, kv.Value.Y, kv.Value.W, kv.Value.H)).ToList();
-        return new CachedSvgTemplate(MathF.Round(vbW, 1), MathF.Round(vbH, 1), orderedSeats, facilities);
+        return new CachedSvgTemplate(MathF.Round(vbW, 1), MathF.Round(vbH, 1), orderedSeats, facilities, dividers);
     }
 
     private static void AddUniqueFacility(List<ExactFacilityRect> list, ExactFacilityRect item) {
         foreach (var ex in list) {
-            if (ex.Type == item.Type && MathF.Abs(ex.X - item.X) < 6f && MathF.Abs(ex.Y - item.Y) < 6f) return;
+            if (ex.Type == item.Type && MathF.Abs(ex.X - item.X) < 5f && MathF.Abs(ex.Y - item.Y) < 5f) return;
         }
         list.Add(item);
     }
 
-    private static bool TryGetGroupBBox(XElement group, out float x, out float y, out float w, out float h) {
+    private static void AddUniqueDivider(List<ExactDividerLine> list, ExactDividerLine item) {
+        foreach (var ex in list) {
+            if (MathF.Abs(ex.X1 - item.X1) < 4f && MathF.Abs(ex.Y1 - item.Y1) < 4f && MathF.Abs(ex.X2 - item.X2) < 4f && MathF.Abs(ex.Y2 - item.Y2) < 4f) return;
+        }
+        list.Add(item);
+    }
+
+    private static bool TryGetSubtreeBBox(XElement group, Affine2D m, out float x, out float y, out float w, out float h) {
         float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
         bool any = false;
-        foreach (XElement d in group.Descendants()) {
-            if (d.Name.LocalName is "path" or "rect" or "circle" or "ellipse") {
-                if (TryGetElementBBox(d, out float ex, out float ey, out float ew, out float eh)) {
-                    minX = MathF.Min(minX, ex);
-                    minY = MathF.Min(minY, ey);
-                    maxX = MathF.Max(maxX, ex + ew);
-                    maxY = MathF.Max(maxY, ey + eh);
+        void Scan(XElement node, Affine2D cur) {
+            Affine2D nm = cur.Multiply(ParseTransform(node.Attribute("transform")?.Value));
+            if (node.Name.LocalName is "path" or "rect" or "circle" or "ellipse" or "polygon" or "polyline" or "line") {
+                if (TryGetElementBBox(node, nm, out float ex, out float ey, out float ew, out float eh)) {
+                    minX = MathF.Min(minX, ex); minY = MathF.Min(minY, ey);
+                    maxX = MathF.Max(maxX, ex + ew); maxY = MathF.Max(maxY, ey + eh);
                     any = true;
                 }
             }
+            foreach (XElement ch in node.Elements()) Scan(ch, nm);
         }
+        Scan(group, m);
         if (!any) { x = y = w = h = 0; return false; }
         x = minX; y = minY; w = maxX - minX; h = maxY - minY;
-        return w > 0f && h > 0f;
+        return w >= 0f && h >= 0f && (w > 0f || h > 0f);
     }
 
-    private static bool TryGetElementBBox(XElement el, out float x, out float y, out float w, out float h) {
+    private static bool TryGetElementBBox(XElement el, Affine2D m, out float x, out float y, out float w, out float h) {
         x = y = w = h = 0f;
         string tag = el.Name.LocalName;
+        float lx, ly, lw, lh;
         if (tag == "rect") {
-            if (TryF(el, "x", out float rx) && TryF(el, "y", out float ry) && TryF(el, "width", out float rw) && TryF(el, "height", out float rh)) {
-                x = rx; y = ry; w = rw; h = rh; return rw > 0f && rh > 0f;
+            if (!TryF(el, "x", out lx)) lx = 0f;
+            if (!TryF(el, "y", out ly)) ly = 0f;
+            if (!TryF(el, "width", out lw) || !TryF(el, "height", out lh) || lw <= 0f || lh <= 0f) return false;
+        } else if (tag == "circle") {
+            if (!TryF(el, "cx", out float cx) || !TryF(el, "cy", out float cy) || !TryF(el, "r", out float r) || r <= 0f) return false;
+            lx = cx - r; ly = cy - r; lw = r * 2f; lh = r * 2f;
+        } else if (tag == "ellipse") {
+            if (!TryF(el, "cx", out float cx) || !TryF(el, "cy", out float cy) || !TryF(el, "rx", out float rx) || !TryF(el, "ry", out float ry) || rx <= 0f || ry <= 0f) return false;
+            lx = cx - rx; ly = cy - ry; lw = rx * 2f; lh = ry * 2f;
+        } else if (tag == "line") {
+            if (!TryF(el, "x1", out float x1) || !TryF(el, "y1", out float y1) || !TryF(el, "x2", out float x2) || !TryF(el, "y2", out float y2)) return false;
+            var (tx1, ty1) = m.Apply(x1, y1);
+            var (tx2, ty2) = m.Apply(x2, y2);
+            x = MathF.Min(tx1, tx2); y = MathF.Min(ty1, ty2);
+            w = MathF.Max(MathF.Abs(tx2 - tx1), 1f); h = MathF.Max(MathF.Abs(ty2 - ty1), 1f);
+            return true;
+        } else if (tag is "polygon" or "polyline") {
+            string pts = el.Attribute("points")?.Value ?? "";
+            float[] nums = Regex.Matches(pts, @"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+                .Select(n => float.TryParse(n.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : 0f)
+                .ToArray();
+            if (nums.Length < 4) return false;
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            for (int k = 0; k + 1 < nums.Length; k += 2) {
+                var (tx, ty) = m.Apply(nums[k], nums[k + 1]);
+                minX = MathF.Min(minX, tx); minY = MathF.Min(minY, ty);
+                maxX = MathF.Max(maxX, tx); maxY = MathF.Max(maxY, ty);
             }
-            return false;
-        }
-        if (tag == "circle") {
-            if (TryF(el, "cx", out float cx) && TryF(el, "cy", out float cy) && TryF(el, "r", out float r) && r > 0f) {
-                x = cx - r; y = cy - r; w = r * 2f; h = r * 2f; return true;
-            }
-            return false;
-        }
-        if (tag == "ellipse") {
-            if (TryF(el, "cx", out float cx) && TryF(el, "cy", out float cy) && TryF(el, "rx", out float rx) && TryF(el, "ry", out float ry)) {
-                x = cx - rx; y = cy - ry; w = rx * 2f; h = ry * 2f; return rx > 0f && ry > 0f;
-            }
-            return false;
-        }
-        if (tag == "path") {
+            x = minX; y = minY; w = maxX - minX; h = maxY - minY;
+            return w >= 0f && h >= 0f && (w > 0f || h > 0f);
+        } else if (tag == "path") {
             string d = el.Attribute("d")?.Value ?? "";
-            if (string.IsNullOrWhiteSpace(d)) return false;
-            return TryComputePathBBox(d, out x, out y, out w, out h);
+            if (string.IsNullOrWhiteSpace(d) || !TryComputePathBBox(d, out lx, out ly, out lw, out lh)) return false;
+        } else {
+            return false;
         }
-        return false;
+
+        var (p1x, p1y) = m.Apply(lx, ly);
+        var (p2x, p2y) = m.Apply(lx + lw, ly);
+        var (p3x, p3y) = m.Apply(lx, ly + lh);
+        var (p4x, p4y) = m.Apply(lx + lw, ly + lh);
+        float fMinX = MathF.Min(MathF.Min(p1x, p2x), MathF.Min(p3x, p4x));
+        float fMinY = MathF.Min(MathF.Min(p1y, p2y), MathF.Min(p3y, p4y));
+        float fMaxX = MathF.Max(MathF.Max(p1x, p2x), MathF.Max(p3x, p4x));
+        float fMaxY = MathF.Max(MathF.Max(p1y, p2y), MathF.Max(p3y, p4y));
+        x = fMinX; y = fMinY; w = fMaxX - fMinX; h = fMaxY - fMinY;
+        return w >= 0f && h >= 0f && (w > 0f || h > 0f);
     }
 
     private static bool TryF(XElement el, string attr, out float val) {
@@ -388,7 +590,7 @@ public sealed class TrainCompositionService {
         }
         if (!any) { x = y = w = h = 0; return false; }
         x = minX; y = minY; w = maxX - minX; h = maxY - minY;
-        return w > 0f && h > 0f;
+        return w >= 0f && h >= 0f && (w > 0f || h > 0f);
     }
 
     private static string? ExtractTrainNumber(string? s) {
@@ -541,27 +743,61 @@ public sealed class TrainCompositionService {
                     ? (toEl.GetString() ?? toStopName)
                     : toStopName;
 
-                string seatClass = cand.FirstClassKey;
+                List<string> allClassKeys = [];
                 if (detDoc.RootElement.TryGetProperty("priceClasses", out JsonElement detPcs) && detPcs.ValueKind == JsonValueKind.Array) {
                     foreach (JsonElement pc in detPcs.EnumerateArray()) {
                         string? k = pc.TryGetProperty("seatClassKey", out JsonElement kEl) ? kEl.GetString() : null;
-                        if (!string.IsNullOrWhiteSpace(k)) { seatClass = k; break; }
+                        if (!string.IsNullOrWhiteSpace(k) && !allClassKeys.Contains(k)) allClassKeys.Add(k);
                     }
                 }
+                if (allClassKeys.Count == 0) allClassKeys.Add(cand.FirstClassKey);
 
-                string fsPayload = JsonSerializer.Serialize(new {
-                    sections = new[] { new { sectionId = secId, fromStationId = secDep, toStationId = secArr } },
-                    seatClass,
-                    tariffs = new[] { "REGULAR" }
-                });
-                using HttpRequestMessage fsReq = new(HttpMethod.Post, "https://brn-ybus-pubapi.sa.cz/restapi/routes/freeSeats") {
-                    Content = new StringContent(fsPayload, Encoding.UTF8, "application/json")
-                };
-                using HttpResponseMessage fsResp = await Http.SendAsync(fsReq, ct);
-                if (!fsResp.IsSuccessStatusCode) continue;
+                // Query freeSeats in parallel across all seatClasses so EVERY car gets true live free/occupied status
+                Task<string?>[] fsTasks = allClassKeys.Select(async scKey => {
+                    try {
+                        string payload = JsonSerializer.Serialize(new {
+                            sections = new[] { new { sectionId = secId, fromStationId = secDep, toStationId = secArr } },
+                            seatClass = scKey,
+                            tariffs = new[] { "REGULAR" }
+                        });
+                        using HttpRequestMessage req = new(HttpMethod.Post, "https://brn-ybus-pubapi.sa.cz/restapi/routes/freeSeats") {
+                            Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                        };
+                        using HttpResponseMessage resp = await Http.SendAsync(req, ct);
+                        return resp.IsSuccessStatusCode ? await resp.Content.ReadAsStringAsync(ct) : null;
+                    } catch { return null; }
+                }).ToArray();
+                string?[] fsJsons = await Task.WhenAll(fsTasks);
+                string? primaryFsJson = fsJsons.FirstOrDefault(j => !string.IsNullOrWhiteSpace(j));
+                if (primaryFsJson is null) continue;
 
-                string fsJson = await fsResp.Content.ReadAsStringAsync(ct);
-                using JsonDocument fsDoc = JsonDocument.Parse(fsJson);
+                // Merge free seat indices per car number across all seatClasses
+                Dictionary<int, HashSet<int>> mergedFreeByCar = new();
+                foreach (string? fj in fsJsons) {
+                    if (string.IsNullOrWhiteSpace(fj)) continue;
+                    try {
+                        using JsonDocument fdoc = JsonDocument.Parse(fj);
+                        if (fdoc.RootElement.ValueKind != JsonValueKind.Array || fdoc.RootElement.GetArrayLength() == 0) continue;
+                        if (!fdoc.RootElement[0].TryGetProperty("vehicles", out JsonElement fvehs) || fvehs.ValueKind != JsonValueKind.Array) continue;
+                        foreach (JsonElement fv in fvehs.EnumerateArray()) {
+                            int cnum = fv.TryGetProperty("number", out JsonElement ne) ? ne.GetInt32() : -1;
+                            if (cnum < 0) continue;
+                            if (!mergedFreeByCar.TryGetValue(cnum, out HashSet<int>? set)) {
+                                set = [];
+                                mergedFreeByCar[cnum] = set;
+                            }
+                            if (fv.TryGetProperty("decks", out JsonElement fdks) && fdks.ValueKind == JsonValueKind.Array && fdks.GetArrayLength() > 0) {
+                                if (fdks[0].TryGetProperty("freeSeats", out JsonElement fsArr) && fsArr.ValueKind == JsonValueKind.Array) {
+                                    foreach (JsonElement fsItem in fsArr.EnumerateArray()) {
+                                        if (fsItem.TryGetProperty("index", out JsonElement ie) && ie.TryGetInt32(out int sidx)) set.Add(sidx);
+                                    }
+                                }
+                            }
+                        }
+                    } catch { }
+                }
+
+                using JsonDocument fsDoc = JsonDocument.Parse(primaryFsJson);
                 if (fsDoc.RootElement.ValueKind != JsonValueKind.Array || fsDoc.RootElement.GetArrayLength() == 0) continue;
 
                 JsonElement firstSec = fsDoc.RootElement[0];
@@ -614,6 +850,7 @@ public sealed class TrainCompositionService {
                         }
                     }
                     seatNums = seatNums.Distinct().OrderBy(x => x).ToList();
+                    if (mergedFreeByCar.TryGetValue(carNum, out HashSet<int>? allFree)) freeSet = allFree;
                     ExactCoachPlan? exactPlan = await BuildExactPlanFromSvgAsync(layoutUrl, freeSet, ct);
 
                     string dnLow = deckName.ToLowerInvariant();

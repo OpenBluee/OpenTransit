@@ -92,18 +92,27 @@ data class ExactSeatPoint(
 )
 
 data class ExactFacilityRect(
-    val type: String, // "wc" | "table" | "rack"
+    val type: String, // "wc" | "service" | "table" | "rack" | "quiet" | "kids" | "wheelchair" | "luggage_zone" | "door_step"
     val x: Float,
     val y: Float,
     val w: Float,
     val h: Float
 )
 
+data class ExactDividerLine(
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float,
+    val dashed: Boolean = false
+)
+
 data class ExactCoachPlan(
     val viewW: Float,
     val viewH: Float,
     val seats: List<ExactSeatPoint> = emptyList(),
-    val facilities: List<ExactFacilityRect> = emptyList()
+    val facilities: List<ExactFacilityRect> = emptyList(),
+    val dividers: List<ExactDividerLine> = emptyList()
 )
 
 data class TrainCarriageInfo(

@@ -1483,7 +1483,8 @@ app.MapGet("/api/trip-info", async (
                     viewW = c.ExactPlan.ViewW,
                     viewH = c.ExactPlan.ViewH,
                     seats = c.ExactPlan.Seats.Select(s => new { num = s.Num, x = s.X, y = s.Y, w = s.W, h = s.H, isFree = s.IsFree }),
-                    facilities = c.ExactPlan.Facilities.Select(f => new { type = f.Type, x = f.X, y = f.Y, w = f.W, h = f.H })
+                    facilities = c.ExactPlan.Facilities.Select(f => new { type = f.Type, x = f.X, y = f.Y, w = f.W, h = f.H }),
+                    dividers = c.ExactPlan.Dividers.Select(dv => new { x1 = dv.X1, y1 = dv.Y1, x2 = dv.X2, y2 = dv.Y2, dashed = dv.Dashed })
                 }
             })
         }
