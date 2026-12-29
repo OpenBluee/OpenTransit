@@ -1649,3 +1649,110 @@ internal fun FareProfileDialog(
     }
 }
 
+@Composable
+internal fun TravelStatsDialog(
+    stats: eu.openblue.transit.data.TravelWrappedStats,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = WebColors.Surface1,
+            border = BorderStroke(1.dp, WebColors.BorderStrong),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(painterResource(CoolIcons.Gauge), null, tint = WebColors.AccentLight, modifier = Modifier.size(20.dp))
+                        Text(tr("OpenTransit Wrapped", "OpenTransit Wrapped"), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = WebColors.TextPrimary)
+                    }
+                    Icon(
+                        painterResource(CoolIcons.Close),
+                        tr("Zavřít", "Close"),
+                        tint = WebColors.TextSecondary,
+                        modifier = Modifier.size(20.dp).clickable { onDismiss() }
+                    )
+                }
+
+                if (stats.totalTrips == 0) {
+                    Text(
+                        tr("Zatím nemáš zaznamenané žádné cesty. Jakmile si přidáš spoj „Do cesty“ nebo si nastavíš připomínku, začneme ti počítat kilometry, ušetřené CO₂ i oblíbené linky.", "No recorded trips yet. Add a connection to your plan to start tracking kilometers, saved CO2, and your top lines."),
+                        fontSize = 13.sp,
+                        color = WebColors.TextSecondary
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        WrappedStatBox(tr("Cesty", "Trips"), "${stats.totalTrips}", WebColors.AccentLight, Modifier.weight(1f))
+                        WrappedStatBox(tr("Kilometry", "Distance"), "${String.format(Locale.US, "%.0f", stats.totalKm)} km", Color(0xFF38BDF8), Modifier.weight(1f))
+                        WrappedStatBox(tr("Ušetřeno CO₂", "CO2 saved"), "${String.format(Locale.US, "%.1f", stats.co2SavedKg)} kg", Color(0xFF34D399), Modifier.weight(1f))
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        val hrs = stats.totalMinutes / 60
+                        val mins = stats.totalMinutes % 60
+                        WrappedStatBox(tr("Čas na cestě", "Time on board"), if (hrs > 0) "${hrs}h ${mins}m" else "${mins} min", WebColors.TextPrimary, Modifier.weight(1f))
+                        WrappedStatBox(tr("Zpoždění celkem", "Delays waited"), "${stats.totalDelayMinutes} min", Color(0xFFFB923C), Modifier.weight(1f))
+                    }
+
+                    if (stats.topRoutes.isNotEmpty()) {
+                        Text(tr("Nejčastější trasy", "Top routes"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            stats.topRoutes.forEach { (route, cnt) ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(route, fontSize = 12.sp, color = WebColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("${cnt}x", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = WebColors.AccentLight)
+                                }
+                            }
+                        }
+                    }
+
+                    if (stats.topLines.isNotEmpty()) {
+                        Text(tr("Oblíbené linky", "Top lines"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            stats.topLines.forEach { (line, cnt) ->
+                                Surface(color = WebColors.Surface2, border = BorderStroke(1.dp, WebColors.Border), shape = RoundedCornerShape(8.dp)) {
+                                    Text("$line (${cnt}x)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = WebColors.TextPrimary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WrappedStatBox(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Surface(
+        color = WebColors.Surface2,
+        border = BorderStroke(1.dp, WebColors.Border),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+            Text(label, fontSize = 10.5.sp, color = WebColors.TextTertiary, maxLines = 1)
+            Text(value, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = valueColor, maxLines = 1)
+        }
+    }
+}
+

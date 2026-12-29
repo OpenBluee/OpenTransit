@@ -86,6 +86,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <receiver
+            android:name=".service.DepartureReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.NextDepartureWidgetProvider"
             android:exported="true"
             android:label="OpenTransit Odjezdy">

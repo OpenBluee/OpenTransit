@@ -993,10 +993,14 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(loadingTrips = it.loadingTrips + tripId) }
             val ctx = getApplication<Application>()
             runCatching { api.getTripStops(tripId) }
+                .onSuccess { stops ->
+                    eu.openblue.transit.data.OfflineTripCache.saveTripStops(ctx, tripId, stops)
+                }
                 .recoverCatching {
-                    if (OfflineTimetableEngine.isDownloaded(ctx)) {
-                        OfflineTimetableEngine.getTripStops(ctx, tripId)
-                    } else throw it
+                    eu.openblue.transit.data.OfflineTripCache.loadTripStops(ctx, tripId)
+                        ?: if (OfflineTimetableEngine.isDownloaded(ctx)) {
+                            OfflineTimetableEngine.getTripStops(ctx, tripId)
+                        } else throw it
                 }
                 .onSuccess { stops ->
                     _uiState.update {

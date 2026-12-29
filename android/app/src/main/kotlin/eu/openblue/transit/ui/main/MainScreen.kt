@@ -1107,9 +1107,35 @@ private fun WebNavbar(
                 }
 
                 var showFareProfileDialog by remember { mutableStateOf(false) }
+                var showWrappedDialog by remember { mutableStateOf(false) }
                 val headerCtx = LocalContext.current
                 var headerFareProfile by remember { mutableStateOf(eu.openblue.transit.data.FareProfileStore.load(headerCtx)) }
                 val isEnHeader = LocalIsEnglish.current
+
+                Surface(
+                    color = WebColors.Surface2,
+                    border = BorderStroke(1.dp, WebColors.Border),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clickable { showWrappedDialog = true }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(CoolIcons.Gauge),
+                            contentDescription = tr("Statistiky cest", "Travel stats"),
+                            tint = WebColors.AccentLight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                if (showWrappedDialog) {
+                    TravelStatsDialog(
+                        stats = eu.openblue.transit.data.TravelStatsStore.computeStats(headerCtx),
+                        onDismiss = { showWrappedDialog = false }
+                    )
+                }
 
                 Surface(
                     color = if (headerFareProfile.category != "adult" || headerFareProfile.hasIn25 || headerFareProfile.hasIn50 || headerFareProfile.hasLitacka) {
@@ -3415,6 +3441,51 @@ internal fun JourneyCard(
 
                     val fareCtx = LocalContext.current
                     val isEnCard = LocalIsEnglish.current
+                    var reminderAt by remember(journey.departureTime) { mutableStateOf<String?>(null) }
+
+                    // One-tap "Time to leave" departure reminder
+                    Surface(
+                        color = if (reminderAt != null) Color(0xFF1E1B4B) else WebColors.Surface2,
+                        border = BorderStroke(1.dp, if (reminderAt != null) Color(0xFF818CF8) else WebColors.Border),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable {
+                            val firstLeg = journey.legs.firstOrNull { !it.isTransfer } ?: journey.legs.firstOrNull()
+                            val lastLeg = journey.legs.lastOrNull { !it.isTransfer } ?: journey.legs.lastOrNull()
+                            if (firstLeg != null && lastLeg != null) {
+                                val lineLbl = firstLeg.trip?.routeShortName?.ifBlank { firstLeg.trip.shortName } ?: "Spoj"
+                                val scheduled = eu.openblue.transit.service.DepartureReminderReceiver.scheduleReminder(
+                                    context = fareCtx,
+                                    fromStop = firstLeg.departureStop.name,
+                                    toStop = lastLeg.arrivalStop.name,
+                                    lineName = lineLbl,
+                                    departureHHMM = journey.departureTime,
+                                    leadMinutes = 12
+                                )
+                                reminderAt = scheduled
+                                eu.openblue.transit.data.TravelStatsStore.recordJourney(fareCtx, journey)
+                            }
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(CoolIcons.CalendarClock),
+                                contentDescription = null,
+                                tint = if (reminderAt != null) Color(0xFFC7D2FE) else WebColors.TextSecondary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = reminderAt?.let { tr("V $it", "At $it") } ?: tr("Připomenout", "Remind"),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (reminderAt != null) Color(0xFFC7D2FE) else WebColors.TextPrimary
+                            )
+                        }
+                    }
+
                     val userProfile = eu.openblue.transit.data.FareProfileStore.load(fareCtx)
                     val personalized = userProfile.personalizedPriceLabel(journey, isEnCard)
                     if (personalized != null) {
@@ -3462,6 +3533,71 @@ internal fun JourneyCard(
             }
 
             HorizontalDivider(color = WebColors.Border)
+
+            // Live Transfer Guard ("Stihnu přestup?") for multi-leg journeys
+            val transitOnlyLegs = journey.legs.filter { !it.isTransfer }
+            if (transitOnlyLegs.size >= 2 && journey.delayWarning == null) {
+                var worstMarginMin: Int? = null
+                var worstTransferStop: String? = null
+                for (i in 0 until transitOnlyLegs.lastIndex) {
+                    val a = transitOnlyLegs[i]
+                    val b = transitOnlyLegs[i + 1]
+                    val arrParts = a.arrivalTime.split(":")
+                    val depParts = b.departureTime.split(":")
+                    if (arrParts.size >= 2 && depParts.size >= 2) {
+                        val aMin = (arrParts[0].toIntOrNull() ?: 0) * 60 + (arrParts[1].toIntOrNull() ?: 0) + ((a.trip?.liveDelaySeconds ?: 0) / 60)
+                        var bMin = (depParts[0].toIntOrNull() ?: 0) * 60 + (depParts[1].toIntOrNull() ?: 0) + ((b.trip?.liveDelaySeconds ?: 0) / 60)
+                        if (bMin < aMin - 360) bMin += 1440
+                        val margin = bMin - aMin
+                        if (worstMarginMin == null || margin < worstMarginMin) {
+                            worstMarginMin = margin
+                            worstTransferStop = a.arrivalStop.name
+                        }
+                    }
+                }
+                if (worstMarginMin != null) {
+                    val (bgCol, brdCol, txtCol, msg) = when {
+                        worstMarginMin < 1 -> listOf(
+                            Color(0xFF3F1219), Color(0xFFEF4444), Color(0xFFFCA5A5),
+                            tr("Přestup na $worstTransferStop pravděpodobně ujede (${worstMarginMin} min)", "Transfer at $worstTransferStop likely missed (${worstMarginMin} min)")
+                        )
+                        worstMarginMin <= 4 -> listOf(
+                            Color(0xFF3B240C), Color(0xFFF59E0B), Color(0xFFFDE68A),
+                            tr("Natěsno na přestup ($worstTransferStop): jen $worstMarginMin min", "Tight transfer ($worstTransferStop): only $worstMarginMin min")
+                        )
+                        else -> listOf(
+                            Color(0xFF0E2A22), Color(0xFF10B981).copy(alpha = 0.5f), Color(0xFF34D399),
+                            tr("Přestup stíháš ($worstTransferStop): +$worstMarginMin min rezerva", "Transfer safe ($worstTransferStop): +$worstMarginMin min margin")
+                        )
+                    }
+                    Surface(
+                        color = bgCol as Color,
+                        border = BorderStroke(1.dp, brdCol as Color),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(if (worstMarginMin <= 4) CoolIcons.TriangleWarning else CoolIcons.CircleCheck),
+                                contentDescription = null,
+                                tint = txtCol as Color,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = msg as String,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = txtCol,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+            }
 
             val dw = journey.delayWarning
             if (dw != null) {

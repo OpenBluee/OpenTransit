@@ -36,6 +36,7 @@ builder.Services.AddSingleton<TrainAmenitiesService>();
 builder.Services.AddSingleton<TrainCompositionService>();
 builder.Services.AddSingleton<FlixBusPriceService>();
 builder.Services.AddSingleton<NavigationService>();
+builder.Services.AddSingleton<SzStationBoardService>();
 string cacheDirPath = Path.Combine(AppContext.BaseDirectory, "cache");
 IredoTariffClient.ConfigurePersistence(cacheDirPath);
 IredoSplitCache.ConfigurePersistence(cacheDirPath);
@@ -655,14 +656,26 @@ app.MapGet("/api/stops/nearby", (double lat, double lon, int? limit, string? cou
     return Results.Ok(ordered);
 });
 
-app.MapGet("/api/stops/{stopIndex:long}/departures", (
+app.MapGet("/api/sz-board", async (
+    string?               stop,
+    SzStationBoardService szBoard,
+    CancellationToken     ct
+) => {
+    if (string.IsNullOrWhiteSpace(stop)) return Results.Ok(Array.Empty<SzBoardEntry>());
+    var list = await szBoard.GetDeparturesForStationAsync(stop, ct);
+    return Results.Ok(list);
+});
+
+app.MapGet("/api/stops/{stopIndex:long}/departures", async (
     long                     stopIndex,
     DateTime?                time,
     int?                     limit,
     string?                  country,
     CountryTimetableRegistry reg,
     LiveDelayStore           liveDelays,
-    DisruptionService        disruptionsSvc
+    DisruptionService        disruptionsSvc,
+    SzStationBoardService    szBoard,
+    CancellationToken        ct
 ) => {
     CountryDataset   ds   = reg.Get(country);
     TimetableContext ctx  = ds.Context;
@@ -757,6 +770,19 @@ app.MapGet("/api/stops/{stopIndex:long}/departures", (
         }
     }
 
+    // Enrich Czech rail departures with live Správa železnic platform / track assignments
+    Dictionary<string, string> livePlatformsByTrain = new(StringComparer.OrdinalIgnoreCase);
+    if (isCz && rawDeps.Any(r => { int rt = meta.GetTrip(r.Conn.TripId).RouteType; return rt == 2 || (rt >= 100 && rt <= 199); })) {
+        try {
+            var szEntries = await szBoard.GetDeparturesForStationAsync(target.Name, ct);
+            foreach (var e in szEntries) {
+                if (!string.IsNullOrEmpty(e.TrainDigits) && !string.IsNullOrWhiteSpace(e.PlatformTrack)) {
+                    livePlatformsByTrain.TryAdd(e.TrainDigits, e.PlatformTrack);
+                }
+            }
+        } catch { /* non-fatal */ }
+    }
+
     List<object> departures = new(rawDeps.Count);
     foreach (var (c, depDateStr, inMin, live) in rawDeps) {
         TripMetadata tr = meta.GetTrip(c.TripId);
@@ -768,6 +794,14 @@ app.MapGet("/api/stops/{stopIndex:long}/departures", (
         ushort firstDepMin = c.DepartureTime;
         ushort lastArrMin  = hasBounds ? bounds.LastArrMin : c.ArrivalTime;
 
+        string platformOut = depStop.PlatformCode;
+        if (livePlatformsByTrain.Count > 0 && (tr.RouteType == 2 || (tr.RouteType >= 100 && tr.RouteType <= 199))) {
+            var mDig = System.Text.RegularExpressions.Regex.Match($"{tr.ShortName} {tr.RouteShortName}", @"\b(\d{2,5})\b");
+            if (mDig.Success && livePlatformsByTrain.TryGetValue(mDig.Groups[1].Value, out string? livePlat)) {
+                platformOut = livePlat;
+            }
+        }
+
         departures.Add(new {
             tripId = c.TripId,
             date = depDateStr,
@@ -777,7 +811,7 @@ app.MapGet("/api/stops/{stopIndex:long}/departures", (
             routeType = tr.RouteType,
             headsign = tr.Headsign,
             agencyName = tr.AgencyName,
-            platformCode = depStop.PlatformCode,
+            platformCode = platformOut,
             departureStopIndex = depStop.Index,
             departureTime = FormatMinutes(c.DepartureTime),
             departureMinutes = c.DepartureTime,
