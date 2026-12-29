@@ -705,20 +705,24 @@ private fun ImportTicketDialog(
 
                 if (viaRoute.isNotBlank() || distanceKm.isNotBlank()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = viaRoute,
-                            onValueChange = { viaRoute = it },
-                            label = { Text(tr("Přes", "Via")) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.3f)
-                        )
-                        OutlinedTextField(
-                            value = distanceKm,
-                            onValueChange = { distanceKm = it },
-                            label = { Text(tr("Vzdálenost", "Distance")) },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.7f)
-                        )
+                        if (viaRoute.isNotBlank()) {
+                            OutlinedTextField(
+                                value = viaRoute,
+                                onValueChange = { viaRoute = it },
+                                label = { Text(tr("Přes", "Via")) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.3f)
+                            )
+                        }
+                        if (distanceKm.isNotBlank()) {
+                            OutlinedTextField(
+                                value = distanceKm,
+                                onValueChange = { distanceKm = it },
+                                label = { Text(tr("Vzdálenost", "Distance")) },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.7f)
+                            )
+                        }
                     }
                 }
 

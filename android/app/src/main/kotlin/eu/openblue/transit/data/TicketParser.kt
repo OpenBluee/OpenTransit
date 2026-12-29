@@ -548,7 +548,8 @@ object TicketParser {
             else -> ""
         }
         val price = priceKc?.let { "$it Kč" } ?: ""
-        val viaName = kv["I"]?.takeIf { it.length == 7 }?.let { lookupUicStation(context, it) } ?: ""
+        val rawVia = kv["I"]?.takeIf { it.length == 7 && it != depUic && it != arrUic }?.let { lookupUicStation(context, it) } ?: ""
+        val viaName = if (rawVia.equals(fromStation, ignoreCase = true) || rawVia.equals(toStation, ignoreCase = true)) "" else rawVia
         val distanceKm = kv["D"]?.toIntOrNull()?.let { "$it km" } ?: ""
 
         val personsSummary = if (totalPersons > 0) {
@@ -719,9 +720,19 @@ object TicketParser {
                                         else -> "$n osob"
                                     }
                                 }
-                            value.startsWith("Pres:", ignoreCase = true) -> {
-                                viaRoute = value.substringAfter(":").substringBefore("Km:").trim()
-                                Regex("""Km:\s*(\d+)""").find(value)?.let { if (distanceKm.isBlank()) distanceKm = "${it.groupValues[1]} km" }
+                            value.startsWith("Pres:", ignoreCase = true) || value.startsWith("Přes:", ignoreCase = true) -> {
+                                val afterColon = value.substringAfter(":").substringBefore("\n").trim()
+                                Regex("""(?i)\bkm\s*:\s*(\d+)\b|\b(\d+)\s*km\b""").find(afterColon)?.let { m ->
+                                    val kmVal = m.groupValues[1].ifBlank { m.groupValues[2] }
+                                    if (distanceKm.isBlank() && kmVal.isNotBlank()) distanceKm = "$kmVal km"
+                                }
+                                val cleanedVia = afterColon
+                                    .replace(Regex("""(?i)\bkm\s*:\s*\d+\b"""), "")
+                                    .replace(Regex("""(?i)\b\d+\s*km\b"""), "")
+                                    .trim(' ', ',', ';', '-', '·', '/')
+                                if (cleanedVia.any { it.isLetter() }) {
+                                    viaRoute = cleanedVia
+                                }
                             }
                             value.contains("jednosmerna", ignoreCase = true) -> direction = "Jednosměrná"
                             value.contains("zpatecni", ignoreCase = true) -> direction = "Zpáteční"
