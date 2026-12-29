@@ -82,6 +82,30 @@ data class TripAmenityItem(
     val isRestriction: Boolean = false
 )
 
+data class ExactSeatPoint(
+    val num: Int,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val isFree: Boolean = true
+)
+
+data class ExactFacilityRect(
+    val type: String, // "wc" | "table" | "rack"
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float
+)
+
+data class ExactCoachPlan(
+    val viewW: Float,
+    val viewH: Float,
+    val seats: List<ExactSeatPoint> = emptyList(),
+    val facilities: List<ExactFacilityRect> = emptyList()
+)
+
 data class TrainCarriageInfo(
     val number: String,
     val series: String,
@@ -93,7 +117,8 @@ data class TrainCarriageInfo(
     val sector: String,
     val seatCount: Int,
     val amenities: List<String> = emptyList(),
-    val seatNumbers: List<Int> = emptyList()
+    val seatNumbers: List<Int> = emptyList(),
+    val exactPlan: ExactCoachPlan? = null
 )
 
 data class TrainCompositionInfo(

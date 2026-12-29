@@ -4,22 +4,48 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using OpenTransit.Core;
 
 namespace OpenTransit.Api;
 
+public sealed record ExactSeatPoint(
+    int   Num,
+    float X,
+    float Y,
+    float W,
+    float H,
+    bool  IsFree
+);
+
+public sealed record ExactFacilityRect(
+    string Type,   // "wc" | "table" | "rack"
+    float  X,
+    float  Y,
+    float  W,
+    float  H
+);
+
+public sealed record ExactCoachPlan(
+    float                   ViewW,
+    float                   ViewH,
+    List<ExactSeatPoint>    Seats,
+    List<ExactFacilityRect> Facilities
+);
+
 public sealed record TrainCarriageInfo(
-    string       Number,
-    string       Series,
-    string       ClassLabel,
-    int          ClassLevel,   // 1 = 1st/Business/Relax, 2 = 2nd/Standard/Astra/Low-cost
-    string       Accent,       // hex color
-    string       LayoutType,   // "business_4" | "relax_2plus1" | "kupe_6" | "open_2plus2" | "bike_accessible"
-    string?      ZoneHighlight,// null | "quiet" | "kids" | "screen" | "first_2plus1"
-    string       Sector,       // "" when unknown
-    int          SeatCount,
-    List<string> Amenities,
-    List<int>    SeatNumbers   // exact real seat numbers from carrier API
+    string          Number,
+    string          Series,
+    string          ClassLabel,
+    int             ClassLevel,   // 1 = 1st/Business/Relax, 2 = 2nd/Standard/Astra/Low-cost
+    string          Accent,       // hex color
+    string          LayoutType,   // "business_4" | "relax_2plus1" | "kupe_6" | "open_2plus2" | "bike_accessible"
+    string?         ZoneHighlight,// null | "quiet" | "kids" | "screen" | "first_2plus1"
+    string          Sector,       // "" when unknown
+    int             SeatCount,
+    List<string>    Amenities,
+    List<int>       SeatNumbers,  // exact real seat numbers from carrier API
+    ExactCoachPlan? ExactPlan = null
 );
 
 public sealed record TrainCompositionInfo(
@@ -102,6 +128,267 @@ public sealed class TrainCompositionService {
 
         Cache[cacheKey] = (DateTime.UtcNow.AddMinutes(result is not null ? 30 : 5), result);
         return result;
+    }
+
+    private sealed record CachedSvgTemplate(
+        float ViewW,
+        float ViewH,
+        List<(int Num, float X, float Y, float W, float H)> Seats,
+        List<ExactFacilityRect> Facilities
+    );
+
+    private static readonly ConcurrentDictionary<string, CachedSvgTemplate?> SvgCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static async Task<ExactCoachPlan?> BuildExactPlanFromSvgAsync(
+        string? layoutUrl,
+        HashSet<int> freeSet,
+        CancellationToken ct
+    ) {
+        if (string.IsNullOrWhiteSpace(layoutUrl)) return null;
+        if (!SvgCache.TryGetValue(layoutUrl, out CachedSvgTemplate? tmpl)) {
+            try {
+                string svgXml = await Http.GetStringAsync(layoutUrl, ct);
+                tmpl = ParseRegioJetSvg(svgXml);
+            } catch {
+                tmpl = null;
+            }
+            SvgCache[layoutUrl] = tmpl;
+        }
+        if (tmpl is null || tmpl.Seats.Count == 0) return null;
+        List<ExactSeatPoint> seats = tmpl.Seats
+            .Select(s => new ExactSeatPoint(s.Num, s.X, s.Y, s.W, s.H, freeSet.Contains(s.Num)))
+            .ToList();
+        return new ExactCoachPlan(tmpl.ViewW, tmpl.ViewH, seats, tmpl.Facilities);
+    }
+
+    private static CachedSvgTemplate? ParseRegioJetSvg(string svgXml) {
+        XDocument doc = XDocument.Parse(svgXml);
+        XElement? root = doc.Root;
+        if (root is null) return null;
+
+        float vbX = 0f, vbY = 0f, vbW = 186f, vbH = 1325f;
+        string? vbAttr = root.Attribute("viewBox")?.Value;
+        if (!string.IsNullOrWhiteSpace(vbAttr)) {
+            string[] parts = Regex.Split(vbAttr.Trim(), @"[\s,]+");
+            if (parts.Length == 4
+                && float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x0)
+                && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y0)
+                && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float w0)
+                && float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float h0)
+                && w0 > 10f && h0 > 10f) {
+                vbX = x0; vbY = y0; vbW = w0; vbH = h0;
+            }
+        }
+
+        Dictionary<int, (float X, float Y, float W, float H)> seatBoxes = new();
+        List<ExactFacilityRect> facilities = [];
+
+        foreach (XElement el in root.Descendants()) {
+            string id = el.Attribute("id")?.Value ?? "";
+            string tag = el.Name.LocalName;
+
+            // 1. Seats: <g id="s2"> or <path/circle/rect id="c2">
+            Match sm = Regex.Match(id, @"^[sc](\d{1,3})$");
+            if (sm.Success && int.TryParse(sm.Groups[1].Value, out int seatNum)) {
+                // Prefer the shape element ("c{num}") or first shape inside <g id="s{num}">
+                XElement? shape = id.StartsWith('c')
+                    ? el
+                    : el.Descendants().FirstOrDefault(d =>
+                        (d.Attribute("id")?.Value ?? "").Equals($"c{seatNum}", StringComparison.OrdinalIgnoreCase)
+                        || d.Name.LocalName is "path" or "rect" or "circle" or "ellipse");
+                if (shape is not null && TryGetElementBBox(shape, out float sx, out float sy, out float sw, out float sh)) {
+                    if (sw is >= 8f and <= 60f && sh is >= 8f and <= 60f) {
+                        seatBoxes[seatNum] = (MathF.Round(sx - vbX, 1), MathF.Round(sy - vbY, 1), MathF.Round(sw, 1), MathF.Round(sh, 1));
+                    }
+                }
+                continue;
+            }
+
+            // 2. WCs: <g id="wc*"> or steel-blue rect/path #849BB7
+            string fill = (el.Attribute("fill")?.Value ?? "").Trim().ToUpperInvariant();
+            if ((tag == "g" && id.StartsWith("wc", StringComparison.OrdinalIgnoreCase) && !id.Contains("empty", StringComparison.OrdinalIgnoreCase))
+                || fill == "#849BB7") {
+                XElement? target = tag == "g"
+                    ? el.Descendants().FirstOrDefault(d => d.Name.LocalName is "path" or "rect")
+                    : el;
+                if (target is not null && TryGetElementBBox(target, out float fx, out float fy, out float fw, out float fh)) {
+                    if (fw >= 25f && fh >= 25f) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("wc", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
+                    }
+                }
+                continue;
+            }
+
+            // 3. Tables: brown fill #B07F48 / #B17F4A / #A87943 / #C49A6C
+            if (fill is "#B07F48" or "#B17F4A" or "#A87943" or "#C49A6C" or "#B08048") {
+                if (TryGetElementBBox(el, out float fx, out float fy, out float fw, out float fh)) {
+                    if (fw >= 12f && fh >= 8f && fw <= 140f && fh <= 80f) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("table", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
+                    }
+                }
+                continue;
+            }
+
+            // 4. Bike / luggage racks: <g id="rack*">
+            if (tag == "g" && id.StartsWith("rack", StringComparison.OrdinalIgnoreCase)) {
+                if (TryGetGroupBBox(el, out float fx, out float fy, out float fw, out float fh)) {
+                    if (fw >= 20f && fh >= 20f) {
+                        AddUniqueFacility(facilities, new ExactFacilityRect("rack", MathF.Round(fx - vbX, 1), MathF.Round(fy - vbY, 1), MathF.Round(fw, 1), MathF.Round(fh, 1)));
+                    }
+                }
+            }
+        }
+
+        if (seatBoxes.Count == 0) return null;
+        var orderedSeats = seatBoxes.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value.X, kv.Value.Y, kv.Value.W, kv.Value.H)).ToList();
+        return new CachedSvgTemplate(MathF.Round(vbW, 1), MathF.Round(vbH, 1), orderedSeats, facilities);
+    }
+
+    private static void AddUniqueFacility(List<ExactFacilityRect> list, ExactFacilityRect item) {
+        foreach (var ex in list) {
+            if (ex.Type == item.Type && MathF.Abs(ex.X - item.X) < 6f && MathF.Abs(ex.Y - item.Y) < 6f) return;
+        }
+        list.Add(item);
+    }
+
+    private static bool TryGetGroupBBox(XElement group, out float x, out float y, out float w, out float h) {
+        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+        bool any = false;
+        foreach (XElement d in group.Descendants()) {
+            if (d.Name.LocalName is "path" or "rect" or "circle" or "ellipse") {
+                if (TryGetElementBBox(d, out float ex, out float ey, out float ew, out float eh)) {
+                    minX = MathF.Min(minX, ex);
+                    minY = MathF.Min(minY, ey);
+                    maxX = MathF.Max(maxX, ex + ew);
+                    maxY = MathF.Max(maxY, ey + eh);
+                    any = true;
+                }
+            }
+        }
+        if (!any) { x = y = w = h = 0; return false; }
+        x = minX; y = minY; w = maxX - minX; h = maxY - minY;
+        return w > 0f && h > 0f;
+    }
+
+    private static bool TryGetElementBBox(XElement el, out float x, out float y, out float w, out float h) {
+        x = y = w = h = 0f;
+        string tag = el.Name.LocalName;
+        if (tag == "rect") {
+            if (TryF(el, "x", out float rx) && TryF(el, "y", out float ry) && TryF(el, "width", out float rw) && TryF(el, "height", out float rh)) {
+                x = rx; y = ry; w = rw; h = rh; return rw > 0f && rh > 0f;
+            }
+            return false;
+        }
+        if (tag == "circle") {
+            if (TryF(el, "cx", out float cx) && TryF(el, "cy", out float cy) && TryF(el, "r", out float r) && r > 0f) {
+                x = cx - r; y = cy - r; w = r * 2f; h = r * 2f; return true;
+            }
+            return false;
+        }
+        if (tag == "ellipse") {
+            if (TryF(el, "cx", out float cx) && TryF(el, "cy", out float cy) && TryF(el, "rx", out float rx) && TryF(el, "ry", out float ry)) {
+                x = cx - rx; y = cy - ry; w = rx * 2f; h = ry * 2f; return rx > 0f && ry > 0f;
+            }
+            return false;
+        }
+        if (tag == "path") {
+            string d = el.Attribute("d")?.Value ?? "";
+            if (string.IsNullOrWhiteSpace(d)) return false;
+            return TryComputePathBBox(d, out x, out y, out w, out h);
+        }
+        return false;
+    }
+
+    private static bool TryF(XElement el, string attr, out float val) {
+        string? s = el.Attribute(attr)?.Value;
+        return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out val);
+    }
+
+    private static bool TryComputePathBBox(string d, out float x, out float y, out float w, out float h) {
+        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+        float curX = 0f, curY = 0f, startX = 0f, startY = 0f;
+        bool any = false;
+        void AddPt(float px, float py) {
+            minX = MathF.Min(minX, px); minY = MathF.Min(minY, py);
+            maxX = MathF.Max(maxX, px); maxY = MathF.Max(maxY, py);
+            any = true;
+        }
+
+        MatchCollection tokens = Regex.Matches(d, @"[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?");
+        int i = 0;
+        char cmd = ' ';
+        bool NextF(out float v) {
+            if (i < tokens.Count && float.TryParse(tokens[i].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) {
+                i++; return true;
+            }
+            v = 0f; return false;
+        }
+
+        while (i < tokens.Count) {
+            string tok = tokens[i].Value;
+            if (tok.Length == 1 && char.IsLetter(tok[0])) {
+                cmd = tok[0];
+                i++;
+                if (cmd is 'Z' or 'z') { curX = startX; curY = startY; continue; }
+            }
+            switch (cmd) {
+                case 'M':
+                    if (!NextF(out float mx) || !NextF(out float my)) { i = tokens.Count; break; }
+                    curX = startX = mx; curY = startY = my; AddPt(curX, curY); cmd = 'L'; break;
+                case 'm':
+                    if (!NextF(out float rmx) || !NextF(out float rmy)) { i = tokens.Count; break; }
+                    curX += rmx; curY += rmy; startX = curX; startY = curY; AddPt(curX, curY); cmd = 'l'; break;
+                case 'L':
+                    if (!NextF(out float lx) || !NextF(out float ly)) { i = tokens.Count; break; }
+                    curX = lx; curY = ly; AddPt(curX, curY); break;
+                case 'l':
+                    if (!NextF(out float rlx) || !NextF(out float rly)) { i = tokens.Count; break; }
+                    curX += rlx; curY += rly; AddPt(curX, curY); break;
+                case 'H':
+                    if (!NextF(out float hx)) { i = tokens.Count; break; }
+                    curX = hx; AddPt(curX, curY); break;
+                case 'h':
+                    if (!NextF(out float rhx)) { i = tokens.Count; break; }
+                    curX += rhx; AddPt(curX, curY); break;
+                case 'V':
+                    if (!NextF(out float vy)) { i = tokens.Count; break; }
+                    curY = vy; AddPt(curX, curY); break;
+                case 'v':
+                    if (!NextF(out float rvy)) { i = tokens.Count; break; }
+                    curY += rvy; AddPt(curX, curY); break;
+                case 'C':
+                    if (!NextF(out float c1x) || !NextF(out float c1y) || !NextF(out float c2x) || !NextF(out float c2y) || !NextF(out float cx) || !NextF(out float cy)) { i = tokens.Count; break; }
+                    AddPt(c1x, c1y); AddPt(c2x, c2y); curX = cx; curY = cy; AddPt(curX, curY); break;
+                case 'c':
+                    if (!NextF(out float rc1x) || !NextF(out float rc1y) || !NextF(out float rc2x) || !NextF(out float rc2y) || !NextF(out float rcx) || !NextF(out float rcy)) { i = tokens.Count; break; }
+                    AddPt(curX + rc1x, curY + rc1y); AddPt(curX + rc2x, curY + rc2y); curX += rcx; curY += rcy; AddPt(curX, curY); break;
+                case 'S':
+                case 'Q':
+                    if (!NextF(out float q1x) || !NextF(out float q1y) || !NextF(out float qx) || !NextF(out float qy)) { i = tokens.Count; break; }
+                    AddPt(q1x, q1y); curX = qx; curY = qy; AddPt(curX, curY); break;
+                case 's':
+                case 'q':
+                    if (!NextF(out float rq1x) || !NextF(out float rq1y) || !NextF(out float rqx) || !NextF(out float rqy)) { i = tokens.Count; break; }
+                    AddPt(curX + rq1x, curY + rq1y); curX += rqx; curY += rqy; AddPt(curX, curY); break;
+                case 'T':
+                    if (!NextF(out float tx) || !NextF(out float ty)) { i = tokens.Count; break; }
+                    curX = tx; curY = ty; AddPt(curX, curY); break;
+                case 't':
+                    if (!NextF(out float rtx) || !NextF(out float rty)) { i = tokens.Count; break; }
+                    curX += rtx; curY += rty; AddPt(curX, curY); break;
+                case 'A':
+                    if (!NextF(out _) || !NextF(out _) || !NextF(out _) || !NextF(out _) || !NextF(out _) || !NextF(out float ax) || !NextF(out float ay)) { i = tokens.Count; break; }
+                    curX = ax; curY = ay; AddPt(curX, curY); break;
+                case 'a':
+                    if (!NextF(out _) || !NextF(out _) || !NextF(out _) || !NextF(out _) || !NextF(out _) || !NextF(out float rax) || !NextF(out float ray)) { i = tokens.Count; break; }
+                    curX += rax; curY += ray; AddPt(curX, curY); break;
+                default:
+                    i++; break;
+            }
+        }
+        if (!any) { x = y = w = h = 0; return false; }
+        x = minX; y = minY; w = maxX - minX; h = maxY - minY;
+        return w > 0f && h > 0f;
     }
 
     private static string? ExtractTrainNumber(string? s) {
@@ -308,21 +595,26 @@ public sealed class TrainCompositionService {
                     amenities.Add("wc");
 
                     string deckName = "";
+                    string? layoutUrl = null;
                     List<int> seatNums = [];
+                    HashSet<int> freeSet = [];
                     if (v.TryGetProperty("decks", out JsonElement decks) && decks.ValueKind == JsonValueKind.Array && decks.GetArrayLength() > 0) {
                         JsonElement dk = decks[0];
                         deckName = dk.TryGetProperty("name", out JsonElement dnEl) ? (dnEl.GetString() ?? "") : "";
+                        layoutUrl = dk.TryGetProperty("layoutURL", out JsonElement luEl) ? luEl.GetString() : null;
                         foreach (string prop in new[] { "freeSeats", "occupiedSeats" }) {
                             if (dk.TryGetProperty(prop, out JsonElement sArr) && sArr.ValueKind == JsonValueKind.Array) {
                                 foreach (JsonElement s in sArr.EnumerateArray()) {
                                     if (s.TryGetProperty("index", out JsonElement idxEl) && idxEl.TryGetInt32(out int idx)) {
                                         seatNums.Add(idx);
+                                        if (prop == "freeSeats") freeSet.Add(idx);
                                     }
                                 }
                             }
                         }
                     }
                     seatNums = seatNums.Distinct().OrderBy(x => x).ToList();
+                    ExactCoachPlan? exactPlan = await BuildExactPlanFromSvgAsync(layoutUrl, freeSet, ct);
 
                     string dnLow = deckName.ToLowerInvariant();
                     // Infer exact physical seating layout from the real RegioJet seat numbering pattern:
@@ -416,7 +708,8 @@ public sealed class TrainCompositionService {
                         Sector: "",
                         SeatCount: seatNums.Count,
                         Amenities: amenities.ToList(),
-                        SeatNumbers: seatNums
+                        SeatNumbers: seatNums,
+                        ExactPlan: exactPlan
                     ));
                 }
 

@@ -552,6 +552,44 @@ class OpenTransitApi(
                     val seatNums = if (snArr != null) {
                         List(snArr.length()) { j -> snArr.optInt(j, -1) }.filter { it > 0 }
                     } else emptyList()
+                    val epObj = c.optJSONObject("exactPlan")
+                    val exactPlan = if (epObj != null) {
+                        val sArr = epObj.optJSONArray("seats")
+                        val seats = if (sArr != null) {
+                            List(sArr.length()) { j ->
+                                val so = sArr.getJSONObject(j)
+                                ExactSeatPoint(
+                                    num = so.optInt("num", 0),
+                                    x = so.optDouble("x", 0.0).toFloat(),
+                                    y = so.optDouble("y", 0.0).toFloat(),
+                                    w = so.optDouble("w", 20.0).toFloat(),
+                                    h = so.optDouble("h", 20.0).toFloat(),
+                                    isFree = so.optBoolean("isFree", true)
+                                )
+                            }.filter { it.num > 0 }
+                        } else emptyList()
+                        val fArr = epObj.optJSONArray("facilities")
+                        val facs = if (fArr != null) {
+                            List(fArr.length()) { j ->
+                                val fo = fArr.getJSONObject(j)
+                                ExactFacilityRect(
+                                    type = fo.optString("type", ""),
+                                    x = fo.optDouble("x", 0.0).toFloat(),
+                                    y = fo.optDouble("y", 0.0).toFloat(),
+                                    w = fo.optDouble("w", 20.0).toFloat(),
+                                    h = fo.optDouble("h", 20.0).toFloat()
+                                )
+                            }.filter { it.type.isNotBlank() }
+                        } else emptyList()
+                        if (seats.isNotEmpty()) {
+                            ExactCoachPlan(
+                                viewW = epObj.optDouble("viewW", 186.0).toFloat(),
+                                viewH = epObj.optDouble("viewH", 1325.0).toFloat(),
+                                seats = seats,
+                                facilities = facs
+                            )
+                        } else null
+                    } else null
                     TrainCarriageInfo(
                         number = c.optString("number", "${i + 1}"),
                         series = c.optString("series", ""),
@@ -563,7 +601,8 @@ class OpenTransitApi(
                         sector = c.optString("sector", ""),
                         seatCount = c.optInt("seatCount", 0),
                         amenities = cAm,
-                        seatNumbers = seatNums
+                        seatNumbers = seatNums,
+                        exactPlan = exactPlan
                     )
                 }
             } else emptyList()

@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.openblue.transit.data.ExactCoachPlan
+import eu.openblue.transit.data.ExactSeatPoint
 import eu.openblue.transit.data.TrainCarriageInfo
 import eu.openblue.transit.data.TrainCompositionInfo
 import eu.openblue.transit.ui.theme.CoolIcons
@@ -634,7 +636,20 @@ fun TrainCompositionCard(
     val isReservedCarActive = reservedCarIdx >= 0 && selectedIdx == reservedCarIdx
     val initialSeat = remember(activeCar, isReservedCarActive, reservedSeatInt) {
         if (isReservedCarActive && reservedSeatInt != null) {
-            buildCarriageFloorplan(activeCar).seats.firstOrNull { it.num == reservedSeatInt }
+            val ep = activeCar.exactPlan
+            if (ep != null) {
+                ep.seats.firstOrNull { it.num == reservedSeatInt }?.let { es ->
+                    FloorSeat(
+                        num = es.num,
+                        x = es.x, y = es.y, w = es.w, h = es.h,
+                        facingForward = true,
+                        pos = if (es.isFree) "free" else "occupied",
+                        features = emptyList()
+                    )
+                }
+            } else {
+                buildCarriageFloorplan(activeCar).seats.firstOrNull { it.num == reservedSeatInt }
+            }
         } else null
     }
     var selectedSeat by remember(composition, selectedIdx, initialSeat) { mutableStateOf<FloorSeat?>(initialSeat) }
@@ -900,19 +915,43 @@ fun TrainCompositionCard(
                             .fillMaxWidth()
                             .padding(vertical = 8.dp, horizontal = 4.dp)
                     ) {
-                        val canvasW = minOf(maxWidth, 236.dp)
-                        val scale = canvasW.value / WEB_H
-                        val canvasH = (WEB_W * scale).dp
+                        val exact = activeCar.exactPlan
+                        if (exact != null && exact.seats.isNotEmpty()) {
+                            val canvasW = minOf(maxWidth, 236.dp)
+                            val scale = canvasW.value / exact.viewW.coerceAtLeast(100f)
+                            val canvasH = (exact.viewH * scale).dp
+                            ExactSvgCarriageFloorplan(
+                                plan = exact,
+                                accentColor = activeAccent,
+                                selectedSeatNum = selectedSeat?.num,
+                                reservedSeatNum = if (isReservedCarActive) reservedSeatInt else null,
+                                onSelectSeat = { es ->
+                                    selectedSeat = FloorSeat(
+                                        num = es.num,
+                                        x = es.x, y = es.y, w = es.w, h = es.h,
+                                        facingForward = true,
+                                        pos = if (es.isFree) "free" else "occupied",
+                                        features = emptyList()
+                                    )
+                                },
+                                scale = scale,
+                                modifier = Modifier.size(width = canvasW, height = canvasH)
+                            )
+                        } else {
+                            val canvasW = minOf(maxWidth, 236.dp)
+                            val scale = canvasW.value / WEB_H
+                            val canvasH = (WEB_W * scale).dp
 
-                        RotatedWebCarriageFloorplan(
-                            car = activeCar,
-                            accentColor = activeAccent,
-                            selectedSeat = selectedSeat,
-                            reservedSeatNum = if (isReservedCarActive) reservedSeatInt else null,
-                            onSelectSeat = { selectedSeat = it },
-                            scale = scale,
-                            modifier = Modifier.size(width = canvasW, height = canvasH)
-                        )
+                            RotatedWebCarriageFloorplan(
+                                car = activeCar,
+                                accentColor = activeAccent,
+                                selectedSeat = selectedSeat,
+                                reservedSeatNum = if (isReservedCarActive) reservedSeatInt else null,
+                                onSelectSeat = { selectedSeat = it },
+                                scale = scale,
+                                modifier = Modifier.size(width = canvasW, height = canvasH)
+                            )
+                        }
                     }
                 }
             }
@@ -926,18 +965,23 @@ fun TrainCompositionCard(
             ) {
                 val seat = selectedSeat
                 if (seat != null) {
-                    val dirTxt = when {
-                        seat.facingSide != null -> tr("Bokem do uličky", "Facing aisle")
-                        seat.facingForward -> tr("Po směru ↑", "Forward ↑")
-                        else -> tr("Proti směru ↓", "Backward ↓")
-                    }
-                    val posTxt = seatPosLabel(seat.pos, isEn)
-                    val featTxt = seat.features.mapNotNull { seatFeatureLabel(it, isEn) }.distinct()
-                    val details = buildString {
-                        append("$posTxt • $dirTxt")
-                        if (featTxt.isNotEmpty()) {
-                            append(" • ")
-                            append(featTxt.joinToString(" • "))
+                    val details = if (seat.pos == "free" || seat.pos == "occupied") {
+                        val availTxt = if (seat.pos == "free") tr("Volné sedadlo", "Available seat") else tr("Obsazené sedadlo", "Occupied seat")
+                        "$availTxt | ${activeCar.classLabel}"
+                    } else {
+                        val dirTxt = when {
+                            seat.facingSide != null -> tr("Bokem do uličky", "Facing aisle")
+                            seat.facingForward -> tr("Po směru ↑", "Forward ↑")
+                            else -> tr("Proti směru ↓", "Backward ↓")
+                        }
+                        val posTxt = seatPosLabel(seat.pos, isEn)
+                        val featTxt = seat.features.mapNotNull { seatFeatureLabel(it, isEn) }.distinct()
+                        buildString {
+                            append("$posTxt | $dirTxt")
+                            if (featTxt.isNotEmpty()) {
+                                append(" | ")
+                                append(featTxt.joinToString(" | "))
+                            }
                         }
                     }
                     Row(
@@ -1420,6 +1464,129 @@ private fun RotatedWebCarriageFloorplan(
                             )
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExactSvgCarriageFloorplan(
+    plan: ExactCoachPlan,
+    accentColor: Color,
+    selectedSeatNum: Int?,
+    reservedSeatNum: Int?,
+    onSelectSeat: (ExactSeatPoint) -> Unit,
+    scale: Float,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        // Dark OpenTransit carriage hull + exact tables/WC/racks converted from carrier SVG
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val s = size.width / plan.viewW.coerceAtLeast(100f)
+            val marginX = 8f * s
+            val marginY = 18f * s
+            val hullW = (size.width - marginX * 2f).coerceAtLeast(20f)
+            val hullH = (size.height - marginY * 2f).coerceAtLeast(40f)
+
+            // Main hull
+            drawRoundRect(
+                color = Color(0xFF171A21),
+                topLeft = Offset(marginX, marginY),
+                size = Size(hullW, hullH),
+                cornerRadius = CornerRadius(12f * s, 12f * s)
+            )
+            drawRoundRect(
+                color = Color(0xFF475063),
+                topLeft = Offset(marginX, marginY),
+                size = Size(hullW, hullH),
+                cornerRadius = CornerRadius(12f * s, 12f * s),
+                style = Stroke(width = 1.8f * s)
+            )
+            // Left/right class accent stripes
+            drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + 2f * s, marginY + 40f * s), Offset(marginX + 2f * s, marginY + hullH - 40f * s), 2f * s)
+            drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + hullW - 2f * s, marginY + 40f * s), Offset(marginX + hullW - 2f * s, marginY + hullH - 40f * s), 2f * s)
+
+            // Exact facilities (tables, WCs, racks) from SVG
+            for (f in plan.facilities) {
+                val tl = Offset(f.x * s, f.y * s)
+                val sz = Size(f.w * s, f.h * s)
+                when (f.type) {
+                    "table" -> {
+                        drawRoundRect(Color(0xFF3E3125), tl, sz, CornerRadius(3f * s, 3f * s))
+                        drawRoundRect(Color(0xFF785A3D), tl, sz, CornerRadius(3f * s, 3f * s), style = Stroke(1f * s))
+                    }
+                    "wc" -> {
+                        drawRoundRect(Color(0xFF1E293B), tl, sz, CornerRadius(5f * s, 5f * s))
+                        drawRoundRect(Color(0xFF475569), tl, sz, CornerRadius(5f * s, 5f * s), style = Stroke(1f * s))
+                    }
+                    "rack" -> {
+                        drawRoundRect(Color(0xFF162724), tl, sz, CornerRadius(5f * s, 5f * s))
+                        drawRoundRect(Color(0xFF34D399).copy(alpha = 0.55f), tl, sz, CornerRadius(5f * s, 5f * s), style = Stroke(1f * s))
+                    }
+                }
+            }
+        }
+
+        // Facility icons (WC & bike/luggage rack)
+        for (f in plan.facilities) {
+            if (f.type == "wc" || f.type == "rack") {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset(x = (f.x * scale).dp, y = (f.y * scale).dp)
+                        .size(width = (f.w * scale).dp, height = (f.h * scale).dp)
+                ) {
+                    Icon(
+                        painter = painterResource(if (f.type == "wc") CoolIcons.Toilet else CoolIcons.Briefcase),
+                        contentDescription = null,
+                        tint = if (f.type == "wc") Color(0xFF94A3B8) else Color(0xFF34D399),
+                        modifier = Modifier.size((minOf(f.w, f.h) * 0.42f * scale).coerceIn(11f, 20f).dp)
+                    )
+                }
+            }
+        }
+
+        // Exact clickable seats converted from carrier SVG + live availability + reserved highlight
+        for (seat in plan.seats) {
+            val isReserved = reservedSeatNum != null && seat.num == reservedSeatNum
+            val isSel = selectedSeatNum == seat.num
+            val bg = when {
+                isReserved -> Color(0xFF00FF66)
+                isSel -> Color(0xFF0099FF)
+                seat.isFree -> Color(0xFF1E3228)
+                else -> Color(0xFF232732)
+            }
+            val borderCol = when {
+                isReserved -> Color.White
+                isSel -> Color(0xFF7DD3FC)
+                seat.isFree -> Color(0xFF22C55E)
+                else -> Color(0xFF3B4354)
+            }
+            val txtCol = when {
+                isReserved -> Color.Black
+                isSel -> Color.White
+                seat.isFree -> Color(0xFFE2FBE8)
+                else -> Color(0xFF8B95A8)
+            }
+            val shape = RoundedCornerShape((4f * scale).coerceIn(3f, 6f).dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .offset(x = (seat.x * scale).dp, y = (seat.y * scale).dp)
+                    .size(width = (seat.w * scale).dp, height = (seat.h * scale).dp)
+                    .clip(shape)
+                    .background(bg)
+                    .border(width = (if (isReserved || isSel) 1.5f else 1f).dp, color = borderCol, shape = shape)
+                    .clickable { onSelectSeat(seat) }
+            ) {
+                Text(
+                    text = seat.num.toString(),
+                    fontSize = (minOf(seat.w, seat.h) * 0.44f * scale).coerceIn(7.5f, 11.5f).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = txtCol,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
             }
         }
     }
