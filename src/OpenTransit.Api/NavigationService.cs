@@ -366,9 +366,11 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
             string nouzovkaClause = includeNouzovka
                 ? string.Create(CultureInfo.InvariantCulture, $"node[\"addr:housenumber\"]({hs:F5},{hw:F5},{hn:F5},{he:F5});")
                 : "";
+            // Single combined Overpass query (real WCs + village/town logical guesses + optional Nouzovka houses)
+            // Avoids triggering Overpass per-IP back-to-back rate limits!
             string ql = string.Create(
                 CultureInfo.InvariantCulture,
-                $"[out:json][timeout:10];(node[\"amenity\"~\"^(pub|bar|restaurant|cafe|fast_food|fuel|townhall|bus_station)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"railway\"=\"station\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"shop\"=\"supermarket\"]({s:F5},{w:F5},{n:F5},{e:F5});{nouzovkaClause});out 120;");
+                $"[out:json][timeout:12];(node[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"toilets\"=\"yes\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"amenity\"~\"^(pub|bar|restaurant|cafe|fast_food|fuel|townhall|bus_station|community_centre|library)$\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"~\"^(pub|restaurant|fuel|townhall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"railway\"=\"station\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"shop\"~\"^(supermarket|convenience|mall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});{nouzovkaClause});out center 140;");
 
             HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
             foreach (string endpoint in OverpassEndpoints) {
@@ -383,6 +385,7 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                     if (!resp.IsSuccessStatusCode) continue;
 
                     string json = await resp.Content.ReadAsStringAsync(cts.Token);
+                    if (string.IsNullOrWhiteSpace(json) || json.TrimStart().StartsWith('<')) continue;
                     using JsonDocument doc = JsonDocument.Parse(json);
                     if (!doc.RootElement.TryGetProperty("elements", out JsonElement elems) || elems.ValueKind != JsonValueKind.Array)
                         continue;
@@ -410,9 +413,35 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                         string? rawName  = ReadTag(tags, "name");
                         string? hours    = ReadTag(tags, "opening_hours");
                         string? hnum     = ReadTag(tags, "addr:housenumber") ?? ReadTag(tags, "addr:conscriptionnumber");
+                        string? toiletsTag = ReadTag(tags, "toilets");
 
+                        // 1. Real verified OSM WC
+                        if (string.Equals(amenity, "toilets", StringComparison.OrdinalIgnoreCase) || string.Equals(toiletsTag, "yes", StringComparison.OrdinalIgnoreCase)) {
+                            bool isStandalone = string.Equals(amenity, "toilets", StringComparison.OrdinalIgnoreCase);
+                            string? rawFee = ReadTag(tags, "toilets:fee") ?? ReadTag(tags, "fee");
+                            string? chg = ReadTag(tags, "toilets:charge") ?? ReadTag(tags, "charge");
+                            string? feeVal = rawFee is "no" or "false" or "0" ? "free" : (rawFee is "yes" or "true" || !string.IsNullOrWhiteSpace(chg) ? "paid" : null);
+                            if (parsed.Any(p => SharedMobilityService.FastMeters(p.Lat, p.Lon, tLat, tLon) < 15.0)) continue;
+                            parsed.Add(new PublicToiletItem(
+                                Id: id,
+                                Name: isStandalone ? (rawName ?? "Veřejné WC") : (!string.IsNullOrWhiteSpace(rawName) ? $"WC – {rawName}" : "Veřejné WC"),
+                                Lat: tLat,
+                                Lon: tLon,
+                                DistanceMeters: (int)Math.Round(SharedMobilityService.FastMeters(lat, lon, tLat, tLon)),
+                                Fee: feeVal,
+                                Charge: chg,
+                                Wheelchair: ReadTag(tags, "toilets:wheelchair") ?? ReadTag(tags, "wheelchair"),
+                                OpeningHours: hours,
+                                ChangingTable: (ReadTag(tags, "changing_table") ?? ReadTag(tags, "diaper")) is "yes" or "limited",
+                                Operator: ReadTag(tags, "operator"),
+                                Source: isStandalone ? "osm" : "osm_place"
+                            ));
+                            continue;
+                        }
+
+                        // 2. Nouzovka private residential house
                         if ((!string.IsNullOrEmpty(building) || !string.IsNullOrEmpty(hnum)) && string.IsNullOrEmpty(amenity) && string.IsNullOrEmpty(shop) && string.IsNullOrEmpty(railway) && string.IsNullOrEmpty(tourism)) {
-                            if (!includeNouzovka || houseCount >= 45) continue;
+                            if (!includeNouzovka || houseCount >= 50) continue;
                             string? street = ReadTag(tags, "addr:street");
                             string addrLabel = !string.IsNullOrWhiteSpace(street)
                                 ? (!string.IsNullOrWhiteSpace(hnum) ? $"{street} {hnum}" : street)
@@ -435,6 +464,7 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                             continue;
                         }
 
+                        // 3. Logical village/town guess
                         var (label, tipNote, feeHint) = amenity switch {
                             "pub" or "bar" => (rawName is not null ? $"Hospoda {rawName}" : "Hospoda", "Tip 92% – dej si malou kofolu a máš klid", "free"),
                             "restaurant"   => (rawName is not null ? $"Restaurace {rawName}" : "Restaurace", "Tip 94% – tvař se sebevědomě jako host", "free"),
@@ -446,6 +476,7 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                             "bus_station"  => (rawName ?? "Autobusové nádraží", "Tip 75% – občas za 10 Kč v drobných", "paid"),
                             _ when railway == "station" => (rawName is not null ? $"Nádraží {rawName}" : "Železniční stanice", "Tip 76% – v čekárně nebo u pokladny", "paid"),
                             _ when shop is "supermarket" or "mall" => (rawName ?? "Obchodní centrum", "Tip 86% – většinou u vstupu nebo za pokladnami", "free"),
+                            _ when shop == "convenience" => (rawName ?? "Večerka / obchod", "Tip 60% – v nouzi zkus poprosit obsluhu", "free"),
                             _ when tourism is "hotel" or "guest_house" => (rawName ?? "Penzion / hotel", "Tip 82% – u recepce se dá slušně zeptat", "free"),
                             _ => (rawName ?? "Tip na WC", "Tip 70% – pravděpodobně tu bude záchod", (string?)null)
                         };

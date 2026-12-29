@@ -1149,17 +1149,12 @@ app.MapGet("/api/openwc/guess", async (
     if (lat == 0 && lon == 0) return Results.BadRequest(new { error = "lat and lon required" });
     int r = Math.Clamp(radius ?? 1500, 200, 3500);
     bool incNouzovka = nouzovka ?? false;
-    // Sequential (not parallel) to avoid Overpass 1-concurrent-slot-per-IP rate limiting
-    var realItems  = await navSvc.GetPublicToiletsAsync(lat, lon, r, ct);
-    var guessItems = await navSvc.GetGuessedToiletsAsync(lat, lon, r, incNouzovka, ct);
+    // Single combined Overpass request (real WCs + smart guesses + optional Nouzovka houses)
+    var osmAndGuessed = await navSvc.GetGuessedToiletsAsync(lat, lon, r, incNouzovka, ct);
 
     var commItems = communityToilets.GetNearby(lat, lon, r);
     List<PublicToiletItem> merged = [.. commItems];
-    foreach (var o in realItems) {
-        if (!merged.Any(c => SharedMobilityService.FastMeters(c.Lat, c.Lon, o.Lat, o.Lon) < 20.0))
-            merged.Add(o);
-    }
-    foreach (var g in guessItems) {
+    foreach (var g in osmAndGuessed) {
         if (!merged.Any(c => SharedMobilityService.FastMeters(c.Lat, c.Lon, g.Lat, g.Lon) < 18.0))
             merged.Add(g);
     }
