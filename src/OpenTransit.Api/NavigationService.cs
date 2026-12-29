@@ -327,9 +327,6 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                     // try next Overpass mirror
                 }
             }
-            } finally {
-                _overpassGate.Release();
-            }
         }
 
         if (rawList is null) return [];
