@@ -80,6 +80,7 @@ import eu.openblue.transit.data.OpenTransitApi
 import eu.openblue.transit.data.StopItem
 import eu.openblue.transit.data.TripExtraInfo
 import eu.openblue.transit.data.TripStopItem
+import eu.openblue.transit.service.AlightingAlarmController
 import eu.openblue.transit.service.LiveTrackingStatus
 import eu.openblue.transit.service.TrackedStop
 import eu.openblue.transit.service.TrackedTripPayload
@@ -504,6 +505,96 @@ fun TripDetailScreen(
                 .padding(horizontal = 12.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Alighting sleep alarm card (GPS wake-up 1.2 km before target stop)
+            val alarmState by AlightingAlarmController.state.collectAsState()
+            val thisTripId = trip?.tripId ?: -1L
+            val isAlarmActiveHere = alarmState != null && alarmState?.tripId == thisTripId && alarmState?.stopName == effectiveArrStop.name
+            val hasValidTargetCoords = effectiveArrStop.latitude != 0.0 || effectiveArrStop.longitude != 0.0
+            if (hasValidTargetCoords) {
+                Surface(
+                    color = if (isAlarmActiveHere) Color(0xFF14291E) else WebColors.Surface1,
+                    border = BorderStroke(1.dp, if (isAlarmActiveHere) Color(0xFF10B981) else WebColors.Border),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                painter = painterResource(if (isAlarmActiveHere) CoolIcons.BellRing else CoolIcons.MobileVibrate),
+                                contentDescription = null,
+                                tint = if (isAlarmActiveHere) Color(0xFF34D399) else WebColors.AccentLight,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = if (isAlarmActiveHere) {
+                                        tr("Hlídání výstupu zapnuto", "Alighting alarm active")
+                                    } else {
+                                        tr("Hlídání výstupu (usínací budík)", "Alighting wake-up alarm")
+                                    },
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = WebColors.TextPrimary
+                                )
+                                val sub = if (isAlarmActiveHere) {
+                                    val dm = alarmState?.distanceMeters
+                                    val dStr = if (dm != null) {
+                                        if (dm >= 1000) String.format(Locale.US, "%.1f km", dm / 1000.0) else "$dm m"
+                                    } else tr("čekám na GPS…", "waiting for GPS…")
+                                    "${effectiveArrStop.name} | ${tr("Zbývá", "Left")}: $dStr"
+                                } else {
+                                    tr("Probudí tě 1,2 km před ${effectiveArrStop.name}", "Wakes you 1.2 km before ${effectiveArrStop.name}")
+                                }
+                                Text(sub, fontSize = 11.5.sp, color = WebColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            color = if (isAlarmActiveHere) Color(0xFFDC2626) else WebColors.Accent,
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.clickable {
+                                if (isAlarmActiveHere) {
+                                    AlightingAlarmController.stop(context)
+                                } else {
+                                    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    if (!hasFine) {
+                                        fgLocationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                    } else {
+                                        val lineLbl = trip?.routeShortName?.ifBlank { trip.shortName } ?: tr("Spoj", "Trip")
+                                        AlightingAlarmController.start(
+                                            context = context,
+                                            tripId = thisTripId,
+                                            lineName = lineLbl,
+                                            stopName = effectiveArrStop.name,
+                                            targetLat = effectiveArrStop.latitude,
+                                            targetLon = effectiveArrStop.longitude
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = if (isAlarmActiveHere) tr("Vypnout", "Stop") else tr("Zapnout", "Enable"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Summary header card for this leg
             Surface(
                 color = WebColors.Surface1,

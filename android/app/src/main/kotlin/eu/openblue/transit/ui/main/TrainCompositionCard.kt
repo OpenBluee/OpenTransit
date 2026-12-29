@@ -1507,11 +1507,32 @@ private fun ExactSvgCarriageFloorplan(
             drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + hullW - 2f * s, marginY + 40f * s), Offset(marginX + hullW - 2f * s, marginY + hullH - 40f * s), 2f * s)
 
             // Exact facilities (zones, tables, WCs, service rooms, racks, boarding doors) from SVG
+            // Clamp all interior shapes inside carriage walls so tables/rooms NEVER overflow outside the train hull
+            val innerLeft = marginX + 4f * s
+            val innerRight = marginX + hullW - 4f * s
+            val innerTop = marginY + 4f * s
+            val innerBottom = marginY + hullH - 4f * s
+            fun clampedRect(fx: Float, fy: Float, fw: Float, fh: Float): Pair<Offset, Size>? {
+                val x1 = (fx * s).coerceIn(innerLeft, innerRight)
+                val y1 = (fy * s).coerceIn(innerTop, innerBottom)
+                val x2 = ((fx + fw) * s).coerceIn(innerLeft, innerRight)
+                val y2 = ((fy + fh) * s).coerceIn(innerTop, innerBottom)
+                if (x2 - x1 < 2f || y2 - y1 < 2f) return null
+                return Offset(x1, y1) to Size(x2 - x1, y2 - y1)
+            }
+
             val doorDash = PathEffect.dashPathEffect(floatArrayOf(4f * s, 3f * s), 0f)
             // First draw background zones (quiet, kids, luggage_zone, service, wc, rack)
             for (f in plan.facilities) {
-                val tl = Offset(f.x * s, f.y * s)
-                val sz = Size(f.w * s, f.h * s)
+                if (f.type == "door_step") {
+                    val isLeft = (f.x + f.w / 2f) < plan.viewW / 2f
+                    val wallX = if (isLeft) marginX else (marginX + hullW)
+                    drawLine(Color(0xFF008CFF), Offset(wallX, (f.y * s).coerceIn(innerTop, innerBottom)), Offset(wallX, ((f.y + f.h) * s).coerceIn(innerTop, innerBottom)), 2.8f * s, pathEffect = doorDash)
+                    continue
+                }
+                val rect = clampedRect(f.x, f.y, f.w, f.h) ?: continue
+                val tl = rect.first
+                val sz = rect.second
                 when (f.type) {
                     "quiet" -> {
                         drawRoundRect(Color(0x1FFACC15), tl, sz, CornerRadius(4f * s, 4f * s))
@@ -1541,29 +1562,22 @@ private fun ExactSvgCarriageFloorplan(
                         drawRoundRect(Color(0x1E38BDF8), tl, sz, CornerRadius(4f * s, 4f * s))
                         drawRoundRect(Color(0x8038BDF8), tl, sz, CornerRadius(4f * s, 4f * s), style = Stroke(1.1f * s))
                     }
-                    "door_step" -> {
-                        // Boarding door track on left/right wall
-                        val isLeft = (f.x + f.w / 2f) < plan.viewW / 2f
-                        val wallX = if (isLeft) marginX else (marginX + hullW)
-                        drawLine(Color(0xFF008CFF), Offset(wallX, f.y * s), Offset(wallX, (f.y + f.h) * s), 2.8f * s, pathEffect = doorDash)
-                    }
                 }
             }
-            // Draw tables on top of zone fills
+            // Draw tables on top of zone fills (clamped strictly inside carriage walls)
             for (f in plan.facilities) {
                 if (f.type == "table") {
-                    val tl = Offset(f.x * s, f.y * s)
-                    val sz = Size(f.w * s, f.h * s)
-                    drawRoundRect(Color(0xFF4B3726), tl, sz, CornerRadius(3f * s, 3f * s))
-                    drawRoundRect(Color(0xFF8B6745), tl, sz, CornerRadius(3f * s, 3f * s), style = Stroke(1f * s))
+                    val rect = clampedRect(f.x, f.y, f.w, f.h) ?: continue
+                    drawRoundRect(Color(0xFF4B3726), rect.first, rect.second, CornerRadius(3f * s, 3f * s))
+                    drawRoundRect(Color(0xFF8B6745), rect.first, rect.second, CornerRadius(3f * s, 3f * s), style = Stroke(1f * s))
                 }
             }
-            // Draw compartment & section dividers (solid walls + dashed interior doors)
+            // Draw compartment & section dividers (solid walls + dashed interior doors), clamped inside hull
             for (dv in plan.dividers) {
                 drawLine(
                     color = if (dv.dashed) Color(0xFF64748B) else Color(0xFF4B5568),
-                    start = Offset(dv.x1 * s, dv.y1 * s),
-                    end = Offset(dv.x2 * s, dv.y2 * s),
+                    start = Offset((dv.x1 * s).coerceIn(innerLeft, innerRight), (dv.y1 * s).coerceIn(innerTop, innerBottom)),
+                    end = Offset((dv.x2 * s).coerceIn(innerLeft, innerRight), (dv.y2 * s).coerceIn(innerTop, innerBottom)),
                     strokeWidth = (if (dv.dashed) 1.3f else 1.5f) * s,
                     pathEffect = if (dv.dashed) doorDash else null
                 )

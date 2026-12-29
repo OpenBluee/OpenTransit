@@ -75,6 +75,43 @@ public sealed class TrainCompositionService {
     private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, TrainCompositionInfo? Value)> Cache = new();
     private static readonly SemaphoreSlim LocationsLock = new(1, 1);
     private static Dictionary<string, long>? _rjCityIds;
+    private static Dictionary<string, int>? _sr70ByStation;
+
+    private static Dictionary<string, int> GetSr70Map() {
+        if (_sr70ByStation is not null) return _sr70ByStation;
+        var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        try {
+            string path = Path.Combine(AppContext.BaseDirectory, "cz_uic_stations.tsv");
+            if (File.Exists(path)) {
+                foreach (string line in File.ReadLines(path)) {
+                    int tab = line.IndexOf('\t');
+                    if (tab <= 0) continue;
+                    if (!int.TryParse(line.AsSpan(0, tab), out int sr70)) continue;
+                    string name = line[(tab + 1)..].Trim();
+                    if (name.Length > 0) {
+                        map.TryAdd(NormalizeCityKey(name), sr70);
+                        string clean = NormalizeCityKey(Regex.Replace(name, @"\b(hl\.n\.|hlavní nádraží|nádr\.|nádraží|město|střed)\b", "", RegexOptions.IgnoreCase));
+                        if (clean.Length >= 3) map.TryAdd(clean, sr70);
+                    }
+                }
+            }
+        } catch { /* non-fatal */ }
+        _sr70ByStation = map;
+        return map;
+    }
+
+    private static int? ResolveSr70(string? stopName) {
+        if (string.IsNullOrWhiteSpace(stopName)) return null;
+        var map = GetSr70Map();
+        if (map.Count == 0) return null;
+        string k1 = NormalizeCityKey(stopName);
+        if (map.TryGetValue(k1, out int id)) return id;
+        string noComma = NormalizeCityKey(stopName.Replace(",", " "));
+        if (map.TryGetValue(noComma, out int id2)) return id2;
+        string stripped = NormalizeCityKey(Regex.Replace(stopName, @"\b(hl\.n\.|hlavní nádraží|nádr\.|nádraží|město|střed)\b", "", RegexOptions.IgnoreCase));
+        if (stripped.Length >= 3 && map.TryGetValue(stripped, out int id3)) return id3;
+        return null;
+    }
 
     private static HttpClient CreateHttpClient() {
         HttpClient c = new() { Timeout = TimeSpan.FromSeconds(10) };
@@ -95,7 +132,8 @@ public sealed class TrainCompositionService {
         CancellationToken ct = default
     ) {
         bool isRail = trip.RouteType == 2 || (trip.RouteType >= 100 && trip.RouteType <= 199);
-        if (!isRail) return null;
+        bool isBus  = trip.RouteType == 3 || (trip.RouteType >= 700 && trip.RouteType <= 704);
+        if (!isRail && !isBus) return null;
 
         string agency = (trip.AgencyName ?? "").Trim();
         string line   = (trip.RouteShortName ?? "").Trim();
@@ -103,40 +141,161 @@ public sealed class TrainCompositionService {
         string combined = $"{agency} {line} {num}".ToLowerInvariant();
 
         bool isRegioJet = combined.Contains("regiojet") || Regex.IsMatch(line, @"^RJ\b", RegexOptions.IgnoreCase);
-        if (!isRegioJet) return null;
+        bool isCd = isRail && (combined.Contains("české dráhy") || combined.Contains("ceske drahy") || agency.Equals("ČD", StringComparison.OrdinalIgnoreCase) || combined.Contains("cd, a.s"));
 
-        string? trainDigits = ExtractTrainNumber(num) ?? ExtractTrainNumber(line);
-        if (string.IsNullOrEmpty(trainDigits)) return null;
-
-        // Use requested date if today or future; otherwise default to today (falling back to tomorrow if today's train already departed)
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
         DateOnly targetDate = today;
         if (!string.IsNullOrWhiteSpace(dateIso) && DateOnly.TryParse(dateIso, out DateOnly parsedDate) && parsedDate >= today) {
             targetDate = parsedDate;
         }
 
-        string cacheKey = $"rj:{trainDigits}:{targetDate:yyyy-MM-dd}";
-        if (Cache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow) {
-            return cached.Value;
-        }
+        if (isRegioJet) {
+            string? trainDigits = ExtractTrainNumber(num) ?? ExtractTrainNumber(line);
+            if (!isBus && string.IsNullOrEmpty(trainDigits)) return null;
 
-        TrainCompositionInfo? result = null;
-        try {
-            result = await FetchRegioJetLiveCompositionAsync(
-                trainDigits, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, lastArrTime, targetDate, ct
-            );
-            if (result is null && targetDate == today) {
-                // Retry tomorrow if today's train has already departed
-                result = await FetchRegioJetLiveCompositionAsync(
-                    trainDigits, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, lastArrTime, today.AddDays(1), ct
-                );
+            string cacheKey = isBus
+                ? $"rjbus:{NormalizeCityKey(firstStopName ?? "")}:{NormalizeCityKey(lastStopName ?? "")}:{firstDepTime}:{targetDate:yyyy-MM-dd}"
+                : $"rj:{trainDigits}:{targetDate:yyyy-MM-dd}";
+            if (Cache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow) {
+                return cached.Value;
             }
-        } catch {
-            result = null;
+
+            TrainCompositionInfo? result = null;
+            try {
+                result = await FetchRegioJetLiveCompositionAsync(
+                    trainDigits ?? "", isBus, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, lastArrTime, targetDate, ct
+                );
+                if (result is null && targetDate == today) {
+                    result = await FetchRegioJetLiveCompositionAsync(
+                        trainDigits ?? "", isBus, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, lastArrTime, today.AddDays(1), ct
+                    );
+                }
+            } catch {
+                result = null;
+            }
+
+            Cache[cacheKey] = (DateTime.UtcNow.AddMinutes(result is not null ? 30 : 5), result);
+            return result;
         }
 
-        Cache[cacheKey] = (DateTime.UtcNow.AddMinutes(result is not null ? 30 : 5), result);
-        return result;
+        if (isCd) {
+            string? trainDigits = ExtractTrainNumber(num) ?? ExtractTrainNumber(line);
+            if (string.IsNullOrEmpty(trainDigits)) return null;
+            string cacheKey = $"cd:{trainDigits}:{targetDate:yyyy-MM-dd}";
+            if (Cache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow) {
+                return cached.Value;
+            }
+
+            TrainCompositionInfo? result = null;
+            try {
+                result = await FetchCdLiveCompositionAsync(trainDigits, firstStopName, lastStopName ?? trip.Headsign, targetDate, ct);
+            } catch {
+                result = null;
+            }
+            Cache[cacheKey] = (DateTime.UtcNow.AddMinutes(result is not null ? 45 : 5), result);
+            return result;
+        }
+
+        return null;
+    }
+
+    private static async Task<TrainCompositionInfo?> FetchCdLiveCompositionAsync(
+        string   trainDigits,
+        string?  firstStopName,
+        string?  lastStopName,
+        DateOnly date,
+        CancellationToken ct
+    ) {
+        int? sr70 = ResolveSr70(firstStopName) ?? ResolveSr70(lastStopName);
+        if (sr70 is null) return null;
+
+        string paramJson = JsonSerializer.Serialize(new[] { new { TrainNum = trainDigits, SR70 = sr70.Value, Date = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) } });
+        string url = $"https://razeniws.cdis.cz/apiws.svc/getTrains?trainParams={Uri.EscapeDataString(paramJson)}&lang=cs&client=cdweb&format=json";
+        string raw = (await Http.GetStringAsync(url, ct)).Trim();
+        if (raw.StartsWith('(')) raw = raw[1..];
+        if (raw.EndsWith(");")) raw = raw[..^2];
+        else if (raw.EndsWith(')')) raw = raw[..^1];
+
+        using JsonDocument doc = JsonDocument.Parse(raw);
+        if (!doc.RootElement.TryGetProperty("d", out JsonElement dEl) ||
+            !dEl.TryGetProperty("Trains", out JsonElement trainsEl) ||
+            trainsEl.ValueKind != JsonValueKind.Array || trainsEl.GetArrayLength() == 0) {
+            return null;
+        }
+
+        JsonElement trainEl = trainsEl[0];
+        if (!trainEl.TryGetProperty("Coachs", out JsonElement coachsEl) || coachsEl.ValueKind != JsonValueKind.Array || coachsEl.GetArrayLength() == 0) {
+            return null;
+        }
+
+        bool hasLoco = false;
+        string? locoLabel = null;
+        List<TrainCarriageInfo> cars = [];
+
+        foreach (JsonElement ch in coachsEl.EnumerateArray()) {
+            string imgAlt = ch.TryGetProperty("ImgAlt", out var ia) ? (ia.GetString() ?? "") : "";
+            string ctype  = ch.TryGetProperty("Type", out var ty) ? (ty.GetString() ?? "") : "";
+            string? cnum  = ch.TryGetProperty("Num", out var nu) && nu.ValueKind == JsonValueKind.String ? nu.GetString() : null;
+            bool noDetail = ch.TryGetProperty("NoDetail", out var nd) && nd.ValueKind == JsonValueKind.True;
+
+            if (imgAlt.Contains("Lokomotiva", StringComparison.OrdinalIgnoreCase) || (noDetail && string.IsNullOrWhiteSpace(cnum))) {
+                hasLoco = true;
+                if (!string.IsNullOrWhiteSpace(ctype) && !ctype.StartsWith('#')) locoLabel = ctype;
+                continue;
+            }
+
+            HashSet<string> amenities = [];
+            bool is1st = imgAlt.Contains("1. tříd", StringComparison.OrdinalIgnoreCase);
+            bool isBistro = imgAlt.Contains("Restaura", StringComparison.OrdinalIgnoreCase) || imgAlt.Contains("Bistro", StringComparison.OrdinalIgnoreCase);
+
+            if (ch.TryGetProperty("Services", out JsonElement svcs) && svcs.ValueKind == JsonValueKind.Array) {
+                foreach (JsonElement sv in svcs.EnumerateArray()) {
+                    string img = (sv.TryGetProperty("Img", out var si) ? si.GetString() : "") ?? "";
+                    switch (img.ToLowerInvariant()) {
+                        case "1": is1st = true; amenities.Add("tally_1"); break;
+                        case "2": amenities.Add("tally_2"); break;
+                        case "wifi": case "wifi2": amenities.Add("wifi"); break;
+                        case "zas": amenities.Add("power"); break;
+                        case "tichy": amenities.Add("volume_off"); break;
+                        case "deti": case "kino": amenities.Add("child_care"); break;
+                        case "kolo": case "kolo_r": case "kolo_sr": amenities.Add("pedal_bike"); break;
+                        case "inv": case "inv_p": case "inv_pl": amenities.Add("accessible"); break;
+                        case "rest": case "bistro": isBistro = true; amenities.Add("utensils"); break;
+                    }
+                }
+            }
+            amenities.Add("wc");
+
+            string classLabel = isBistro ? "Bistro / Restaurační" : (is1st ? "1. třída" : "2. třída");
+            string accent = isBistro ? "#F59E0B" : (is1st ? "#FBBF24" : "#38BDF8");
+            string layoutType = isBistro ? "bistro" : (imgAlt.Contains("kupé", StringComparison.OrdinalIgnoreCase) ? "kupe_6" : "open_2plus2");
+            string? zoneHl = amenities.Contains("volume_off") ? "quiet" : (amenities.Contains("child_care") ? "kids" : null);
+
+            cars.Add(new TrainCarriageInfo(
+                Number: string.IsNullOrWhiteSpace(cnum) ? (cars.Count + 1).ToString() : cnum,
+                Series: string.IsNullOrWhiteSpace(ctype) ? imgAlt : ctype,
+                ClassLabel: classLabel,
+                ClassLevel: isBistro ? 0 : (is1st ? 1 : 2),
+                Accent: accent,
+                LayoutType: layoutType,
+                ZoneHighlight: zoneHl,
+                Sector: "",
+                SeatCount: 0,
+                Amenities: amenities.ToList(),
+                SeatNumbers: [],
+                ExactPlan: null
+            ));
+        }
+
+        if (cars.Count == 0) return null;
+        return new TrainCompositionInfo(
+            UnitName: $"ČD {trainDigits}",
+            Direction: lastStopName ?? "",
+            HasLocomotive: hasLoco,
+            LocomotiveLabel: locoLabel,
+            IsEstimated: false,
+            Cars: cars
+        );
     }
 
     private sealed record CachedSvgTemplate(
@@ -664,6 +823,7 @@ public sealed class TrainCompositionService {
 
     private static async Task<TrainCompositionInfo?> FetchRegioJetLiveCompositionAsync(
         string trainDigits,
+        bool isBus,
         string fromStopName,
         string toStopName,
         string? firstDepTime,
@@ -688,17 +848,17 @@ public sealed class TrainCompositionService {
         int? targetDepMin = ParseHHMM(firstDepTime);
         int? targetArrMin = ParseHHMM(lastArrTime);
 
-        // Order candidate train routes by closest departure + arrival time so we find the exact train in 1 detail call
+        string expectedVehType = isBus ? "BUS" : "TRAIN";
         List<(string RouteId, long DepSt, long ArrSt, string FirstClassKey, int Score)> candidates = [];
         HashSet<string> seenIds = new(StringComparer.Ordinal);
         foreach (JsonElement r in routesEl.EnumerateArray()) {
-            bool isTrain = false;
+            bool matchesType = false;
             if (r.TryGetProperty("vehicleTypes", out JsonElement vt) && vt.ValueKind == JsonValueKind.Array) {
                 foreach (JsonElement v in vt.EnumerateArray()) {
-                    if (string.Equals(v.GetString(), "TRAIN", StringComparison.OrdinalIgnoreCase)) isTrain = true;
+                    if (string.Equals(v.GetString(), expectedVehType, StringComparison.OrdinalIgnoreCase)) matchesType = true;
                 }
             }
-            if (!isTrain) continue;
+            if (!matchesType) continue;
 
             string rid = r.GetProperty("id").GetString() ?? "";
             if (string.IsNullOrEmpty(rid) || !seenIds.Add(rid)) continue;
@@ -734,7 +894,8 @@ public sealed class TrainCompositionService {
                 string lineCode = sec.TryGetProperty("line", out JsonElement lineEl) && lineEl.TryGetProperty("code", out JsonElement codeEl)
                     ? (codeEl.GetString() ?? "")
                     : "";
-                if (!lineCode.Contains(trainDigits, StringComparison.Ordinal)) continue;
+                if (!isBus && !lineCode.Contains(trainDigits, StringComparison.Ordinal)) continue;
+                if (isBus && cand.Score > 25) continue;
 
                 long secId = sec.GetProperty("id").GetInt64();
                 long secDep = sec.GetProperty("departureStationId").GetInt64();
@@ -829,6 +990,48 @@ public sealed class TrainCompositionService {
                         }
                     }
                     amenities.Add("wc");
+
+                    // Multi-deck support for RegioJet buses (e.g. Setra Přízemí + Patro)
+                    if (isBus && v.TryGetProperty("decks", out JsonElement busDecks) && busDecks.ValueKind == JsonValueKind.Array && busDecks.GetArrayLength() > 0) {
+                        int dIdx = 0;
+                        foreach (JsonElement dk in busDecks.EnumerateArray()) {
+                            dIdx++;
+                            string dName = dk.TryGetProperty("name", out JsonElement dnEl2) ? (dnEl2.GetString() ?? "") : "";
+                            string? dUrl = dk.TryGetProperty("layoutURL", out JsonElement luEl2) ? luEl2.GetString() : null;
+                            List<int> dSeats = [];
+                            HashSet<int> dFree = [];
+                            foreach (string prop in new[] { "freeSeats", "occupiedSeats" }) {
+                                if (dk.TryGetProperty(prop, out JsonElement sArr) && sArr.ValueKind == JsonValueKind.Array) {
+                                    foreach (JsonElement s in sArr.EnumerateArray()) {
+                                        if (s.TryGetProperty("index", out JsonElement idxEl) && idxEl.TryGetInt32(out int idx)) {
+                                            dSeats.Add(idx);
+                                            if (prop == "freeSeats") dFree.Add(idx);
+                                        }
+                                    }
+                                }
+                            }
+                            dSeats = dSeats.Distinct().OrderBy(x => x).ToList();
+                            ExactCoachPlan? dPlan = await BuildExactPlanFromSvgAsync(dUrl, dFree, ct);
+                            string deckLabel = busDecks.GetArrayLength() > 1
+                                ? (dIdx == 1 ? "Přízemí" : "Patro")
+                                : (string.IsNullOrWhiteSpace(dName) ? "Autobus" : dName);
+                            cars.Add(new TrainCarriageInfo(
+                                Number: dIdx.ToString(),
+                                Series: string.IsNullOrWhiteSpace(dName) ? "RegioJet Bus" : dName,
+                                ClassLabel: deckLabel,
+                                ClassLevel: 2,
+                                Accent: "#FACC15",
+                                LayoutType: "open_2plus2",
+                                ZoneHighlight: null,
+                                Sector: "",
+                                SeatCount: dPlan?.Seats.Count ?? dSeats.Count,
+                                Amenities: amenities.ToList(),
+                                SeatNumbers: dSeats,
+                                ExactPlan: dPlan
+                            ));
+                        }
+                        continue;
+                    }
 
                     string deckName = "";
                     string? layoutUrl = null;
@@ -952,9 +1155,9 @@ public sealed class TrainCompositionService {
 
                 if (cars.Count > 0) {
                     return new TrainCompositionInfo(
-                        UnitName: $"RegioJet {lineCode.Trim()}",
+                        UnitName: isBus ? "RegioJet Bus" : $"RegioJet {lineCode.Trim()}",
                         Direction: dirTo,
-                        HasLocomotive: true,
+                        HasLocomotive: !isBus,
                         LocomotiveLabel: null,
                         IsEstimated: false,
                         Cars: cars

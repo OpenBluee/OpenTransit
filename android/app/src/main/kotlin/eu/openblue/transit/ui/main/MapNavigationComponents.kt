@@ -1509,3 +1509,143 @@ internal fun AddCommunityToiletDialog(
     }
 }
 
+@Composable
+internal fun FareProfileDialog(
+    initial: eu.openblue.transit.data.FareProfile,
+    onSave: (eu.openblue.transit.data.FareProfile) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var category by remember { mutableStateOf(initial.category) }
+    var hasIn25 by remember { mutableStateOf(initial.hasIn25) }
+    var hasIn50 by remember { mutableStateOf(initial.hasIn50) }
+    var hasLitacka by remember { mutableStateOf(initial.hasLitacka) }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = WebColors.Surface1,
+            border = BorderStroke(1.dp, WebColors.BorderStrong),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(painterResource(CoolIcons.Ticket), null, tint = Color(0xFF34D399), modifier = Modifier.size(20.dp))
+                        Text(tr("Slevový profil cestujícího", "Passenger discount profile"), fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                    }
+                    Icon(
+                        painterResource(CoolIcons.Close),
+                        tr("Zavřít", "Close"),
+                        tint = WebColors.TextSecondary,
+                        modifier = Modifier.size(20.dp).clickable { onDismiss() }
+                    )
+                }
+
+                Text(
+                    tr("Vyber svou věkovou kategorii a slevové karty — v každém spoji ti pak rovnou spočítáme tvoji cenu.", "Choose your fare category and discount cards — we'll compute your exact price on every journey."),
+                    fontSize = 12.sp,
+                    color = WebColors.TextSecondary
+                )
+
+                val cats = listOf(
+                    "adult" to tr("Dospělý (18–64)", "Adult (18–64)"),
+                    "student" to tr("Student / Mládež (ISIC, 15–26)", "Student / Youth (ISIC, 15–26)"),
+                    "child" to tr("Dítě (6–15)", "Child (6–15)"),
+                    "senior" to tr("Senior (65+)", "Senior (65+)")
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cats.forEach { (id, label) ->
+                        val active = category == id
+                        Surface(
+                            color = if (active) Color(0xFF0E2A22) else WebColors.Surface2,
+                            border = BorderStroke(1.dp, if (active) Color(0xFF10B981) else WebColors.Border),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { category = id }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (active) Color(0xFF34D399) else WebColors.TextPrimary)
+                                if (active) Icon(painterResource(CoolIcons.Check), null, tint = Color(0xFF34D399), modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                Text(tr("Slevové karty & kupony", "Discount cards & passes"), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        Triple("ČD In 25 (-25 % z obyčejného)", hasIn25) { hasIn25 = !hasIn25; if (hasIn25) hasIn50 = false },
+                        Triple("ČD In 50 (-50 % z obyčejného)", hasIn50) { hasIn50 = !hasIn50; if (hasIn50) hasIn25 = false },
+                        Triple(tr("PID Lítačka (Praha P+0+B zdarma)", "PID Lítačka (Prague P+0+B covered)"), hasLitacka) { hasLitacka = !hasLitacka }
+                    ).forEach { (label, checked, toggle) ->
+                        Surface(
+                            color = if (checked) WebColors.AccentBg else WebColors.Surface2,
+                            border = BorderStroke(1.dp, if (checked) WebColors.Accent else WebColors.Border),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { toggle() }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            ) {
+                                Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = WebColors.TextPrimary)
+                                Surface(
+                                    color = if (checked) WebColors.Accent else WebColors.Surface3,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        if (checked) tr("ZAP", "ON") else tr("VYP", "OFF"),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (checked) Color.White else WebColors.TextTertiary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    color = WebColors.Accent,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        onSave(
+                            eu.openblue.transit.data.FareProfile(
+                                category = category,
+                                hasIn25 = hasIn25,
+                                hasIn50 = hasIn50,
+                                hasLitacka = hasLitacka
+                            )
+                        )
+                    }
+                ) {
+                    Text(
+                        tr("Uložit profil", "Save profile"),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
