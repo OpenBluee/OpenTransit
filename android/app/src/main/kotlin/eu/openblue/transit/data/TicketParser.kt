@@ -113,6 +113,7 @@ object TicketParser {
             if (arrTime.isBlank()) arrTime = flix.arrivalTime
             if (trainOrLine.isBlank()) trainOrLine = flix.trainOrLine
             if (coachSeat.isBlank()) coachSeat = flix.coachSeat
+            if (direction.isBlank()) direction = flix.direction
             if (ticketCode.isBlank()) ticketCode = flix.ticketCode
             if (passengerName.isBlank()) passengerName = flix.passengerName
         }
@@ -127,6 +128,7 @@ object TicketParser {
             if (trainOrLine.isBlank()) trainOrLine = rj.trainOrLine
             if (coachSeat.isBlank()) coachSeat = rj.coachSeat
             if (ticketClass.isBlank()) ticketClass = rj.ticketClass
+            if (direction.isBlank()) direction = rj.direction
             if (price.isBlank()) price = rj.price
             if (passengers.isBlank()) passengers = rj.passengers
             if (ticketCode.isBlank()) ticketCode = rj.ticketCode
@@ -813,6 +815,7 @@ object TicketParser {
             toStation = to,
             trainOrLine = line,
             coachSeat = seat,
+            direction = if ("zpáteční" in all.lowercase() || "round trip" in all.lowercase()) "Zpáteční" else "Jednosměrná",
             ticketCode = code
         )
     }
@@ -922,6 +925,12 @@ object TicketParser {
             toStation = t
         }
 
+        val rjDirection = if ("zpáteční" in cleanPdf.lowercase() || "return ticket" in cleanPdf.lowercase()) {
+            "Zpáteční"
+        } else {
+            "Jednosměrná"
+        }
+
         return ParsedTicketData(
             carrier = TicketCarrier.REGIOJET,
             fromStation = fromStation,
@@ -932,6 +941,7 @@ object TicketParser {
             trainOrLine = line,
             coachSeat = coachSeat,
             ticketClass = cls,
+            direction = rjDirection,
             price = price,
             passengers = passengers,
             ticketCode = code
