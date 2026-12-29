@@ -674,3 +674,77 @@ data class TripReportItem(
     val confirms: Int = 1,
     val resolved: Int = 0
 )
+
+data class NavPlaceResult(
+    val name: String,
+    val subtitle: String,
+    val lat: Double,
+    val lon: Double,
+    val type: String, // "stop", "address", "street", "poi"
+    val stopIndex: Long? = null
+)
+
+data class PublicToiletItem(
+    val id: Long,
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val distanceMeters: Int,
+    val fee: String? = null,          // "free", "paid", null
+    val charge: String? = null,
+    val wheelchair: String? = null,   // "yes", "limited", "no", null
+    val openingHours: String? = null,
+    val changingTable: Boolean = false,
+    val operator: String? = null
+)
+
+data class NavManeuverStep(
+    val instruction: String,
+    val maneuverType: String,
+    val streetName: String,
+    val distanceMeters: Int,
+    val durationSeconds: Int,
+    val lat: Double,
+    val lon: Double
+)
+
+data class NavTransitStopPoint(
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val time: String? = null
+)
+
+data class NavSegment(
+    val kind: String, // "walk", "bike", "transit"
+    val title: String,
+    val subtitle: String? = null,
+    val distanceMeters: Int,
+    val durationSeconds: Int,
+    val coordinates: List<Pair<Double, Double>>,
+    val steps: List<NavManeuverStep>,
+    val lineName: String? = null,
+    val mode: String? = null,
+    val headsign: String? = null,
+    val fromStop: String? = null,
+    val toStop: String? = null,
+    val departureTime: String? = null,
+    val arrivalTime: String? = null,
+    val platform: String? = null,
+    val stopCount: Int? = null,
+    val intermediateStops: List<NavTransitStopPoint> = emptyList(),
+    val mobilityProvider: String? = null,
+    val pickupStation: String? = null,
+    val dropoffStation: String? = null,
+    val bikesAvailable: Int? = null
+)
+
+data class NavPlanResponse(
+    val mode: String, // "transit", "walk", "bike"
+    val totalDistanceMeters: Int,
+    val totalDurationSeconds: Int,
+    val departureTime: String,
+    val arrivalTime: String,
+    val summary: String,
+    val segments: List<NavSegment>
+)

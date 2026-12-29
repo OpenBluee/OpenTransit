@@ -35,6 +35,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<DisruptionService>
 builder.Services.AddSingleton<TrainAmenitiesService>();
 builder.Services.AddSingleton<TrainCompositionService>();
 builder.Services.AddSingleton<FlixBusPriceService>();
+builder.Services.AddSingleton<NavigationService>();
 string cacheDirPath = Path.Combine(AppContext.BaseDirectory, "cache");
 IredoTariffClient.ConfigurePersistence(cacheDirPath);
 IredoSplitCache.ConfigurePersistence(cacheDirPath);
@@ -1061,6 +1062,68 @@ app.MapGet("/api/walk-route", async (
     } catch {
         return Results.Ok(fallback);
     }
+});
+
+app.MapGet("/api/geocode", async (
+    string?                  q,
+    double?                  lat,
+    double?                  lon,
+    string?                  country,
+    CountryTimetableRegistry reg,
+    NavigationService        navSvc,
+    CancellationToken        ct
+) => {
+    if (string.IsNullOrWhiteSpace(q)) return Results.Ok(Array.Empty<NavPlaceResult>());
+    CountryDataset ds = reg.Get(country);
+    var results = await navSvc.SearchPlacesAsync(q, lat, lon, ds.StopIndex, ct);
+    return Results.Ok(results);
+});
+
+app.MapGet("/api/public-toilets", async (
+    double            lat,
+    double            lon,
+    int?              radius,
+    NavigationService navSvc,
+    CancellationToken ct
+) => {
+    if (lat == 0 && lon == 0) return Results.BadRequest(new { error = "lat and lon required" });
+    var items = await navSvc.GetPublicToiletsAsync(lat, lon, radius ?? 1500, ct);
+    return Results.Ok(items);
+});
+
+app.MapGet("/api/navigate/plan", async (
+    double                   fromLat,
+    double                   fromLon,
+    double                   toLat,
+    double                   toLon,
+    string?                  mode,
+    string?                  country,
+    bool?                    includeBikes,
+    string?                  lang,
+    CountryTimetableRegistry reg,
+    SharedMobilityService    mobility,
+    NavigationService        navSvc,
+    CancellationToken        ct
+) => {
+    if ((fromLat == 0 && fromLon == 0) || (toLat == 0 && toLon == 0)) {
+        return Results.BadRequest(new { error = "fromLat, fromLon, toLat, toLon are required" });
+    }
+    CountryDataset ds = reg.Get(country);
+    DateTime nowLocal = GetPragueNow();
+    var plan = await navSvc.PlanDoorToDoorAsync(
+        fromLat, fromLon, toLat, toLon,
+        mode ?? "transit",
+        includeBikes ?? true,
+        lang ?? "cs",
+        nowLocal,
+        ds,
+        mobility,
+        ct);
+    if (plan is null) {
+        // If transit found no nearby stop / connection, return 404 so client can show walk/bike
+        return Results.NotFound(new { error = "No route found for selected mode" });
+    }
+    return Results.Ok(plan);
 });
 
 app.MapGet("/api/trips/{tripId:long}/stops", (long tripId, string? country, CountryTimetableRegistry reg) => {

@@ -1196,4 +1196,155 @@ class OpenTransitApi(
         confirms = o.optInt("confirms", 1),
         resolved = o.optInt("resolved", 0)
     )
+
+    private fun httpGet(path: String): String {
+        val conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 12000
+        }
+        return try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun searchPlaces(
+        query: String,
+        lat: Double? = null,
+        lon: Double? = null,
+        country: String = "cz"
+    ): List<NavPlaceResult> = withContext(Dispatchers.IO) {
+        val sb = StringBuilder("/api/geocode?q=${encode(query)}&country=${encode(country)}")
+        if (lat != null && lon != null) {
+            sb.append("&lat=$lat&lon=$lon")
+        }
+        val text = httpGet(sb.toString())
+        val arr = JSONArray(text)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            NavPlaceResult(
+                name = o.optString("name", ""),
+                subtitle = o.optString("subtitle", ""),
+                lat = o.optDouble("lat", 0.0),
+                lon = o.optDouble("lon", 0.0),
+                type = o.optString("type", "poi"),
+                stopIndex = if (o.has("stopIndex") && !o.isNull("stopIndex")) o.optLong("stopIndex") else null
+            )
+        }
+    }
+
+    suspend fun fetchPublicToilets(
+        lat: Double,
+        lon: Double,
+        radiusMeters: Int = 1500
+    ): List<PublicToiletItem> = withContext(Dispatchers.IO) {
+        val text = httpGet("/api/public-toilets?lat=$lat&lon=$lon&radius=$radiusMeters")
+        val arr = JSONArray(text)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            PublicToiletItem(
+                id = o.optLong("id", 0L),
+                name = o.optString("name", "Veřejné WC"),
+                lat = o.optDouble("lat", 0.0),
+                lon = o.optDouble("lon", 0.0),
+                distanceMeters = o.optInt("distanceMeters", 0),
+                fee = o.optString("fee", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                charge = o.optString("charge", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                wheelchair = o.optString("wheelchair", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                openingHours = o.optString("openingHours", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                changingTable = o.optBoolean("changingTable", false),
+                operator = o.optString("operator", "").takeIf { s -> s.isNotEmpty() && s != "null" }
+            )
+        }
+    }
+
+    suspend fun planNavigation(
+        fromLat: Double,
+        fromLon: Double,
+        toLat: Double,
+        toLon: Double,
+        mode: String = "transit",
+        country: String = "cz",
+        includeBikes: Boolean = true,
+        lang: String = "cs"
+    ): NavPlanResponse? = withContext(Dispatchers.IO) {
+        try {
+            val url = "/api/navigate/plan?fromLat=$fromLat&fromLon=$fromLon&toLat=$toLat&toLon=$toLon&mode=${encode(mode)}&country=${encode(country)}&includeBikes=$includeBikes&lang=${encode(lang)}"
+            val text = httpGet(url)
+            val o = JSONObject(text)
+            val segsArr = o.optJSONArray("segments") ?: JSONArray()
+            val segs = List(segsArr.length()) { i ->
+                val s = segsArr.getJSONObject(i)
+                val cArr = s.optJSONArray("coordinates") ?: JSONArray()
+                val coords = List(cArr.length()) { ci ->
+                    val pt = cArr.getJSONArray(ci)
+                    pt.getDouble(0) to pt.getDouble(1)
+                }
+                val stArr = s.optJSONArray("steps") ?: JSONArray()
+                val steps = List(stArr.length()) { si ->
+                    val st = stArr.getJSONObject(si)
+                    NavManeuverStep(
+                        instruction = st.optString("instruction", ""),
+                        maneuverType = st.optString("maneuverType", "straight"),
+                        streetName = st.optString("streetName", ""),
+                        distanceMeters = st.optInt("distanceMeters", 0),
+                        durationSeconds = st.optInt("durationSeconds", 0),
+                        lat = st.optDouble("lat", 0.0),
+                        lon = st.optDouble("lon", 0.0)
+                    )
+                }
+                val isArr = s.optJSONArray("intermediateStops")
+                val interStops = if (isArr != null) {
+                    List(isArr.length()) { ii ->
+                        val isp = isArr.getJSONObject(ii)
+                        NavTransitStopPoint(
+                            name = isp.optString("name", ""),
+                            lat = isp.optDouble("lat", 0.0),
+                            lon = isp.optDouble("lon", 0.0),
+                            time = isp.optString("time", "").takeIf { it.isNotEmpty() && it != "null" }
+                        )
+                    }
+                } else emptyList()
+
+                NavSegment(
+                    kind = s.optString("kind", "walk"),
+                    title = s.optString("title", ""),
+                    subtitle = s.optString("subtitle", "").takeIf { it.isNotEmpty() && it != "null" },
+                    distanceMeters = s.optInt("distanceMeters", 0),
+                    durationSeconds = s.optInt("durationSeconds", 0),
+                    coordinates = coords,
+                    steps = steps,
+                    lineName = s.optString("lineName", "").takeIf { it.isNotEmpty() && it != "null" },
+                    mode = s.optString("mode", "").takeIf { it.isNotEmpty() && it != "null" },
+                    headsign = s.optString("headsign", "").takeIf { it.isNotEmpty() && it != "null" },
+                    fromStop = s.optString("fromStop", "").takeIf { it.isNotEmpty() && it != "null" },
+                    toStop = s.optString("toStop", "").takeIf { it.isNotEmpty() && it != "null" },
+                    departureTime = s.optString("departureTime", "").takeIf { it.isNotEmpty() && it != "null" },
+                    arrivalTime = s.optString("arrivalTime", "").takeIf { it.isNotEmpty() && it != "null" },
+                    platform = s.optString("platform", "").takeIf { it.isNotEmpty() && it != "null" },
+                    stopCount = if (s.has("stopCount") && !s.isNull("stopCount")) s.optInt("stopCount") else null,
+                    intermediateStops = interStops,
+                    mobilityProvider = s.optString("mobilityProvider", "").takeIf { it.isNotEmpty() && it != "null" },
+                    pickupStation = s.optString("pickupStation", "").takeIf { it.isNotEmpty() && it != "null" },
+                    dropoffStation = s.optString("dropoffStation", "").takeIf { it.isNotEmpty() && it != "null" },
+                    bikesAvailable = if (s.has("bikesAvailable") && !s.isNull("bikesAvailable")) s.optInt("bikesAvailable") else null
+                )
+            }
+            NavPlanResponse(
+                mode = o.optString("mode", mode),
+                totalDistanceMeters = o.optInt("totalDistanceMeters", 0),
+                totalDurationSeconds = o.optInt("totalDurationSeconds", 0),
+                departureTime = o.optString("departureTime", ""),
+                arrivalTime = o.optString("arrivalTime", ""),
+                summary = o.optString("summary", ""),
+                segments = segs
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

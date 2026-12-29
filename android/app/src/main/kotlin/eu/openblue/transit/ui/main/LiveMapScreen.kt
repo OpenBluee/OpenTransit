@@ -10,7 +10,12 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
+import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,7 +61,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import eu.openblue.transit.data.LegItem
 import eu.openblue.transit.data.LiveVehicleItem
+import eu.openblue.transit.data.NavPlaceResult
+import eu.openblue.transit.data.NavPlanResponse
 import eu.openblue.transit.data.OpenTransitApi
+import eu.openblue.transit.data.PublicToiletItem
 import eu.openblue.transit.data.StopItem
 import eu.openblue.transit.data.TripInfo
 import eu.openblue.transit.ui.theme.CoolIcons
@@ -64,16 +72,22 @@ import eu.openblue.transit.ui.theme.WebColors
 import eu.openblue.transit.ui.theme.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.tileprovider.MapTileProviderBasic
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.TilesOverlay
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 internal fun LiveMapScreen(
@@ -84,6 +98,7 @@ internal fun LiveMapScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val api = remember { OpenTransitApi() }
+    val appLang = remember { if (Locale.getDefault().language.equals("en", ignoreCase = true)) "en" else "cs" }
 
     var selectedMode by remember { mutableStateOf("all") }
     var vehicles by remember { mutableStateOf<List<LiveVehicleItem>>(emptyList()) }
@@ -94,17 +109,96 @@ internal fun LiveMapScreen(
     var viewportTick by remember { mutableIntStateOf(0) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
+    // Navigation & Public WC state
+    var userLocation by remember { mutableStateOf<Pair<Double, Double>?>(getLastKnownLocation(context)) }
+    var showSearchOverlay by remember { mutableStateOf(false) }
+    var showToilets by remember { mutableStateOf(false) }
+    var toilets by remember { mutableStateOf<List<PublicToiletItem>>(emptyList()) }
+    var toiletsLoading by remember { mutableStateOf(false) }
+    var selectedToilet by remember { mutableStateOf<PublicToiletItem?>(null) }
+
+    var navDestination by remember { mutableStateOf<NavPlaceResult?>(null) }
+    var navMode by remember { mutableStateOf("transit") } // "transit", "walk", "bike"
+    var navIncludeBikes by remember { mutableStateOf(true) }
+    var navPlan by remember { mutableStateOf<NavPlanResponse?>(null) }
+    var navLoading by remember { mutableStateOf(false) }
+    var navError by remember { mutableStateOf<String?>(null) }
+
+    var isNavigating by remember { mutableStateOf(false) }
+    var activeSegmentIdx by remember { mutableIntStateOf(0) }
+    var activeStepIdx by remember { mutableIntStateOf(0) }
+    var followUserGps by remember { mutableStateOf(true) }
+    var voiceEnabled by remember { mutableStateOf(true) }
+    var isRerouting by remember { mutableStateOf(false) }
+    var lastRerouteMs by remember { mutableStateOf(0L) }
+    var lastSpokenKey by remember { mutableStateOf("") }
+
     val mapView = remember { createLiveVehiclesMapView(context, countryCode) }
     val badgeCache = remember { HashMap<String, BitmapDrawable>() }
+    val toiletPinCache = remember { HashMap<String, BitmapDrawable>() }
+    val userPuckDrawable = remember { createUserLocationPuckDrawable(context) }
+    val destPinDrawable = remember { createDestPinDrawable(context) }
     val labelsOverlay = remember { createEsriDarkLabelsOverlay(context) }
+
+    // Text-to-Speech for turn-by-turn voice guidance
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(isNavigating) {
+        var engine: TextToSpeech? = null
+        if (isNavigating) {
+            engine = TextToSpeech(context) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    val targetLoc = if (appLang == "en") Locale.US else Locale("cs", "CZ")
+                    engine?.language = targetLoc
+                }
+            }
+            ttsEngine = engine
+        }
+        onDispose {
+            engine?.stop()
+            engine?.shutdown()
+            ttsEngine = null
+        }
+    }
+
+    // Live GPS updates while on map (faster 1.5s updates during active navigation, 8s otherwise)
+    DisposableEffect(isNavigating) {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val lm = if (fine || coarse) context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager else null
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                userLocation = location.latitude to location.longitude
+            }
+            @Deprecated("Deprecated in API 29")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+        if (lm != null) {
+            val minTime = if (isNavigating) 1500L else 8000L
+            val minDist = if (isNavigating) 2f else 10f
+            runCatching {
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, minTime, minDist, listener, Looper.getMainLooper())
+                }
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, minTime * 2, minDist, listener, Looper.getMainLooper())
+                }
+            }
+        }
+        onDispose {
+            runCatching { lm?.removeUpdates(listener) }
+        }
+    }
 
     // Center on country change (if user hasn't explicitly centered on GPS in same country)
     LaunchedEffect(countryCode) {
         selectedVehicle = null
         val userLoc = getLastKnownLocation(context)
+        if (userLoc != null) userLocation = userLoc
         val defaultCenter = defaultCenterForCountry(countryCode)
         if (userLoc != null && isNearCountry(userLoc.first, userLoc.second, countryCode)) {
-            mapView.controller.setZoom(12.5)
+            mapView.controller.setZoom(13.0)
             mapView.controller.setCenter(GeoPoint(userLoc.first, userLoc.second))
         } else {
             mapView.controller.setZoom(defaultCenter.third)
@@ -132,8 +226,9 @@ internal fun LiveMapScreen(
         }
     }
 
-    // Fetch live vehicles on viewport/mode/country change (debounced) + every 15s
-    LaunchedEffect(countryCode, selectedMode, viewportTick, refreshTrigger) {
+    // Fetch live vehicles on viewport/mode/country change (debounced) + every 15s (paused during active turn-by-turn nav)
+    LaunchedEffect(countryCode, selectedMode, viewportTick, refreshTrigger, isNavigating) {
+        if (isNavigating) return@LaunchedEffect
         if (viewportTick > 0) delay(350)
         while (true) {
             isLoading = vehicles.isEmpty()
@@ -152,7 +247,6 @@ internal fun LiveMapScreen(
                 vehicles = resp.vehicles
                 totalInCountry = resp.totalWithGps
                 totalInView = resp.totalInView
-                // Keep selected vehicle updated with latest coordinates/delay
                 val curSel = selectedVehicle
                 if (curSel != null) {
                     resp.vehicles.firstOrNull { it.tripId == curSel.tripId }?.let { updated ->
@@ -165,34 +259,320 @@ internal fun LiveMapScreen(
         }
     }
 
-    // Redraw markers whenever vehicles or selection changes
-    LaunchedEffect(vehicles, selectedVehicle) {
+    // Fetch public toilets when WC layer is toggled on or map moves
+    LaunchedEffect(showToilets, viewportTick) {
+        if (!showToilets) {
+            toilets = emptyList()
+            selectedToilet = null
+            return@LaunchedEffect
+        }
+        delay(300)
+        toiletsLoading = true
+        val center = mapView.mapCenter
+        val qLat = center?.latitude ?: userLocation?.first ?: 50.08
+        val qLon = center?.longitude ?: userLocation?.second ?: 14.43
+        runCatching {
+            toilets = api.fetchPublicToilets(qLat, qLon, radiusMeters = 1800)
+        }
+        toiletsLoading = false
+    }
+
+    // Plan door-to-door route whenever destination / mode / Nextbike toggle changes
+    LaunchedEffect(navDestination, navMode, navIncludeBikes, countryCode) {
+        val dest = navDestination ?: return@LaunchedEffect
+        navLoading = true
+        navError = null
+        val origin = userLocation ?: mapView.mapCenter?.let { it.latitude to it.longitude }
+        if (origin == null) {
+            navError = if (appLang == "en") "Could not determine starting location." else "Nepodařilo se určit výchozí polohu."
+            navLoading = false
+            return@LaunchedEffect
+        }
+        val planned = runCatching {
+            api.planNavigation(
+                fromLat = origin.first,
+                fromLon = origin.second,
+                toLat = dest.lat,
+                toLon = dest.lon,
+                mode = navMode,
+                country = countryCode,
+                includeBikes = navIncludeBikes,
+                lang = appLang
+            )
+        }.getOrNull()
+        navLoading = false
+        if (planned == null) {
+            navPlan = null
+            navError = if (navMode == "transit") {
+                if (appLang == "en") "No transit connection found nearby. Try Walk or Nextbike." else "V okolí není MHD spojení. Zkus Pěšky nebo Nextbike."
+            } else {
+                if (appLang == "en") "Could not calculate route." else "Trasu se nepodařilo spočítat."
+            }
+        } else {
+            navPlan = planned
+            activeSegmentIdx = 0
+            activeStepIdx = 0
+            // Fit map to route bounds
+            val allPts = planned.segments.flatMap { it.coordinates }
+            if (allPts.size >= 2) {
+                val minLat = allPts.minOf { it.first }
+                val maxLat = allPts.maxOf { it.first }
+                val minLon = allPts.minOf { it.second }
+                val maxLon = allPts.maxOf { it.second }
+                val padLat = ((maxLat - minLat) * 0.25).coerceAtLeast(0.002)
+                val padLon = ((maxLon - minLon) * 0.25).coerceAtLeast(0.002)
+                runCatching {
+                    mapView.zoomToBoundingBox(
+                        BoundingBox(maxLat + padLat, maxLon + padLon, minLat - padLat, minLon - padLon),
+                        true,
+                        80
+                    )
+                }
+            }
+        }
+    }
+
+    // Active turn-by-turn GPS tracking, auto-advance, transit stop countdown & auto-reroute
+    LaunchedEffect(isNavigating, userLocation, navPlan, activeSegmentIdx, activeStepIdx) {
+        if (!isNavigating) return@LaunchedEffect
+        val plan = navPlan ?: return@LaunchedEffect
+        val loc = userLocation ?: return@LaunchedEffect
+        val seg = plan.segments.getOrNull(activeSegmentIdx) ?: return@LaunchedEffect
+
+        if (followUserGps) {
+            mapView.controller.animateTo(GeoPoint(loc.first, loc.second))
+            if (mapView.zoomLevelDouble < 16.0) {
+                mapView.controller.setZoom(16.5)
+            }
+        }
+
+        if (seg.kind != "transit") {
+            val steps = seg.steps
+            if (steps.isNotEmpty()) {
+                val nextIdx = (activeStepIdx + 1).coerceAtMost(steps.lastIndex)
+                if (nextIdx > activeStepIdx) {
+                    val dNext = haversineMeters(loc.first, loc.second, steps[nextIdx].lat, steps[nextIdx].lon)
+                    if (dNext < 22.0) {
+                        activeStepIdx = nextIdx
+                    }
+                } else {
+                    // Check if arrived at end of segment
+                    val endPt = seg.coordinates.lastOrNull()
+                    if (endPt != null && haversineMeters(loc.first, loc.second, endPt.first, endPt.second) < 25.0) {
+                        if (activeSegmentIdx < plan.segments.lastIndex) {
+                            activeSegmentIdx++
+                            activeStepIdx = 0
+                        }
+                    }
+                }
+            }
+            // Auto-reroute if drifted > 55m from polyline
+            val offDist = distanceToPolylineMeters(loc.first, loc.second, seg.coordinates)
+            val nowMs = System.currentTimeMillis()
+            val dest = navDestination
+            if (offDist > 55.0 && dest != null && !isRerouting && nowMs - lastRerouteMs > 15_000L) {
+                isRerouting = true
+                lastRerouteMs = nowMs
+                val updated = runCatching {
+                    api.planNavigation(
+                        fromLat = loc.first,
+                        fromLon = loc.second,
+                        toLat = dest.lat,
+                        toLon = dest.lon,
+                        mode = navMode,
+                        country = countryCode,
+                        includeBikes = navIncludeBikes,
+                        lang = appLang
+                    )
+                }.getOrNull()
+                if (updated != null) {
+                    navPlan = updated
+                    activeSegmentIdx = 0
+                    activeStepIdx = 0
+                }
+                isRerouting = false
+            }
+        } else {
+            // Transit segment: advance to next segment when within 65m of destination stop
+            val alightPt = seg.intermediateStops.lastOrNull()
+            if (alightPt != null && haversineMeters(loc.first, loc.second, alightPt.lat, alightPt.lon) < 65.0) {
+                if (activeSegmentIdx < plan.segments.lastIndex) {
+                    activeSegmentIdx++
+                    activeStepIdx = 0
+                }
+            }
+        }
+    }
+
+    // Voice guidance announcement on step/segment change
+    LaunchedEffect(isNavigating, voiceEnabled, activeSegmentIdx, activeStepIdx, navPlan) {
+        if (!isNavigating || !voiceEnabled) return@LaunchedEffect
+        val plan = navPlan ?: return@LaunchedEffect
+        val seg = plan.segments.getOrNull(activeSegmentIdx) ?: return@LaunchedEffect
+        val step = seg.steps.getOrNull(activeStepIdx)
+        val key = "$activeSegmentIdx:$activeStepIdx:${step?.instruction ?: seg.title}"
+        if (key == lastSpokenKey) return@LaunchedEffect
+        lastSpokenKey = key
+        val speech = if (seg.kind == "transit") {
+            if (appLang == "en") "Board ${seg.lineName ?: "transit"} towards ${seg.headsign ?: seg.toStop ?: ""}"
+            else "Nastup na ${seg.lineName ?: "spoj"} směr ${seg.headsign ?: seg.toStop ?: ""}"
+        } else {
+            step?.instruction ?: seg.title
+        }
+        runCatching {
+            ttsEngine?.speak(speech, TextToSpeech.QUEUE_FLUSH, null, key)
+        }
+    }
+
+    // Redraw all map overlays: labels, long-press listener, route polylines, vehicles, WC pins, user puck, destination pin
+    LaunchedEffect(vehicles, selectedVehicle, toilets, selectedToilet, navPlan, navDestination, userLocation, isNavigating) {
         mapView.overlays.clear()
         mapView.overlays.add(labelsOverlay)
 
-        val selId = selectedVehicle?.tripId
-        vehicles.forEach { v ->
-            val isSel = v.tripId == selId
-            val label = shortVehicleBadge(v)
-            val fillColor = vehicleColorInt(v.routeType)
-            val isDelayed = v.delayMinutes >= 5
-            val cacheKey = "$label|$fillColor|$isDelayed|$isSel"
-            val icon = badgeCache.getOrPut(cacheKey) {
-                createVehicleBadgeDrawable(context, label, fillColor, isDelayed, isSel)
+        // Long-press anywhere on map to navigate there
+        mapView.overlays.add(
+            MapEventsOverlay(object : MapEventsReceiver {
+                override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean = false
+                override fun longPressHelper(p: GeoPoint?): Boolean {
+                    if (p != null && !isNavigating) {
+                        selectedVehicle = null
+                        selectedToilet = null
+                        navDestination = NavPlaceResult(
+                            name = if (appLang == "en") "Pinned location" else "Vybraný bod na mapě",
+                            subtitle = String.format(Locale.US, "%.5f, %.5f", p.latitude, p.longitude),
+                            lat = p.latitude,
+                            lon = p.longitude,
+                            type = "poi"
+                        )
+                        return true
+                    }
+                    return false
+                }
+            })
+        )
+
+        // Route polylines (if planned)
+        navPlan?.segments?.forEach { seg ->
+            if (seg.coordinates.size >= 2) {
+                val poly = Polyline(mapView).apply {
+                    setPoints(seg.coordinates.map { GeoPoint(it.first, it.second) })
+                    outlinePaint.strokeWidth = when (seg.kind) {
+                        "transit" -> 11f
+                        "bike" -> 9f
+                        else -> 8f
+                    }
+                    outlinePaint.color = when {
+                        seg.kind == "walk" -> AndroidColor.parseColor("#38BDF8")
+                        seg.kind == "bike" -> AndroidColor.parseColor("#10B981")
+                        seg.mode == "tram" -> AndroidColor.parseColor("#FF5514")
+                        seg.mode == "metro" -> AndroidColor.parseColor("#00AA44")
+                        else -> AndroidColor.parseColor("#0055FF")
+                    }
+                    if (seg.kind == "walk") {
+                        outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(18f, 12f), 0f)
+                    }
+                }
+                mapView.overlays.add(poly)
             }
-            val marker = Marker(mapView).apply {
-                position = GeoPoint(v.lat, v.lon)
+        }
+
+        // Live transit vehicles (hide during active turn-by-turn nav to keep map crisp)
+        if (!isNavigating) {
+            val selId = selectedVehicle?.tripId
+            vehicles.forEach { v ->
+                val isSel = v.tripId == selId
+                val label = shortVehicleBadge(v)
+                val fillColor = vehicleColorInt(v.routeType)
+                val isDelayed = v.delayMinutes >= 5
+                val cacheKey = "$label|$fillColor|$isDelayed|$isSel"
+                val icon = badgeCache.getOrPut(cacheKey) {
+                    createVehicleBadgeDrawable(context, label, fillColor, isDelayed, isSel)
+                }
+                val marker = Marker(mapView).apply {
+                    position = GeoPoint(v.lat, v.lon)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    this.icon = icon
+                    title = label
+                    setOnMarkerClickListener { _, _ ->
+                        selectedToilet = null
+                        selectedVehicle = v
+                        true
+                    }
+                }
+                mapView.overlays.add(marker)
+            }
+        }
+
+        // Public WC pins
+        val selToiletId = selectedToilet?.id
+        toilets.forEach { t ->
+            val isSel = t.id == selToiletId
+            val tKey = "${t.fee ?: "unk"}|$isSel"
+            val tIcon = toiletPinCache.getOrPut(tKey) {
+                createToiletPinDrawable(context, t.fee, isSel)
+            }
+            val m = Marker(mapView).apply {
+                position = GeoPoint(t.lat, t.lon)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                this.icon = icon
-                title = label
+                icon = tIcon
+                title = t.name
                 setOnMarkerClickListener { _, _ ->
-                    selectedVehicle = v
+                    selectedVehicle = null
+                    selectedToilet = t
                     true
                 }
             }
-            mapView.overlays.add(marker)
+            mapView.overlays.add(m)
         }
+
+        // Destination pin
+        navDestination?.let { dest ->
+            val dm = Marker(mapView).apply {
+                position = GeoPoint(dest.lat, dest.lon)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                icon = destPinDrawable
+                title = dest.name
+            }
+            mapView.overlays.add(dm)
+        }
+
+        // Live user location blue puck
+        userLocation?.let { loc ->
+            val um = Marker(mapView).apply {
+                position = GeoPoint(loc.first, loc.second)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                icon = userPuckDrawable
+                title = if (appLang == "en") "My location" else "Moje poloha"
+            }
+            mapView.overlays.add(um)
+        }
+
         mapView.invalidate()
+    }
+
+    fun launchNearestToiletNavigation() {
+        showSearchOverlay = false
+        showToilets = true
+        selectedVehicle = null
+        scope.launch {
+            val origin = userLocation ?: mapView.mapCenter?.let { it.latitude to it.longitude } ?: (50.08 to 14.43)
+            toiletsLoading = true
+            val found = runCatching { api.fetchPublicToilets(origin.first, origin.second, radiusMeters = 2500) }.getOrDefault(emptyList())
+            toiletsLoading = false
+            toilets = found
+            val nearest = found.firstOrNull()
+            if (nearest != null) {
+                selectedToilet = null
+                navMode = "walk"
+                navDestination = NavPlaceResult(
+                    name = nearest.name,
+                    subtitle = "${formatNavDistance(nearest.distanceMeters)} | WC",
+                    lat = nearest.lat,
+                    lon = nearest.lon,
+                    type = "poi"
+                )
+            }
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -202,228 +582,499 @@ internal fun LiveMapScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Top floating controls: mode filters + live count
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val modes = listOf(
-                    Triple("all", tr("Vše", "All"), CoolIcons.Map),
-                    Triple("train", tr("Vlaky", "Trains"), CoolIcons.Train),
-                    Triple("bus", tr("Busy", "Buses"), CoolIcons.Bus),
-                    Triple("tram", tr("Tramvaje", "Trams"), CoolIcons.Tram),
-                    Triple("metro", "Metro", CoolIcons.Subway)
-                )
-                modes.forEach { (id, label, iconRes) ->
-                    val active = selectedMode == id
-                    Surface(
-                        color = if (active) WebColors.Accent else WebColors.Surface1.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, if (active) WebColors.Accent else WebColors.BorderStrong),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.clickable { selectedMode = id }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(iconRes),
-                                contentDescription = null,
-                                tint = if (active) Color.White else WebColors.TextSecondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) Color.White else WebColors.TextPrimary
-                            )
-                        }
-                    }
+        if (isNavigating && navPlan != null) {
+            // ACTIVE TURN-BY-TURN NAVIGATION HUD
+            val plan = navPlan!!
+            val seg = plan.segments.getOrNull(activeSegmentIdx) ?: plan.segments.last()
+            val curStep = seg.steps.getOrNull(activeStepIdx)
+            val nextStep = seg.steps.getOrNull(activeStepIdx + 1)
+
+            val distToNext = remember(userLocation, curStep, nextStep, seg) {
+                val loc = userLocation
+                val target = nextStep ?: curStep
+                if (loc != null && target != null) {
+                    haversineMeters(loc.first, loc.second, target.lat, target.lon).roundToInt()
+                } else {
+                    curStep?.distanceMeters ?: seg.distanceMeters
                 }
             }
 
-            // Live status pill
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Surface(
-                    color = WebColors.Surface1.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, WebColors.BorderStrong),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = WebColors.Accent,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF00FF66))
-                            )
-                        }
-                        val shownText = if (totalInView > vehicles.size) {
-                            tr(
-                                "${vehicles.size} z $totalInView ve výřezu ($totalInCountry živě)",
-                                "${vehicles.size} of $totalInView in view ($totalInCountry live)"
-                            )
-                        } else {
-                            tr(
-                                "$totalInView ve výřezu • $totalInCountry živě",
-                                "$totalInView in view • $totalInCountry live"
-                            )
-                        }
-                        Text(
-                            text = shownText,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = WebColors.TextPrimary
-                        )
-                    }
-                }
-
-                // My location + refresh buttons
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(
-                        color = WebColors.Surface1.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, WebColors.BorderStrong),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.clickable {
-                            scope.launch {
-                                val loc = getLastKnownLocation(context)
-                                if (loc != null) {
-                                    mapView.controller.animateTo(GeoPoint(loc.first, loc.second))
-                                    mapView.controller.setZoom(13.5)
-                                } else {
-                                    val def = defaultCenterForCountry(countryCode)
-                                    mapView.controller.animateTo(GeoPoint(def.first, def.second))
-                                    mapView.controller.setZoom(def.third)
-                                }
-                                viewportTick++
+            // Compute remaining transit stops by GPS proximity
+            val (remStops, nextStopName) = remember(userLocation, seg) {
+                if (seg.kind != "transit" || seg.intermediateStops.isEmpty()) {
+                    null to null
+                } else {
+                    val loc = userLocation
+                    if (loc == null) {
+                        (seg.intermediateStops.size - 1).coerceAtLeast(1) to seg.intermediateStops.getOrNull(1)?.name
+                    } else {
+                        var closestIdx = 0
+                        var bestD = Double.MAX_VALUE
+                        seg.intermediateStops.forEachIndexed { idx, st ->
+                            val d = haversineMeters(loc.first, loc.second, st.lat, st.lon)
+                            if (d < bestD) {
+                                bestD = d
+                                closestIdx = idx
                             }
                         }
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(CoolIcons.Locate),
-                                contentDescription = tr("Moje poloha", "My location"),
-                                tint = WebColors.AccentLight,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    Surface(
-                        color = WebColors.Surface1.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, WebColors.BorderStrong),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.clickable { refreshTrigger++ }
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(CoolIcons.RotateRight),
-                                contentDescription = tr("Obnovit", "Refresh"),
-                                tint = WebColors.TextPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        val rem = (seg.intermediateStops.lastIndex - closestIdx).coerceAtLeast(1)
+                        val nxt = seg.intermediateStops.getOrNull((closestIdx + 1).coerceAtMost(seg.intermediateStops.lastIndex))?.name
+                        rem to nxt
                     }
                 }
             }
-        }
 
-        // Empty hint when country has no GPS vehicles right now
-        if (!isLoading && totalInCountry == 0) {
-            Surface(
-                color = WebColors.Surface1.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, WebColors.BorderStrong),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp)
-            ) {
-                Text(
-                    text = tr(
-                        "Pro tuto zemi momentálně nejsou dostupné živé GPS polohy vozidel.",
-                        "No live GPS vehicle positions available for this country right now."
-                    ),
-                    fontSize = 13.sp,
-                    color = WebColors.TextSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                )
+            val remSec = remember(plan, activeSegmentIdx, activeStepIdx) {
+                val laterSegs = plan.segments.drop(activeSegmentIdx + 1).sumOf { it.durationSeconds }
+                val curRem = if (seg.steps.isNotEmpty()) {
+                    seg.steps.drop(activeStepIdx).sumOf { it.durationSeconds }
+                } else seg.durationSeconds
+                (laterSegs + curRem).coerceAtLeast(60)
             }
-        }
+            val remMeters = remember(plan, activeSegmentIdx, activeStepIdx) {
+                val laterDist = plan.segments.drop(activeSegmentIdx + 1).sumOf { it.distanceMeters }
+                val curDist = if (seg.steps.isNotEmpty()) {
+                    seg.steps.drop(activeStepIdx).sumOf { it.distanceMeters }
+                } else seg.distanceMeters
+                (laterDist + curDist).coerceAtLeast(10)
+            }
 
-        // Bottom card for selected vehicle
-        val sel = selectedVehicle
-        if (sel != null) {
-            LiveVehicleBottomCard(
-                vehicle = sel,
-                onDismiss = { selectedVehicle = null },
-                onOpenDetail = {
-                    val tripInfo = TripInfo(
-                        tripId = sel.tripId,
-                        shortName = sel.shortName,
-                        routeShortName = sel.routeShortName.ifBlank { sel.line },
-                        routeType = sel.routeType,
-                        agencyName = sel.agencyName,
-                        wheelchairAccessible = false,
-                        headsign = sel.headsign,
-                        routeId = "",
-                        liveDelaySeconds = sel.delaySeconds,
-                        liveDelayStopName = sourceDisplayName(sel.source),
-                        liveLatitude = sel.lat,
-                        liveLongitude = sel.lon
-                    )
-                    val dummyStop = StopItem(
-                        index = -1L,
-                        name = sel.headsign.ifBlank { sel.line },
-                        latitude = sel.lat,
-                        longitude = sel.lon
-                    )
-                    val leg = LegItem(
-                        isTransfer = false,
-                        departureTime = "",
-                        arrivalTime = "",
-                        durationMinutes = 0,
-                        departureStop = dummyStop,
-                        arrivalStop = dummyStop,
-                        trip = tripInfo
-                    )
-                    onOpenTrip(leg)
+            LiveNavigationTopBanner(
+                segment = seg,
+                step = curStep,
+                nextStep = nextStep,
+                distanceToNextManeuverMeters = distToNext,
+                remainingTransitStops = remStops,
+                nextTransitStopName = nextStopName,
+                isRerouting = isRerouting,
+                onPrevStep = {
+                    if (activeStepIdx > 0) {
+                        activeStepIdx--
+                    } else if (activeSegmentIdx > 0) {
+                        activeSegmentIdx--
+                        activeStepIdx = (plan.segments[activeSegmentIdx].steps.lastIndex).coerceAtLeast(0)
+                    }
+                },
+                onNextStep = {
+                    if (activeStepIdx < seg.steps.lastIndex) {
+                        activeStepIdx++
+                    } else if (activeSegmentIdx < plan.segments.lastIndex) {
+                        activeSegmentIdx++
+                        activeStepIdx = 0
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(10.dp)
+            )
+
+            LiveNavigationBottomBar(
+                remainingSeconds = remSec,
+                remainingMeters = remMeters,
+                voiceEnabled = voiceEnabled,
+                onToggleVoice = { voiceEnabled = !voiceEnabled },
+                onRecenter = {
+                    followUserGps = true
+                    userLocation?.let { loc ->
+                        mapView.controller.animateTo(GeoPoint(loc.first, loc.second))
+                        mapView.controller.setZoom(16.5)
+                    }
+                },
+                onStop = {
+                    isNavigating = false
+                    lastSpokenKey = ""
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(12.dp)
+                    .padding(10.dp)
+            )
+        } else {
+            // NORMAL MAP + SEARCH BAR + PUBLIC WC TOGGLE + VEHICLE FILTERS
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Google-Maps-style top Search Bar + WC quick toggle
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        color = WebColors.Surface1.copy(alpha = 0.96f),
+                        border = BorderStroke(1.dp, WebColors.BorderStrong),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showSearchOverlay = true }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(CoolIcons.Search),
+                                contentDescription = null,
+                                tint = WebColors.AccentLight,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = navDestination?.name ?: tr("Kam chceš jít? (adresa, zastávka, WC…)", "Where to? (address, stop, WC…)"),
+                                fontSize = 13.5.sp,
+                                fontWeight = if (navDestination != null) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (navDestination != null) WebColors.TextPrimary else WebColors.TextTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (navDestination != null) {
+                                Icon(
+                                    painter = painterResource(CoolIcons.Close),
+                                    contentDescription = tr("Zrušit cíl", "Clear destination"),
+                                    tint = WebColors.TextSecondary,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable {
+                                            navDestination = null
+                                            navPlan = null
+                                            navError = null
+                                        }
+                                )
+                            }
+                        }
+                    }
+
+                    // Public WC highlight toggle pill
+                    Surface(
+                        color = if (showToilets) Color(0xFF10B981) else WebColors.Surface1.copy(alpha = 0.96f),
+                        border = BorderStroke(1.dp, if (showToilets) Color(0xFF10B981) else WebColors.BorderStrong),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.clickable { showToilets = !showToilets }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 11.dp)
+                        ) {
+                            if (toiletsLoading) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = if (showToilets) Color(0xFF052E16) else Color(0xFF10B981),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(CoolIcons.Toilet),
+                                    contentDescription = tr("Veřejné WC", "Public toilets"),
+                                    tint = if (showToilets) Color(0xFF052E16) else Color(0xFF34D399),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Text(
+                                text = "WC",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (showToilets) Color(0xFF052E16) else WebColors.TextPrimary
+                            )
+                        }
+                    }
+                }
+
+                // Hide vehicle filter strip when route preview sheet is active so map stays unobstructed
+                if (navDestination == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val modes = listOf(
+                            Triple("all", tr("Vše", "All"), CoolIcons.Map),
+                            Triple("train", tr("Vlaky", "Trains"), CoolIcons.Train),
+                            Triple("bus", tr("Busy", "Buses"), CoolIcons.Bus),
+                            Triple("tram", tr("Tramvaje", "Trams"), CoolIcons.Tram),
+                            Triple("metro", "Metro", CoolIcons.Subway)
+                        )
+                        modes.forEach { (id, label, iconRes) ->
+                            val active = selectedMode == id
+                            Surface(
+                                color = if (active) WebColors.Accent else WebColors.Surface1.copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, if (active) WebColors.Accent else WebColors.BorderStrong),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.clickable { selectedMode = id }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(iconRes),
+                                        contentDescription = null,
+                                        tint = if (active) Color.White else WebColors.TextSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) Color.White else WebColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Live status pill + Nearest WC shortcut + Locate/Refresh
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Surface(
+                            color = WebColors.Surface1.copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, WebColors.BorderStrong),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = WebColors.Accent,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF00FF66))
+                                    )
+                                }
+                                val shownText = if (showToilets) {
+                                    tr("${toilets.size} WC v okolí | $totalInView vozidel", "${toilets.size} WCs nearby | $totalInView vehicles")
+                                } else if (totalInView > vehicles.size) {
+                                    tr("${vehicles.size} z $totalInView ve výřezu", "${vehicles.size} of $totalInView in view")
+                                } else {
+                                    tr("$totalInView ve výřezu | $totalInCountry živě", "$totalInView in view | $totalInCountry live")
+                                }
+                                Text(
+                                    text = shownText,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = WebColors.TextPrimary
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (showToilets) {
+                                Surface(
+                                    color = Color(0xFF0E2A22),
+                                    border = BorderStroke(1.dp, Color(0xFF10B981)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.clickable { launchNearestToiletNavigation() }
+                                ) {
+                                    Text(
+                                        text = tr("Nejbližší WC", "Nearest WC"),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF34D399),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = WebColors.Surface1.copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, WebColors.BorderStrong),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.clickable {
+                                    scope.launch {
+                                        val loc = userLocation ?: getLastKnownLocation(context)
+                                        if (loc != null) {
+                                            userLocation = loc
+                                            mapView.controller.animateTo(GeoPoint(loc.first, loc.second))
+                                            mapView.controller.setZoom(15.0)
+                                        } else {
+                                            val def = defaultCenterForCountry(countryCode)
+                                            mapView.controller.animateTo(GeoPoint(def.first, def.second))
+                                            mapView.controller.setZoom(def.third)
+                                        }
+                                        viewportTick++
+                                    }
+                                }
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(CoolIcons.Locate),
+                                        contentDescription = tr("Moje poloha", "My location"),
+                                        tint = WebColors.AccentLight,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = WebColors.Surface1.copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, WebColors.BorderStrong),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.clickable { refreshTrigger++ }
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(CoolIcons.RotateRight),
+                                        contentDescription = tr("Obnovit", "Refresh"),
+                                        tint = WebColors.TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom sheet priority: Route Preview > Selected Toilet > Selected Vehicle
+            val dest = navDestination
+            val selWc = selectedToilet
+            val sel = selectedVehicle
+
+            if (dest != null) {
+                NavRoutePreviewSheet(
+                    destinationName = dest.name,
+                    selectedMode = navMode,
+                    includeBikes = navIncludeBikes,
+                    plan = navPlan,
+                    isLoading = navLoading,
+                    errorText = navError,
+                    onSelectMode = { navMode = it },
+                    onToggleBikes = { navIncludeBikes = !navIncludeBikes },
+                    onStartNavigation = {
+                        if (navPlan != null) {
+                            activeSegmentIdx = 0
+                            activeStepIdx = 0
+                            followUserGps = true
+                            lastSpokenKey = ""
+                            isNavigating = true
+                        }
+                    },
+                    onClose = {
+                        navDestination = null
+                        navPlan = null
+                        navError = null
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                )
+            } else if (selWc != null) {
+                PublicToiletBottomCard(
+                    toilet = selWc,
+                    onNavigateWalk = {
+                        selectedToilet = null
+                        navMode = "walk"
+                        navDestination = NavPlaceResult(
+                            name = selWc.name,
+                            subtitle = "${formatNavDistance(selWc.distanceMeters)} | WC",
+                            lat = selWc.lat,
+                            lon = selWc.lon,
+                            type = "poi"
+                        )
+                    },
+                    onNavigateTransit = {
+                        selectedToilet = null
+                        navMode = "transit"
+                        navDestination = NavPlaceResult(
+                            name = selWc.name,
+                            subtitle = "${formatNavDistance(selWc.distanceMeters)} | WC",
+                            lat = selWc.lat,
+                            lon = selWc.lon,
+                            type = "poi"
+                        )
+                    },
+                    onDismiss = { selectedToilet = null },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                )
+            } else if (sel != null) {
+                LiveVehicleBottomCard(
+                    vehicle = sel,
+                    onDismiss = { selectedVehicle = null },
+                    onOpenDetail = {
+                        val tripInfo = TripInfo(
+                            tripId = sel.tripId,
+                            shortName = sel.shortName,
+                            routeShortName = sel.routeShortName.ifBlank { sel.line },
+                            routeType = sel.routeType,
+                            agencyName = sel.agencyName,
+                            wheelchairAccessible = false,
+                            headsign = sel.headsign,
+                            routeId = "",
+                            liveDelaySeconds = sel.delaySeconds,
+                            liveDelayStopName = sourceDisplayName(sel.source),
+                            liveLatitude = sel.lat,
+                            liveLongitude = sel.lon
+                        )
+                        val dummyStop = StopItem(
+                            index = -1L,
+                            name = sel.headsign.ifBlank { sel.line },
+                            latitude = sel.lat,
+                            longitude = sel.lon
+                        )
+                        val leg = LegItem(
+                            isTransfer = false,
+                            departureTime = "",
+                            arrivalTime = "",
+                            durationMinutes = 0,
+                            departureStop = dummyStop,
+                            arrivalStop = dummyStop,
+                            trip = tripInfo
+                        )
+                        onOpenTrip(leg)
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                )
+            }
+        }
+
+        // Fullscreen place & WC search overlay
+        if (showSearchOverlay) {
+            MapPlaceSearchOverlay(
+                api = api,
+                countryCode = countryCode,
+                userLocation = userLocation,
+                onSelectDestination = { place ->
+                    showSearchOverlay = false
+                    selectedVehicle = null
+                    selectedToilet = null
+                    navDestination = place
+                },
+                onFindNearestToilet = { launchNearestToiletNavigation() },
+                onClose = { showSearchOverlay = false },
+                modifier = Modifier.fillMaxSize()
             )
         }
     }
