@@ -232,9 +232,12 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
         }
 
         if (rawList is null) {
+            double dLat = clampedRadius / 111_320.0;
+            double dLon = clampedRadius / (111_320.0 * Math.Cos(lat * Math.PI / 180.0));
+            double s = lat - dLat, n = lat + dLat, w = lon - dLon, e = lon + dLon;
             string ql = string.Create(
                 CultureInfo.InvariantCulture,
-                $"[out:json][timeout:10];(node[\"amenity\"=\"toilets\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"amenity\"=\"toilets\"](around:{clampedRadius},{lat:F5},{lon:F5});node[\"toilets\"=\"yes\"][\"toilets:access\"~\"^(yes|public|permissive|customers)$\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"toilets\"=\"yes\"][\"toilets:access\"~\"^(yes|public|permissive|customers)$\"](around:{clampedRadius},{lat:F5},{lon:F5});node[\"toilets\"=\"yes\"][\"amenity\"~\"^(fuel|bus_station|townhall|library|marketplace)$\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"toilets\"=\"yes\"][\"amenity\"~\"^(fuel|bus_station|townhall|library|marketplace)$\"](around:{clampedRadius},{lat:F5},{lon:F5});node[\"toilets\"=\"yes\"][\"railway\"=\"station\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"toilets\"=\"yes\"][\"shop\"=\"mall\"](around:{clampedRadius},{lat:F5},{lon:F5}););out center 100;");
+                $"[out:json][timeout:10];(node[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"toilets\"=\"yes\"]({s:F5},{w:F5},{n:F5},{e:F5}););out center 100;");
 
             HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
             foreach (string endpoint in OverpassEndpoints) {
@@ -365,7 +368,7 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                 : "";
             string ql = string.Create(
                 CultureInfo.InvariantCulture,
-                $"[out:json][timeout:10];(nwr[\"amenity\"~\"^(pub|bar|restaurant|cafe|fast_food|fuel|townhall|community_centre|bus_station|library)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"railway\"=\"station\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"shop\"~\"^(supermarket|mall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"tourism\"~\"^(hotel|guest_house)$\"]({s:F5},{w:F5},{n:F5},{e:F5});{nouzovkaClause});out center 140;");
+                $"[out:json][timeout:10];(node[\"amenity\"~\"^(pub|bar|restaurant|cafe|fast_food|fuel|townhall|bus_station)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"railway\"=\"station\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"shop\"=\"supermarket\"]({s:F5},{w:F5},{n:F5},{e:F5});{nouzovkaClause});out 120;");
 
             HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
             foreach (string endpoint in OverpassEndpoints) {
