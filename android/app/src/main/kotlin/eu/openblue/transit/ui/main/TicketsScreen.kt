@@ -928,15 +928,28 @@ private fun TicketPassViewerDialog(
                     val cleanQuery = ticket.trainOrLine
                         .replace(Regex("""(?i)^vlak\s+"""), "")
                         .trim()
+                    val numOnly = Regex("""\b(\d{2,5})\b""").find(cleanQuery)?.groupValues?.getOrNull(1)
+                    val queries = buildList {
+                        if (ticket.carrier == TicketCarrier.REGIOJET && numOnly != null) add("RegioJet $numOnly")
+                        if (cleanQuery.isNotBlank()) add(cleanQuery)
+                        if (numOnly != null && numOnly != cleanQuery) add(numOnly)
+                    }.distinct()
                     val isoDate = Regex("""^(\d{1,2})\.(\d{1,2})\.(20\d{2})$""").find(ticket.travelDate)?.let { m ->
                         "${m.groupValues[3]}-${m.groupValues[2].padStart(2, '0')}-${m.groupValues[1].padStart(2, '0')}"
                     }
-                    var trips = api.searchTrips(cleanQuery, date = isoDate, country = "cz", limit = 10)
-                    if (trips.isEmpty() && isoDate != null) {
-                        trips = api.searchTrips(cleanQuery, date = null, country = "cz", limit = 10)
+                    var best: eu.openblue.transit.data.TripSearchItem? = null
+                    for (q in queries) {
+                        var trips = api.searchTrips(q, date = isoDate, country = "cz", limit = 10)
+                        if (trips.isEmpty() && isoDate != null) {
+                            trips = api.searchTrips(q, date = null, country = "cz", limit = 10)
+                        }
+                        val match = trips.firstOrNull { it.routeType == 2 } ?: trips.firstOrNull()
+                        if (match != null && match.tripId >= 0L) {
+                            best = match
+                            break
+                        }
                     }
-                    val best = trips.firstOrNull { it.routeType == 2 } ?: trips.firstOrNull()
-                    if (best != null && best.tripId >= 0L) {
+                    if (best != null) {
                         api.getTripInfo(best.tripId)
                     } else null
                 }.getOrNull()
