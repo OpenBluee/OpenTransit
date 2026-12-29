@@ -66,6 +66,10 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(AutoDetectService.EXTRA_OPEN_EXIT_PICKER)
             AutoDetectController.openExitStopPicker(this)
         }
+        if (intent?.getBooleanExtra(eu.openblue.transit.service.TripTrackingService.EXTRA_OPEN_CHANGE_EXIT, false) == true) {
+            intent.removeExtra(eu.openblue.transit.service.TripTrackingService.EXTRA_OPEN_CHANGE_EXIT)
+            eu.openblue.transit.service.TripTrackingController.openChangeExitPicker()
+        }
         val uri = intent?.data
         if (intent?.action == Intent.ACTION_VIEW && uri != null) {
             if (uri.scheme == "http" || uri.scheme == "https") {

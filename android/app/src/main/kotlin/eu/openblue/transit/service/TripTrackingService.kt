@@ -102,6 +102,33 @@ object TripTrackingController {
     private val _status = MutableStateFlow(LiveTrackingStatus())
     val status: StateFlow<LiveTrackingStatus> = _status.asStateFlow()
 
+    private val _changeExitPickerOpen = MutableStateFlow(false)
+    val changeExitPickerOpen: StateFlow<Boolean> = _changeExitPickerOpen.asStateFlow()
+
+    fun openChangeExitPicker() {
+        if (_activeTrip.value != null) {
+            _changeExitPickerOpen.value = true
+        }
+    }
+
+    fun closeChangeExitPicker() {
+        _changeExitPickerOpen.value = false
+    }
+
+    fun changeAlightingStop(context: Context, newAlighting: TrackedStop, newRideStops: List<TrackedStop>) {
+        val current = _activeTrip.value ?: return
+        if (newRideStops.size < 2) return
+        _activeTrip.value = current.copy(
+            alightingStop = newAlighting,
+            rideStops = newRideStops
+        )
+        _changeExitPickerOpen.value = false
+        val intent = Intent(context, TripTrackingService::class.java).apply {
+            action = TripTrackingService.ACTION_REFRESH_ALIGHTING
+        }
+        context.startService(intent)
+    }
+
     fun startTracking(context: Context, payload: TrackedTripPayload) {
         _activeTrip.value = payload
         _status.value = LiveTrackingStatus(delaySeconds = payload.initialDelaySeconds)
@@ -121,6 +148,7 @@ object TripTrackingController {
     fun stopTracking(context: Context) {
         _activeTrip.value = null
         _status.value = LiveTrackingStatus()
+        _changeExitPickerOpen.value = false
         val intent = Intent(context, TripTrackingService::class.java).apply {
             action = TripTrackingService.ACTION_STOP
         }
@@ -143,6 +171,7 @@ object TripTrackingController {
     internal fun clearState() {
         _activeTrip.value = null
         _status.value = LiveTrackingStatus()
+        _changeExitPickerOpen.value = false
     }
 }
 
@@ -157,6 +186,8 @@ class TripTrackingService : Service() {
         const val ACTION_BOARDED = "eu.openblue.transit.action.MARK_BOARDED"
         const val ACTION_NEXT_LEG = "eu.openblue.transit.action.NEXT_LEG"
         const val ACTION_START_FROM_AUTODETECT = "eu.openblue.transit.action.START_FROM_AUTODETECT"
+        const val ACTION_REFRESH_ALIGHTING = "eu.openblue.transit.action.REFRESH_ALIGHTING"
+        const val EXTRA_OPEN_CHANGE_EXIT = "eu.openblue.transit.extra.OPEN_CHANGE_EXIT"
         private const val GEOFENCE_ENTER_M = 65f
         private const val GEOFENCE_EXIT_M = 100f
         private const val MAX_ACCURACY_M = 75f
@@ -226,6 +257,22 @@ class TripTrackingService : Service() {
 
         if (intent?.action == ACTION_NEXT_LEG) {
             advanceToNextLeg(System.currentTimeMillis())
+            return START_NOT_STICKY
+        }
+
+        if (intent?.action == ACTION_REFRESH_ALIGHTING) {
+            val payload = TripTrackingController.activeTrip.value
+            if (payload != null) {
+                val maxIdx = (payload.rideStops.lastIndex).coerceAtLeast(1)
+                if (lastReachedStopIdx > maxIdx) lastReachedStopIdx = maxIdx
+                if (activeGeofenceStopIdx > maxIdx) activeGeofenceStopIdx = -1
+                alightingAlertSent = false
+                val nowMs = System.currentTimeMillis()
+                publishStatus()
+                val nm = getSystemService(NotificationManager::class.java)
+                nm.notify(NOTIFICATION_ID, buildNotification(payload, nowMs))
+                eu.openblue.transit.widget.LiveTripWidgetProvider.updateAll(this, payload, TripTrackingController.status.value, nowMs, force = true)
+            }
             return START_NOT_STICKY
         }
 
@@ -891,6 +938,16 @@ class TripTrackingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val changeExitIntent = PendingIntent.getActivity(
+            this,
+            4,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_CHANGE_EXIT, true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val delayMs = (currentDelaySeconds ?: 0) * 1000L
         val boardingMs = payload.boardingStop.epochMs + delayMs
         val alightingMs = payload.alightingStop.epochMs + delayMs
@@ -1155,6 +1212,7 @@ class TripTrackingService : Service() {
         if (payload.upcomingLegs.isNotEmpty()) {
             builder.addAction(0, trStatic("Další spoj →", "Next leg →"), nextLegIntent)
         }
+        builder.addAction(0, trStatic("Změnit výstup", "Change exit"), changeExitIntent)
         builder.addAction(0, trStatic("Ukončit", "Stop"), stopIntent)
 
         return builder.build()

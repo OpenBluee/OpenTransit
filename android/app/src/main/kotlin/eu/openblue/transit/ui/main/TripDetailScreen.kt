@@ -898,33 +898,64 @@ fun TripDetailScreen(
 
                     // Select / Track trip button -> persistent countdown notification
                     if (isTrackingThisTrip) {
-                        Surface(
-                            color = WebColors.DangerBg,
-                            border = BorderStroke(1.dp, WebColors.DangerBorder),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                                .clickable(onClick = ::onToggleTracking)
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxSize()
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                color = WebColors.Surface2,
+                                border = BorderStroke(1.dp, WebColors.Accent.copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .clickable { TripTrackingController.openChangeExitPicker() }
                             ) {
-                                Icon(
-                                    painter = painterResource(CoolIcons.BellOff),
-                                    contentDescription = null,
-                                    tint = WebColors.DangerText,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    tr("Ukončit sledování spoje", "Stop tracking trip"),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = WebColors.DangerText
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Icon(
+                                        painter = painterResource(CoolIcons.MapPin),
+                                        contentDescription = null,
+                                        tint = WebColors.AccentLight,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        tr("Změnit cílovou zastávku", "Change destination stop"),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = WebColors.TextPrimary
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = WebColors.DangerBg,
+                                border = BorderStroke(1.dp, WebColors.DangerBorder),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                                    .clickable(onClick = ::onToggleTracking)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Icon(
+                                        painter = painterResource(CoolIcons.BellOff),
+                                        contentDescription = null,
+                                        tint = WebColors.DangerText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        tr("Ukončit sledování spoje", "Stop tracking trip"),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = WebColors.DangerText
+                                    )
+                                }
                             }
                         }
                     } else {

@@ -52,7 +52,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import eu.openblue.transit.data.OpenTransitApi
 import eu.openblue.transit.data.TripReportItem
+import eu.openblue.transit.data.TripStopItem
 import eu.openblue.transit.service.LiveTrackingStatus
+import eu.openblue.transit.service.TrackedStop
 import eu.openblue.transit.service.TrackedTripPayload
 import eu.openblue.transit.service.TripTrackingController
 import eu.openblue.transit.ui.theme.CoolIcons
@@ -424,6 +426,32 @@ fun ActiveTripScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = WebColors.TextSecondary
                             )
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                color = WebColors.Surface2,
+                                border = BorderStroke(1.dp, WebColors.Accent.copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.clickable { TripTrackingController.openChangeExitPicker() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(CoolIcons.MapPin),
+                                        contentDescription = null,
+                                        tint = WebColors.AccentLight,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = tr("Změnit", "Change"),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = WebColors.AccentLight
+                                    )
+                                }
+                            }
                         }
 
                         // Upcoming transfer if full-trip tracking
@@ -1069,6 +1097,229 @@ fun WazeReportDialog(
                             color = Color.White,
                             modifier = Modifier.padding(vertical = 3.dp)
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ChangeAlightingStopDialog(
+    trip: TrackedTripPayload,
+    status: LiveTrackingStatus,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val api = remember(ActiveCountryState.code) {
+        OpenTransitApi().apply { countryCode = ActiveCountryState.code }
+    }
+    var fullStops by remember(trip.tripId) { mutableStateOf<List<TrackedStop>?>(null) }
+    var loading by remember(trip.tripId) { mutableStateOf(true) }
+
+    LaunchedEffect(trip.tripId, trip.baseDateStr) {
+        loading = true
+        val fetched = if (trip.tripId > 0L) {
+            runCatching { api.getTripStops(trip.tripId) }.getOrNull()
+        } else null
+        if (!fetched.isNullOrEmpty()) {
+            var prevMs = 0L
+            val converted = fetched.mapNotNull { st ->
+                var ms = parseScheduleEpochMs(trip.baseDateStr, st.time) ?: return@mapNotNull null
+                if (prevMs > 0L && ms < prevMs - 6 * 3600_000L) {
+                    ms += 24 * 3600_000L
+                }
+                prevMs = ms
+                TrackedStop(
+                    stopIndex = st.index,
+                    name = st.name,
+                    timeText = st.time,
+                    epochMs = ms,
+                    lat = st.latitude,
+                    lon = st.longitude,
+                    platformCode = st.platformCode
+                )
+            }
+            fullStops = if (converted.size >= 2) converted else trip.rideStops
+        } else {
+            fullStops = trip.rideStops
+        }
+        loading = false
+    }
+
+    val allStops = fullStops ?: trip.rideStops
+    val boardIdxInFull = remember(allStops, trip.boardingStop.stopIndex) {
+        allStops.indexOfFirst { it.stopIndex == trip.boardingStop.stopIndex }.coerceAtLeast(0)
+    }
+    val currentStopIdxInFull = remember(allStops, boardIdxInFull, status.lastReachedStopIdx, trip.rideStops) {
+        val reached = trip.rideStops.getOrNull(status.lastReachedStopIdx)
+        if (reached != null) {
+            allStops.indexOfFirst { it.stopIndex == reached.stopIndex }.coerceAtLeast(boardIdxInFull)
+        } else {
+            boardIdxInFull
+        }
+    }
+    val candidateIndices = remember(allStops, currentStopIdxInFull) {
+        ((currentStopIdxInFull + 1)..allStops.lastIndex).toList()
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = WebColors.Surface1,
+            border = BorderStroke(1.dp, WebColors.BorderStrong),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .padding(vertical = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr("Změnit cílovou zastávku", "Change destination stop"),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WebColors.TextPrimary
+                        )
+                        Text(
+                            text = "${trip.lineLabel} • ${tr("Nástup", "Board")}: ${trip.boardingStop.name}",
+                            fontSize = 12.sp,
+                            color = WebColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        color = WebColors.Surface2,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clickable(onClick = onDismiss)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(CoolIcons.Close),
+                                contentDescription = tr("Zavřít", "Close"),
+                                tint = WebColors.TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (loading) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = WebColors.Accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            tr("Načítám zastávky spoje…", "Loading trip stops…"),
+                            fontSize = 13.sp,
+                            color = WebColors.TextSecondary
+                        )
+                    }
+                } else if (candidateIndices.isEmpty()) {
+                    Text(
+                        tr("Spoj už je na poslední zastávce.", "The vehicle is already at the final stop."),
+                        fontSize = 13.sp,
+                        color = WebColors.TextSecondary,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(380.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(candidateIndices.size) { pos ->
+                            val fullIdx = candidateIndices[pos]
+                            val stop = allStops[fullIdx]
+                            val isCurrentExit = stop.stopIndex == trip.alightingStop.stopIndex
+                            val stopsAway = fullIdx - currentStopIdxInFull
+                            Surface(
+                                color = if (isCurrentExit) WebColors.Accent.copy(alpha = 0.16f) else WebColors.Surface2,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isCurrentExit) WebColors.Accent else WebColors.Border
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val sliced = allStops.subList(boardIdxInFull, fullIdx + 1)
+                                        TripTrackingController.changeAlightingStop(context, stop, sliced)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = stop.timeText,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isCurrentExit) WebColors.AccentLight else WebColors.TextSecondary
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stop.name,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = WebColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(tr("+$stopsAway zast.", "+$stopsAway stops"))
+                                                if (stop.platformCode.isNotBlank()) {
+                                                    append(" • ${tr("nást.", "plat.")} ${stop.platformCode}")
+                                                }
+                                            },
+                                            fontSize = 11.5.sp,
+                                            color = WebColors.TextTertiary
+                                        )
+                                    }
+                                    if (isCurrentExit) {
+                                        Surface(
+                                            color = WebColors.Accent,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = tr("Výstup", "Exit"),
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

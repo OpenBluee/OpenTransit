@@ -565,6 +565,16 @@ fun MainScreen(
                 onBack = { AutoDetectController.closeExitStopPicker() }
             )
         }
+
+        val changeExitOpen by TripTrackingController.changeExitPickerOpen.collectAsState()
+        val currentTrackedForExit = trackedTrip
+        if (changeExitOpen && currentTrackedForExit != null) {
+            ChangeAlightingStopDialog(
+                trip = currentTrackedForExit,
+                status = trackedStatus,
+                onDismiss = { TripTrackingController.closeChangeExitPicker() }
+            )
+        }
     }
 }
 
