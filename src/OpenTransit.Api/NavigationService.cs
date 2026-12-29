@@ -534,11 +534,11 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
         List<NavSegment> segments = [];
         int totalDist = 0;
 
-        // 1. First mile: exact GPS -> firstBoardStop (use Nextbike if includeBikes && > 500m & station nearby)
+        // 1. First mile: exact GPS -> firstBoardStop (use Nextbike if includeBikes && > 500m & station nearby in same city)
         double firstDistStraight = SharedMobilityService.FastMeters(fromLat, fromLon, firstBoardStop.Latitude, firstBoardStop.Longitude);
         bool usedFirstBike = false;
-        if (includeBikes && firstDistStraight > 500.0) {
-            var bikePlan = await TryBuildNextbikeLegAsync(fromLat, fromLon, firstBoardStop.Latitude, firstBoardStop.Longitude, firstBoardStop.Name, lang, mobility, ct);
+        if (includeBikes && firstDistStraight > 500.0 && firstDistStraight <= 4500.0) {
+            var bikePlan = await TryBuildNextbikeLegAsync(fromLat, fromLon, firstBoardStop.Latitude, firstBoardStop.Longitude, firstBoardStop.Name, lang, mobility, ct, maxRideMeters: 4500.0);
             if (bikePlan is not null) {
                 segments.AddRange(bikePlan);
                 totalDist += bikePlan.Sum(s => s.DistanceMeters);
@@ -630,8 +630,8 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
         double lastDistStraight = SharedMobilityService.FastMeters(lastAlightStop.Latitude, lastAlightStop.Longitude, toLat, toLon);
         bool usedLastBike = false;
         int lastMileDurSec = 0;
-        if (includeBikes && lastDistStraight > 500.0) {
-            var bikePlan = await TryBuildNextbikeLegAsync(lastAlightStop.Latitude, lastAlightStop.Longitude, toLat, toLon, isCs ? "cíl" : "destination", lang, mobility, ct);
+        if (includeBikes && lastDistStraight > 500.0 && lastDistStraight <= 4500.0) {
+            var bikePlan = await TryBuildNextbikeLegAsync(lastAlightStop.Latitude, lastAlightStop.Longitude, toLat, toLon, isCs ? "cíl" : "destination", lang, mobility, ct, maxRideMeters: 4500.0);
             if (bikePlan is not null) {
                 segments.AddRange(bikePlan);
                 totalDist += bikePlan.Sum(s => s.DistanceMeters);
@@ -681,7 +681,7 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
         );
     }
 
-    private async Task<NavPlanResponse> PlanBikeWithNextbikeAsync(
+    private async Task<NavPlanResponse?> PlanBikeWithNextbikeAsync(
         double                fromLat,
         double                fromLon,
         double                toLat,
@@ -694,49 +694,28 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
     ) {
         bool isCs = !string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
 
-        if (includeBikes) {
-            var nbSegments = await TryBuildNextbikeLegAsync(fromLat, fromLon, toLat, toLon, isCs ? "cíl" : "destination", lang, mobility, ct);
-            if (nbSegments is not null && nbSegments.Count > 0) {
-                int dist = nbSegments.Sum(s => s.DistanceMeters);
-                int dur  = nbSegments.Sum(s => s.DurationSeconds);
-                var bikeSeg = nbSegments.FirstOrDefault(s => s.Kind == "bike");
-                return new NavPlanResponse(
-                    Mode: "bike",
-                    TotalDistanceMeters: dist,
-                    TotalDurationSeconds: dur,
-                    DepartureTime: nowLocal.ToString("HH:mm"),
-                    ArrivalTime: nowLocal.AddSeconds(dur).ToString("HH:mm"),
-                    Summary: $"{bikeSeg?.MobilityProvider ?? "Nextbike"} • {FormatDist(dist)}",
-                    Segments: nbSegments
-                );
-            }
+        // Strict shared-bike (Nextbike / GBFS) rules only — NEVER fabricate unlimited cycling from anywhere to anywhere
+        var nbSegments = await TryBuildNextbikeLegAsync(
+            fromLat, fromLon, toLat, toLon,
+            isCs ? "cíl" : "destination",
+            lang, mobility, ct,
+            maxRideMeters: 10_000.0);
+
+        if (nbSegments is null || nbSegments.Count == 0) {
+            return null;
         }
 
-        // Direct cycling fallback
-        var r = await GetTurnByTurnRouteAsync(fromLat, fromLon, toLat, toLon, true, lang, ct);
-        DateTime arr = nowLocal.AddSeconds(r.Dur);
+        int dist = nbSegments.Sum(s => s.DistanceMeters);
+        int dur  = nbSegments.Sum(s => s.DurationSeconds);
+        var bikeSeg = nbSegments.FirstOrDefault(s => s.Kind == "bike");
         return new NavPlanResponse(
             Mode: "bike",
-            TotalDistanceMeters: r.Dist,
-            TotalDurationSeconds: r.Dur,
+            TotalDistanceMeters: dist,
+            TotalDurationSeconds: dur,
             DepartureTime: nowLocal.ToString("HH:mm"),
-            ArrivalTime: arr.ToString("HH:mm"),
-            Summary: isCs ? $"Na kole • {FormatDist(r.Dist)}" : $"Bike • {FormatDist(r.Dist)}",
-            Segments: [
-                new NavSegment(
-                    Kind: "bike",
-                    Title: isCs ? "Na kole do cíle" : "Cycle to destination",
-                    Subtitle: FormatDist(r.Dist),
-                    DistanceMeters: r.Dist,
-                    DurationSeconds: r.Dur,
-                    Coordinates: r.Coords,
-                    Steps: r.Steps,
-                    LineName: null, Mode: "bike", Headsign: null, FromStop: null, ToStop: null,
-                    DepartureTime: nowLocal.ToString("HH:mm"), ArrivalTime: arr.ToString("HH:mm"),
-                    Platform: null, StopCount: null, IntermediateStops: null,
-                    MobilityProvider: null, PickupStation: null, DropoffStation: null, BikesAvailable: null
-                )
-            ]
+            ArrivalTime: nowLocal.AddSeconds(dur).ToString("HH:mm"),
+            Summary: $"{bikeSeg?.MobilityProvider ?? "Nextbike"} | {FormatDist(dist)}",
+            Segments: nbSegments
         );
     }
 
@@ -748,20 +727,29 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
         string                destLabel,
         string                lang,
         SharedMobilityService mobility,
-        CancellationToken     ct
+        CancellationToken     ct,
+        double                maxRideMeters = 10_000.0
     ) {
         bool isCs = !string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
+        // 1. Must have a live pickup station within 600m with at least 1 available bike
         var pickup = mobility.FindNearestStation(fromLat, fromLon, maxMeters: 600.0, preferAvailable: true);
         if (pickup is null || pickup.Station.BikesAvailable <= 0) return null;
 
         bool freeFloating = mobility.IsFreeFloatingCity(pickup.Station.City);
-        var dropoff = freeFloating ? null : mobility.FindNearestStation(toLat, toLon, maxMeters: 600.0, preferAvailable: false);
-        if (!freeFloating && dropoff is null) return null;
+        // 2. Destination must be in the SAME Nextbike city & provider zone
+        var dropoff = mobility.FindNearestStation(toLat, toLon, maxMeters: freeFloating ? 2000.0 : 600.0, preferAvailable: false);
+        if (dropoff is null) return null;
+        if (!string.Equals(dropoff.Station.Provider, pickup.Station.Provider, StringComparison.OrdinalIgnoreCase)) return null;
+        if (!string.Equals(dropoff.Station.City, pickup.Station.City, StringComparison.OrdinalIgnoreCase)) return null;
 
-        double rideEndLat = dropoff?.Station.Latitude ?? toLat;
-        double rideEndLon = dropoff?.Station.Longitude ?? toLon;
-        if (SharedMobilityService.FastMeters(pickup.Station.Latitude, pickup.Station.Longitude, rideEndLat, rideEndLon) < 250.0)
-            return null;
+        // In free-floating cities, user can park right at destination (as long as it's inside the city zone checked above)
+        double rideEndLat = freeFloating ? toLat : dropoff.Station.Latitude;
+        double rideEndLon = freeFloating ? toLon : dropoff.Station.Longitude;
+        double straightRide = SharedMobilityService.FastMeters(pickup.Station.Latitude, pickup.Station.Longitude, rideEndLat, rideEndLon);
+        if (straightRide < 250.0 || straightRide > maxRideMeters) return null;
+
+        var ride = await GetTurnByTurnRouteAsync(pickup.Station.Latitude, pickup.Station.Longitude, rideEndLat, rideEndLon, true, lang, ct);
+        if (ride.Dist > maxRideMeters * 1.25 || ride.Dur > 45 * 60) return null;
 
         List<NavSegment> segs = [];
 
@@ -781,12 +769,11 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
             ));
         }
 
-        var ride = await GetTurnByTurnRouteAsync(pickup.Station.Latitude, pickup.Station.Longitude, rideEndLat, rideEndLon, true, lang, ct);
-        string dropName = dropoff?.Station.Name ?? destLabel;
+        string dropName = freeFloating ? destLabel : dropoff.Station.Name;
         segs.Add(new NavSegment(
             Kind: "bike",
-            Title: isCs ? $"{pickup.Station.Provider} → {dropName}" : $"{pickup.Station.Provider} → {dropName}",
-            Subtitle: isCs ? $"{FormatDist(ride.Dist)} • {pickup.Station.BikesAvailable} kol volných" : $"{FormatDist(ride.Dist)} • {pickup.Station.BikesAvailable} bikes available",
+            Title: $"{pickup.Station.Provider} → {dropName}",
+            Subtitle: isCs ? $"{FormatDist(ride.Dist)} | {pickup.Station.BikesAvailable} kol volných | {pickup.Station.City}" : $"{FormatDist(ride.Dist)} | {pickup.Station.BikesAvailable} bikes | {pickup.Station.City}",
             DistanceMeters: ride.Dist,
             DurationSeconds: ride.Dur + 90,
             Coordinates: ride.Coords,
@@ -794,10 +781,10 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
             LineName: pickup.Station.Provider, Mode: "bike", Headsign: dropName,
             FromStop: pickup.Station.Name, ToStop: dropName,
             DepartureTime: null, ArrivalTime: null, Platform: null, StopCount: null, IntermediateStops: null,
-            MobilityProvider: pickup.Station.Provider, PickupStation: pickup.Station.Name, DropoffStation: dropoff?.Station.Name, BikesAvailable: pickup.Station.BikesAvailable
+            MobilityProvider: pickup.Station.Provider, PickupStation: pickup.Station.Name, DropoffStation: freeFloating ? null : dropoff.Station.Name, BikesAvailable: pickup.Station.BikesAvailable
         ));
 
-        if (dropoff is not null && dropoff.DistanceMeters > 25) {
+        if (!freeFloating && dropoff.DistanceMeters > 25) {
             var w2 = await GetTurnByTurnRouteAsync(dropoff.Station.Latitude, dropoff.Station.Longitude, toLat, toLon, false, lang, ct);
             segs.Add(new NavSegment(
                 Kind: "walk",

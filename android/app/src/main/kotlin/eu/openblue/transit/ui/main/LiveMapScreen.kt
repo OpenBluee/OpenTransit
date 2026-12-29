@@ -133,12 +133,23 @@ internal fun LiveMapScreen(
     var lastRerouteMs by remember { mutableStateOf(0L) }
     var lastSpokenKey by remember { mutableStateOf("") }
 
-    val mapView = remember { createLiveVehiclesMapView(context, countryCode) }
+    var useDarkMap by remember { mutableStateOf(true) }
+    val darkTileSource = remember { createCartoDarkTileSource() }
+    val voyagerTileSource = remember { createCartoVoyagerTileSource() }
+
+    val mapView = remember { createLiveVehiclesMapView(context, countryCode, darkTileSource) }
     val badgeCache = remember { HashMap<String, BitmapDrawable>() }
     val toiletPinCache = remember { HashMap<String, BitmapDrawable>() }
     val userPuckDrawable = remember { createUserLocationPuckDrawable(context) }
     val destPinDrawable = remember { createDestPinDrawable(context) }
-    val labelsOverlay = remember { createEsriDarkLabelsOverlay(context) }
+
+    LaunchedEffect(useDarkMap) {
+        mapView.setTileSource(if (useDarkMap) darkTileSource else voyagerTileSource)
+        val bg = AndroidColor.parseColor(if (useDarkMap) "#121318" else "#E9ECEF")
+        mapView.setBackgroundColor(bg)
+        mapView.overlayManager.tilesOverlay.loadingBackgroundColor = bg
+        mapView.invalidate()
+    }
 
     // Text-to-Speech for turn-by-turn voice guidance
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -303,10 +314,10 @@ internal fun LiveMapScreen(
         navLoading = false
         if (planned == null) {
             navPlan = null
-            navError = if (navMode == "transit") {
-                if (appLang == "en") "No transit connection found nearby. Try Walk or Nextbike." else "V okolí není MHD spojení. Zkus Pěšky nebo Nextbike."
-            } else {
-                if (appLang == "en") "Could not calculate route." else "Trasu se nepodařilo spočítat."
+            navError = when (navMode) {
+                "transit" -> if (appLang == "en") "No transit connection found nearby. Try Walk or Nextbike." else "V okolí není MHD spojení. Zkus Pěšky nebo Nextbike."
+                "bike" -> if (appLang == "en") "Nextbike isn't available on this route (no pickup station with bikes or no return station in the same city)." else "Nextbike není na této trase dostupný (chybí stanice s volným kolem u startu nebo vratná stanice ve stejném městě)."
+                else -> if (appLang == "en") "Could not calculate route." else "Trasu se nepodařilo spočítat."
             }
         } else {
             navPlan = planned
@@ -424,10 +435,9 @@ internal fun LiveMapScreen(
         }
     }
 
-    // Redraw all map overlays: labels, long-press listener, route polylines, vehicles, WC pins, user puck, destination pin
+    // Redraw all map overlays: long-press listener, route polylines, vehicles, WC pins, user puck, destination pin
     LaunchedEffect(vehicles, selectedVehicle, toilets, selectedToilet, navPlan, navDestination, userLocation, isNavigating) {
         mapView.overlays.clear()
-        mapView.overlays.add(labelsOverlay)
 
         // Long-press anywhere on map to navigate there
         mapView.overlays.add(
@@ -929,6 +939,25 @@ internal fun LiveMapScreen(
                             }
 
                             Surface(
+                                color = if (!useDarkMap) WebColors.Accent else WebColors.Surface1.copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, if (!useDarkMap) WebColors.Accent else WebColors.BorderStrong),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.clickable { useDarkMap = !useDarkMap }
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(CoolIcons.Layers),
+                                        contentDescription = tr("Přepnout styl mapy", "Toggle map style"),
+                                        tint = if (!useDarkMap) Color.White else WebColors.TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
                                 color = WebColors.Surface1.copy(alpha = 0.94f),
                                 border = BorderStroke(1.dp, WebColors.BorderStrong),
                                 shape = RoundedCornerShape(10.dp),
@@ -1299,45 +1328,55 @@ private fun createVehicleBadgeDrawable(
     return BitmapDrawable(context.resources, bmp)
 }
 
-private fun createLiveVehiclesMapView(context: Context, countryCode: String): MapView {
-    val esriDarkBase = object : OnlineTileSourceBase(
-        "EsriDarkGrayBase", 0, 16, 256, "",
-        arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/")
-    ) {
-        override fun getTileURLString(pMapTileIndex: Long): String {
-            val z = MapTileIndex.getZoom(pMapTileIndex)
-            val x = MapTileIndex.getX(pMapTileIndex)
-            val y = MapTileIndex.getY(pMapTileIndex)
-            return "${baseUrl}$z/$y/$x"
-        }
-    }
-    val def = defaultCenterForCountry(countryCode)
-    return MapView(context).apply {
-        setTileSource(esriDarkBase)
-        setMultiTouchControls(true)
-        setBackgroundColor(AndroidColor.parseColor("#121212"))
-        overlayManager.tilesOverlay.loadingBackgroundColor = AndroidColor.parseColor("#121212")
-        overlayManager.tilesOverlay.loadingLineColor = AndroidColor.parseColor("#1E1E1E")
-        controller.setZoom(def.third)
-        controller.setCenter(GeoPoint(def.first, def.second))
+private fun createCartoDarkTileSource(): OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "CartoDarkMatter2x", 0, 19, 512, "@2x.png",
+    arrayOf(
+        "https://a.basemaps.cartocdn.com/dark_all/",
+        "https://b.basemaps.cartocdn.com/dark_all/",
+        "https://c.basemaps.cartocdn.com/dark_all/",
+        "https://d.basemaps.cartocdn.com/dark_all/"
+    )
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        return "${baseUrl}$z/$x/$y@2x.png"
     }
 }
 
-private fun createEsriDarkLabelsOverlay(context: Context): TilesOverlay {
-    val esriDarkLabels = object : OnlineTileSourceBase(
-        "EsriDarkGrayRef", 0, 16, 256, "",
-        arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/")
-    ) {
-        override fun getTileURLString(pMapTileIndex: Long): String {
-            val z = MapTileIndex.getZoom(pMapTileIndex)
-            val x = MapTileIndex.getX(pMapTileIndex)
-            val y = MapTileIndex.getY(pMapTileIndex)
-            return "${baseUrl}$z/$y/$x"
-        }
+private fun createCartoVoyagerTileSource(): OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "CartoVoyager2x", 0, 19, 512, "@2x.png",
+    arrayOf(
+        "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
+        "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
+        "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
+        "https://d.basemaps.cartocdn.com/rastertiles/voyager/"
+    )
+) {
+    override fun getTileURLString(pMapTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pMapTileIndex)
+        val x = MapTileIndex.getX(pMapTileIndex)
+        val y = MapTileIndex.getY(pMapTileIndex)
+        return "${baseUrl}$z/$x/$y@2x.png"
     }
-    return TilesOverlay(MapTileProviderBasic(context, esriDarkLabels), context).apply {
-        loadingBackgroundColor = AndroidColor.TRANSPARENT
-        loadingLineColor = AndroidColor.TRANSPARENT
+}
+
+private fun createLiveVehiclesMapView(
+    context: Context,
+    countryCode: String,
+    initialTileSource: OnlineTileSourceBase
+): MapView {
+    val def = defaultCenterForCountry(countryCode)
+    return MapView(context).apply {
+        setTileSource(initialTileSource)
+        isTilesScaledToDpi = false
+        setMultiTouchControls(true)
+        setBackgroundColor(AndroidColor.parseColor("#121318"))
+        overlayManager.tilesOverlay.loadingBackgroundColor = AndroidColor.parseColor("#121318")
+        overlayManager.tilesOverlay.loadingLineColor = AndroidColor.parseColor("#1E2028")
+        controller.setZoom(def.third)
+        controller.setCenter(GeoPoint(def.first, def.second))
     }
 }
 
