@@ -33,6 +33,8 @@ object CoolIcons {
     @DrawableRes val ChevronDown = R.drawable.ci_chevron_down
     @DrawableRes val ChevronRight = R.drawable.ci_chevron_right
     @DrawableRes val ArrowLeft = R.drawable.ci_arrow_left
+    @DrawableRes val ArrowRight = R.drawable.ci_arrow_right
+    @DrawableRes val QrCode = R.drawable.ci_qr_code
     @DrawableRes val Handshake = R.drawable.ci_handshake
     @DrawableRes val Hexagon = R.drawable.ci_hexagon
     @DrawableRes val House = R.drawable.ci_house

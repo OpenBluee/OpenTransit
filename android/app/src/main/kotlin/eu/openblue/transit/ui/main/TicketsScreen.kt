@@ -438,12 +438,11 @@ private fun TicketPassCard(
                         }
                         if (ticket.hasDecodedBarcode) {
                             Surface(color = Color(0xFF00FF66), shape = RoundedCornerShape(6.dp)) {
-                                Text(
-                                    if (ticket.barcodeFormat == "AZTEC") "AZTEC" else "QR",
-                                    color = Color.Black,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                Icon(
+                                    painter = painterResource(CoolIcons.QrCode),
+                                    contentDescription = ticket.barcodeFormat.ifBlank { "QR" },
+                                    tint = Color.Black,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).size(14.dp)
                                 )
                             }
                         }
@@ -470,14 +469,40 @@ private fun TicketPassCard(
                     }
                 }
 
-                Text(
-                    ticket.displayRoute,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = WebColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (ticket.fromStation.isNotBlank() && ticket.toStation.isNotBlank()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            ticket.fromStation,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WebColors.TextPrimary
+                        )
+                        Icon(
+                            painter = painterResource(CoolIcons.ArrowRight),
+                            contentDescription = null,
+                            tint = WebColors.Accent,
+                            modifier = Modifier.size(16.dp).align(Alignment.CenterVertically)
+                        )
+                        Text(
+                            ticket.toStation,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WebColors.TextPrimary
+                        )
+                    }
+                } else {
+                    Text(
+                        ticket.title,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WebColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -487,8 +512,21 @@ private fun TicketPassCard(
                         Text(ticket.travelDate, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = WebColors.TextSecondary)
                     }
                     if (ticket.departureTime.isNotBlank()) {
-                        val timeRange = if (ticket.arrivalTime.isNotBlank()) "${ticket.departureTime} → ${ticket.arrivalTime}" else ticket.departureTime
-                        Text(timeRange, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(ticket.departureTime, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                            if (ticket.arrivalTime.isNotBlank()) {
+                                Icon(
+                                    painter = painterResource(CoolIcons.ArrowRight),
+                                    contentDescription = null,
+                                    tint = WebColors.TextSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(ticket.arrivalTime, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                            }
+                        }
                     }
                     if (ticket.coachSeat.isNotBlank()) {
                         Text(ticket.coachSeat, fontSize = 13.sp, color = WebColors.TextSecondary)
@@ -699,7 +737,7 @@ private fun ImportTicketDialog(
                     OutlinedTextField(
                         value = direction,
                         onValueChange = { direction = it },
-                        label = { Text(tr("Směr", "Direction")) },
+                        label = { Text(tr("Typ", "Type")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -967,12 +1005,41 @@ private fun TicketPassViewerDialog(
                                 modifier = Modifier.padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Text(
-                                    ticket.displayRoute,
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = WebColors.TextPrimary
-                                )
+                                if (ticket.fromStation.isNotBlank() && ticket.toStation.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            ticket.fromStation,
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = WebColors.TextPrimary,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Icon(
+                                            painter = painterResource(CoolIcons.ArrowRight),
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            ticket.toStation,
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = WebColors.TextPrimary,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        ticket.title,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = WebColors.TextPrimary
+                                    )
+                                }
 
                                 // Structured info grid — each piece of info in its own dedicated field
                                 Row(
@@ -1007,7 +1074,7 @@ private fun TicketPassViewerDialog(
                                             PassField(tr("TŘÍDA", "CLASS"), ticket.ticketClass, Modifier.weight(1f))
                                         }
                                         if (ticket.direction.isNotBlank()) {
-                                            PassField(tr("SMĚR", "DIRECTION"), ticket.direction, Modifier.weight(1f))
+                                            PassField(tr("TYP", "TYPE"), ticket.direction, Modifier.weight(1f))
                                         }
                                         if (ticket.price.isNotBlank()) {
                                             PassField(tr("CENA", "PRICE"), ticket.price, Modifier.weight(1f))
