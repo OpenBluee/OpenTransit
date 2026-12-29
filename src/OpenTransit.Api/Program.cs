@@ -33,6 +33,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<SharedMobilityServ
 builder.Services.AddSingleton<DisruptionService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DisruptionService>());
 builder.Services.AddSingleton<TrainAmenitiesService>();
+builder.Services.AddSingleton<TrainCompositionService>();
 builder.Services.AddSingleton<FlixBusPriceService>();
 string cacheDirPath = Path.Combine(AppContext.BaseDirectory, "cache");
 IredoTariffClient.ConfigurePersistence(cacheDirPath);
@@ -1400,6 +1401,7 @@ app.MapGet("/api/trip-info", async (
     string?                  date,
     CountryTimetableRegistry reg,
     TrainAmenitiesService    trainAmenities,
+    TrainCompositionService  compSvc,
     DisruptionService        disruptionsSvc,
     CustomLayoutStore        customLayouts,
     TripReportStore          reportStore,
@@ -1420,19 +1422,32 @@ app.MapGet("/api/trip-info", async (
     List<DisruptionInfo> disruptions = isCz
         ? disruptionsSvc.GetForTrip(tr.RouteShortName, tr.ShortName, tr.AgencyName, tr.Index)
         : [ ];
-    TrainCompositionInfo? composition = TrainCompositionService.BuildComposition(tr, amenities, isCz, dataset.Code);
 
-    // Find first departure time of this trip for same_time_daily custom layout matching
+    // Find first departure time + first & last stops of this trip
     string? firstDepStr = null;
     ushort minDep = ushort.MaxValue;
+    ushort maxArr = 0;
+    uint firstStopId = uint.MaxValue;
+    uint lastStopId = uint.MaxValue;
     ReadOnlySpan<Connection> conns = ctx.Connections.Span;
     uint tidU = (uint)tripId;
     for (int i = 0; i < conns.Length; i++) {
-        if (conns[i].TripId == tidU && conns[i].DepartureTime < minDep) {
-            minDep = conns[i].DepartureTime;
+        if (conns[i].TripId == tidU) {
+            if (conns[i].DepartureTime < minDep) {
+                minDep = conns[i].DepartureTime;
+                firstStopId = conns[i].DepartureStopId;
+            }
+            if (conns[i].ArrivalTime >= maxArr) {
+                maxArr = conns[i].ArrivalTime;
+                lastStopId = conns[i].ArrivalStopId;
+            }
         }
     }
     if (minDep != ushort.MaxValue) firstDepStr = FormatMinutes(minDep);
+    string? firstStopName = firstStopId != uint.MaxValue ? meta.GetStop(firstStopId).Name : null;
+    string? lastStopName = lastStopId != uint.MaxValue ? meta.GetStop(lastStopId).Name : tr.Headsign;
+
+    TrainCompositionInfo? composition = await compSvc.GetLiveCompositionAsync(tr, firstStopName, lastStopName, firstDepStr, date, ct);
     CustomVehicleLayout? customLayout = customLayouts.FindForTrip(dataset.Code, tripId, tr, firstDepStr);
     List<TripReportDto> reports = reportStore.GetForTrip(dataset.Code, (int)tripId, date ?? DateTime.Now.ToString("yyyy-MM-dd"));
 
@@ -1461,7 +1476,8 @@ app.MapGet("/api/trip-info", async (
                 zoneHighlight = c.ZoneHighlight,
                 sector = c.Sector,
                 seatCount = c.SeatCount,
-                amenities = c.Amenities
+                amenities = c.Amenities,
+                seatNumbers = c.SeatNumbers
             })
         }
     });

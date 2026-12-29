@@ -219,14 +219,21 @@ private fun buildCarriageFloorplan(car: TrainCarriageInfo): CarriageFloorplanDat
     val floatingIcons = mutableListOf<FloatingIcon>()
     val seats = mutableListOf<FloorSeat>()
 
-    var seatNum = 1
+    val realNums = car.seatNumbers
+    var seatIdx = 0
 
     fun addTable(x: Float, y: Float, w: Float, h: Float) {
         tables.add(FloorRect(x, y, w, h, rx = 3f, fill = Color(0xFF262C38), stroke = Color(0xFF3F485B), strokeWidth = 1f))
     }
 
     fun addSeat(x: Float, y: Float, w: Float, h: Float, forward: Boolean, pos: String, feats: List<String>, facingSide: String? = null) {
-        seats.add(FloorSeat(seatNum++, x, y, w, h, forward, pos, feats, facingSide))
+        val num = if (realNums.isNotEmpty()) {
+            if (seatIdx >= realNums.size) return
+            realNums[seatIdx++]
+        } else {
+            ++seatIdx
+        }
+        seats.add(FloorSeat(num, x, y, w, h, forward, pos, feats, facingSide))
     }
 
     fun push2plus2Column(x: Float, forward: Boolean, extraFeats: List<String> = emptyList()) {
@@ -387,21 +394,38 @@ private fun buildCarriageFloorplan(car: TrainCarriageInfo): CarriageFloorplanDat
                 addTable(x + 27f, 130f, 13f, 26f)
                 push2plus1Col(x + 42f, false, listOf("table"))
             }
-            push2plus1Bay(126f)
-            push2plus1Col(206f, true)
-            push2plus1Col(242f, true)
-            push2plus1Col(278f, true)
-            push2plus1Bay(316f)
-            push2plus1Col(398f, false)
-            push2plus1Col(434f, false)
-            push2plus1Bay(472f)
-            push2plus1Col(554f, false)
+            if (realNums.size > 36) {
+                val cols = ((realNums.size + 2) / 3).coerceIn(12, 20)
+                val step = 468f / cols
+                val sw = (step - 3f).coerceIn(18f, 25f)
+                for (i in 0 until cols) {
+                    val cx = 122f + i * step
+                    val fwd = i < cols / 2
+                    addSeat(cx, 24f, sw, 24f, fwd, "window", baseFeats)
+                    addSeat(cx, 52f, sw, 24f, fwd, "aisle", baseFeats)
+                    addSeat(cx, 128f, sw, 30f, fwd, "solo", baseFeats)
+                }
+            } else {
+                push2plus1Bay(126f)
+                push2plus1Col(206f, true)
+                push2plus1Col(242f, true)
+                push2plus1Col(278f, true)
+                push2plus1Bay(316f)
+                push2plus1Col(398f, false)
+                push2plus1Col(434f, false)
+                push2plus1Bay(472f)
+                push2plus1Col(554f, false)
+            }
         }
         "kupe_6" -> {
             facilities.add(FloorFacility(78f, 22f, 38f, 52f, listOf(FacilityIconItem("wc", Color(0xFF94A3B8)))))
             lines.add(FloorLine(120f, 128f, 598f, 128f, Color(0xFF3A4254), 1.5f))
-            for (i in 0 until 7) {
-                val cx = 122f + i * 68f
+            val nComps = if (realNums.size > 42) 8 else 7
+            val compStep = if (nComps == 8) 59.5f else 68f
+            val compW = compStep - 3f
+            val seatW = if (nComps == 8) 19f else 22f
+            for (i in 0 until nComps) {
+                val cx = 122f + i * compStep
                 val isKidsComp = car.zoneHighlight == "kids" && i < 2
                 val isQuietComp = car.zoneHighlight == "quiet"
                 val fillTint = when {
@@ -409,16 +433,16 @@ private fun buildCarriageFloorplan(car: TrainCarriageInfo): CarriageFloorplanDat
                     isQuietComp -> Color(0x12C084FC)
                     else -> Color(0x05FFFFFF)
                 }
-                rects.add(FloorRect(cx, 22f, 65f, 106f, rx = 4f, fill = fillTint, stroke = Color(0xFF3A4254), strokeWidth = 1f))
-                lines.add(FloorLine(cx + 22f, 128f, cx + 43f, 128f, Color(0xFF171A21), 3f))
+                rects.add(FloorRect(cx, 22f, compW, 106f, rx = 4f, fill = fillTint, stroke = Color(0xFF3A4254), strokeWidth = 1f))
+                lines.add(FloorLine(cx + compW * 0.34f, 128f, cx + compW * 0.66f, 128f, Color(0xFF171A21), 3f))
                 val feats = (baseFeats + "compartment" + if (isKidsComp && "kids" !in baseFeats) listOf("kids") else emptyList())
-                addSeat(cx + 3f, 26f, 22f, 26f, true, "window", feats)
-                addSeat(cx + 3f, 58f, 22f, 26f, true, "middle", feats)
-                addSeat(cx + 3f, 90f, 22f, 26f, true, "aisle", feats)
-                addTable(cx + 28f, 28f, 9f, 22f)
-                addSeat(cx + 40f, 26f, 22f, 26f, false, "window", feats)
-                addSeat(cx + 40f, 58f, 22f, 26f, false, "middle", feats)
-                addSeat(cx + 40f, 90f, 22f, 26f, false, "aisle", feats)
+                addSeat(cx + 3f, 26f, seatW, 26f, true, "window", feats)
+                addSeat(cx + 3f, 58f, seatW, 26f, true, "middle", feats)
+                addSeat(cx + 3f, 90f, seatW, 26f, true, "aisle", feats)
+                addTable(cx + seatW + 5f, 28f, (compW - seatW * 2f - 10f).coerceAtLeast(6f), 22f)
+                addSeat(cx + compW - seatW - 3f, 26f, seatW, 26f, false, "window", feats)
+                addSeat(cx + compW - seatW - 3f, 58f, seatW, 26f, false, "middle", feats)
+                addSeat(cx + compW - seatW - 3f, 90f, seatW, 26f, false, "aisle", feats)
                 if (isKidsComp && i == 0) {
                     floatingIcons.add(FloatingIcon("child_care", cx + 25f, 138f, 15f, Color(0xFFFB923C)))
                 }
@@ -545,16 +569,30 @@ private fun buildCarriageFloorplan(car: TrainCarriageInfo): CarriageFloorplanDat
             } else if (car.zoneHighlight == "kids") {
                 floatingIcons.add(FloatingIcon("child_care", 580f, 86f, 14f, Color(0xFFFB923C)))
             }
-            push2plus2TableBay(126f)
-            push2plus2Column(200f, true)
-            push2plus2Column(232f, true)
-            push2plus2Column(264f, true)
-            push2plus2Column(296f, true)
-            push2plus2TableBay(330f)
-            push2plus2Column(404f, false)
-            push2plus2Column(436f, false)
-            push2plus2Column(468f, false)
-            push2plus2TableBay(502f)
+            if (realNums.size > 52) {
+                val cols = ((realNums.size + 3) / 4).coerceIn(13, 22)
+                val step = 468f / cols
+                val sw = (step - 2.5f).coerceIn(17f, 24f)
+                for (i in 0 until cols) {
+                    val cx = 122f + i * step
+                    val fwd = i < cols / 2
+                    addSeat(cx, 24f, sw, 24f, fwd, "window", baseFeats)
+                    addSeat(cx, 51f, sw, 24f, fwd, "aisle", baseFeats)
+                    addSeat(cx, 111f, sw, 24f, fwd, "aisle", baseFeats)
+                    addSeat(cx, 138f, sw, 24f, fwd, "window", baseFeats)
+                }
+            } else {
+                push2plus2TableBay(126f)
+                push2plus2Column(200f, true)
+                push2plus2Column(232f, true)
+                push2plus2Column(264f, true)
+                push2plus2Column(296f, true)
+                push2plus2TableBay(330f)
+                push2plus2Column(404f, false)
+                push2plus2Column(436f, false)
+                push2plus2Column(468f, false)
+                push2plus2TableBay(502f)
+            }
         }
     }
 

@@ -92,7 +92,8 @@ data class TrainCarriageInfo(
     val zoneHighlight: String?,
     val sector: String,
     val seatCount: Int,
-    val amenities: List<String> = emptyList()
+    val amenities: List<String> = emptyList(),
+    val seatNumbers: List<Int> = emptyList()
 )
 
 data class TrainCompositionInfo(

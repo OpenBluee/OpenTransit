@@ -548,6 +548,10 @@ class OpenTransitApi(
                     val cAm = if (cAmArr != null) {
                         List(cAmArr.length()) { j -> cAmArr.optString(j, "") }.filter { it.isNotBlank() }
                     } else emptyList()
+                    val snArr = c.optJSONArray("seatNumbers")
+                    val seatNums = if (snArr != null) {
+                        List(snArr.length()) { j -> snArr.optInt(j, -1) }.filter { it > 0 }
+                    } else emptyList()
                     TrainCarriageInfo(
                         number = c.optString("number", "${i + 1}"),
                         series = c.optString("series", ""),
@@ -558,7 +562,8 @@ class OpenTransitApi(
                         zoneHighlight = c.optString("zoneHighlight", "").takeIf { s -> s.isNotEmpty() && s != "null" },
                         sector = c.optString("sector", ""),
                         seatCount = c.optInt("seatCount", 0),
-                        amenities = cAm
+                        amenities = cAm,
+                        seatNumbers = seatNums
                     )
                 }
             } else emptyList()
