@@ -89,6 +89,10 @@ fun SettingsScreen(
     val isEnglish = LocalIsEnglish.current
     var bgLaunchTimeMs by remember { mutableLongStateOf(0L) }
     var ageDropdownOpen by remember { mutableStateOf(false) }
+    var fareProfile by remember { mutableStateOf(eu.openblue.transit.data.FareProfileStore.load(context)) }
+    var showFareProfileDialog by remember { mutableStateOf(false) }
+    var showWrappedDialog by remember { mutableStateOf(false) }
+    val wrappedStats = remember(showWrappedDialog) { eu.openblue.transit.data.TravelStatsStore.computeStats(context) }
 
     val installedVersionName = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0" }
@@ -514,6 +518,45 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = WebColors.Border)
 
+                val hasDiscount = fareProfile.category != "adult" || fareProfile.hasIn25 || fareProfile.hasIn50 || fareProfile.hasLitacka
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showFareProfileDialog = true }
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(CoolIcons.Ticket),
+                        contentDescription = null,
+                        tint = if (hasDiscount) Color(0xFF34D399) else WebColors.Accent,
+                        modifier = Modifier.size(21.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            tr("Slevy a slevové karty", "Discounts & railcards"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WebColors.TextPrimary
+                        )
+                        Text(
+                            if (hasDiscount) fareProfile.shortBadge(isEnglish)
+                            else tr("ISIC, In Karta (IN 25 / IN 50), Lítačka, senior…", "ISIC, In Karta (IN 25 / IN 50), Lítačka, senior…"),
+                            fontSize = 12.sp,
+                            color = if (hasDiscount) Color(0xFF34D399) else WebColors.TextSecondary
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(CoolIcons.ChevronRight),
+                        contentDescription = null,
+                        tint = WebColors.TextTertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                HorizontalDivider(color = WebColors.Border)
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -676,8 +719,69 @@ fun SettingsScreen(
                 }
             }
 
+            SettingsSection(title = tr("STATISTIKY CEST", "TRAVEL STATS")) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showWrappedDialog = true }
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(CoolIcons.Gauge),
+                        contentDescription = null,
+                        tint = WebColors.AccentLight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "OpenTransit Wrapped",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WebColors.TextPrimary
+                        )
+                        Text(
+                            if (wrappedStats.totalTrips > 0) {
+                                val kmStr = String.format(java.util.Locale.US, "%.0f", wrappedStats.totalKm)
+                                tr("${wrappedStats.totalTrips} cest • $kmStr km • ušetřeno CO₂", "${wrappedStats.totalTrips} trips • $kmStr km • CO₂ saved")
+                            } else {
+                                tr("Přehled tvých cest, kilometrů, zpoždění a CO₂", "Summary of your trips, distance, delays & CO₂")
+                            },
+                            fontSize = 12.sp,
+                            color = WebColors.TextSecondary
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(CoolIcons.ChevronRight),
+                        contentDescription = null,
+                        tint = WebColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
         }
+    }
+
+    if (showFareProfileDialog) {
+        FareProfileDialog(
+            initial = fareProfile,
+            onSave = { updated ->
+                eu.openblue.transit.data.FareProfileStore.save(context, updated)
+                fareProfile = updated
+                showFareProfileDialog = false
+            },
+            onDismiss = { showFareProfileDialog = false }
+        )
+    }
+
+    if (showWrappedDialog) {
+        TravelStatsDialog(
+            stats = wrappedStats,
+            onDismiss = { showWrappedDialog = false }
+        )
     }
 }
 

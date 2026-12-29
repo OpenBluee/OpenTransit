@@ -752,3 +752,13 @@ data class NavPlanResponse(
     val summary: String,
     val segments: List<NavSegment>
 )
+
+data class PassThroughStopAnchor(
+    val afterStopIndex: Long,
+    val afterScheduledIdx: Int,
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    val fractionT: Double,
+    val virtualSecondsFromMidnight: Int
+)

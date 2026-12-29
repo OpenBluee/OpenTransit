@@ -1112,12 +1112,7 @@ private fun WebNavbar(
                     }
                 }
 
-                var showFareProfileDialog by remember { mutableStateOf(false) }
-                var showWrappedDialog by remember { mutableStateOf(false) }
                 var showLastTripHomeDialog by remember { mutableStateOf(false) }
-                val headerCtx = LocalContext.current
-                var headerFareProfile by remember { mutableStateOf(eu.openblue.transit.data.FareProfileStore.load(headerCtx)) }
-                val isEnHeader = LocalIsEnglish.current
 
                 Surface(
                     color = WebColors.Surface2,
@@ -1141,84 +1136,6 @@ private fun WebNavbar(
                     LastTripHomeDialog(
                         countryCode = ActiveCountryState.code,
                         onDismiss = { showLastTripHomeDialog = false }
-                    )
-                }
-
-                Surface(
-                    color = WebColors.Surface2,
-                    border = BorderStroke(1.dp, WebColors.Border),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clickable { showWrappedDialog = true }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(CoolIcons.Gauge),
-                            contentDescription = tr("Statistiky cest", "Travel stats"),
-                            tint = WebColors.AccentLight,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                if (showWrappedDialog) {
-                    TravelStatsDialog(
-                        stats = eu.openblue.transit.data.TravelStatsStore.computeStats(headerCtx),
-                        onDismiss = { showWrappedDialog = false }
-                    )
-                }
-
-                Surface(
-                    color = if (headerFareProfile.category != "adult" || headerFareProfile.hasIn25 || headerFareProfile.hasIn50 || headerFareProfile.hasLitacka) {
-                        Color(0xFF0E2A22)
-                    } else WebColors.Surface2,
-                    border = BorderStroke(
-                        1.dp,
-                        if (headerFareProfile.category != "adult" || headerFareProfile.hasIn25 || headerFareProfile.hasIn50 || headerFareProfile.hasLitacka) {
-                            Color(0xFF10B981)
-                        } else WebColors.Border
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clickable { showFareProfileDialog = true }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(horizontal = 9.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(CoolIcons.Ticket),
-                            contentDescription = tr("Slevový profil", "Discount profile"),
-                            tint = Color(0xFF34D399),
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = if (headerFareProfile.category == "adult" && !headerFareProfile.hasIn25 && !headerFareProfile.hasIn50 && !headerFareProfile.hasLitacka) {
-                                tr("Slevy", "Fares")
-                            } else {
-                                headerFareProfile.shortBadge(isEnHeader)
-                            },
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = WebColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                if (showFareProfileDialog) {
-                    FareProfileDialog(
-                        initial = headerFareProfile,
-                        onSave = { updated ->
-                            eu.openblue.transit.data.FareProfileStore.save(headerCtx, updated)
-                            headerFareProfile = updated
-                            showFareProfileDialog = false
-                        },
-                        onDismiss = { showFareProfileDialog = false }
                     )
                 }
 

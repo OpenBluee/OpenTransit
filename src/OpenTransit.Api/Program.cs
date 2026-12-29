@@ -1487,6 +1487,100 @@ app.MapGet("/api/navigate/plan", async (
     return Results.Ok(plan);
 });
 
+app.MapGet("/api/trips/{tripId:long}/passthrough-stops", (long tripId, string? country, CountryTimetableRegistry reg) => {
+    CountryDataset dataset = reg.Get(country);
+    TimetableContext ctx = dataset.Context;
+    MetadataContext? meta = ctx.Metadata;
+    if (meta is null || tripId < 0 || tripId >= ctx.Header.TripCount) {
+        return Results.NotFound();
+    }
+
+    uint targetTripId = (uint)tripId;
+    TripMetadata trMeta = meta.GetTrip(targetTripId);
+    bool isRail = trMeta.RouteType == 2 || (trMeta.RouteType >= 100 && trMeta.RouteType <= 199);
+    double maxPerpM = isRail ? 350.0 : 200.0;
+
+    // 1. Collect scheduled stops of this trip in order
+    List<(uint StopId, ushort TimeMin, StopMetadata Meta)> sched = [];
+    ReadOnlySpan<Connection> conns = ctx.Connections.Span;
+    for (int i = 0; i < conns.Length; i++) {
+        if (conns[i].TripId != targetTripId) continue;
+        if (sched.Count == 0) {
+            StopMetadata s0 = meta.GetStop(conns[i].DepartureStopId);
+            sched.Add((conns[i].DepartureStopId, conns[i].DepartureTime, s0));
+        }
+        StopMetadata s1 = meta.GetStop(conns[i].ArrivalStopId);
+        sched.Add((conns[i].ArrivalStopId, conns[i].ArrivalTime, s1));
+    }
+    if (sched.Count < 2) return Results.Ok(Array.Empty<object>());
+
+    HashSet<string> schedNames = new(sched.Select(s => s.Meta.Name), StringComparer.OrdinalIgnoreCase);
+    List<object> anchors = [];
+
+    // 2. For each scheduled segment A -> B, find intermediate stops along the corridor and compute virtual pass-through time
+    for (int segIdx = 0; segIdx < sched.Count - 1; segIdx++) {
+        var a = sched[segIdx];
+        var b = sched[segIdx + 1];
+        if ((a.Meta.Latitude == 0 && a.Meta.Longitude == 0) || (b.Meta.Latitude == 0 && b.Meta.Longitude == 0)) continue;
+        int durMin = b.TimeMin - a.TimeMin;
+        if (durMin < 2) continue;
+
+        double segLenM = SharedMobilityService.FastMeters(a.Meta.Latitude, a.Meta.Longitude, b.Meta.Latitude, b.Meta.Longitude);
+        if (segLenM < 500.0) continue;
+
+        double minLat = Math.Min(a.Meta.Latitude, b.Meta.Latitude) - (maxPerpM / 111_320.0);
+        double maxLat = Math.Max(a.Meta.Latitude, b.Meta.Latitude) + (maxPerpM / 111_320.0);
+        double cosLat = Math.Cos((a.Meta.Latitude + b.Meta.Latitude) * 0.5 * Math.PI / 180.0);
+        double lonPad = maxPerpM / (111_320.0 * Math.Max(0.2, cosLat));
+        double minLon = Math.Min(a.Meta.Longitude, b.Meta.Longitude) - lonPad;
+        double maxLon = Math.Max(a.Meta.Longitude, b.Meta.Longitude) + lonPad;
+
+        double bx = (b.Meta.Longitude - a.Meta.Longitude) * 111_320.0 * cosLat;
+        double by = (b.Meta.Latitude - a.Meta.Latitude) * 111_320.0;
+        double segLenSq = bx * bx + by * by;
+        if (segLenSq < 1.0) continue;
+
+        List<(StopMetadata Stop, double T, double Perp)> candidates = [];
+        foreach (StopMetadata st in meta.Stops) {
+            if (st.Latitude < minLat || st.Latitude > maxLat || st.Longitude < minLon || st.Longitude > maxLon) continue;
+            if (schedNames.Contains(st.Name)) continue;
+
+            double px = (st.Longitude - a.Meta.Longitude) * 111_320.0 * cosLat;
+            double py = (st.Latitude - a.Meta.Latitude) * 111_320.0;
+            double t = (px * bx + py * by) / segLenSq;
+            if (t < 0.08 || t > 0.92) continue;
+
+            double cx = t * bx;
+            double cy = t * by;
+            double perp = Math.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+            if (perp <= maxPerpM) {
+                candidates.Add((st, t, perp));
+            }
+        }
+
+        // Deduplicate platforms of the same passed stop (keep closest to segment centerline) and sort along segment
+        HashSet<string> seenSegNames = new(StringComparer.OrdinalIgnoreCase);
+        var ordered = candidates.OrderBy(c => c.Perp).Where(c => seenSegNames.Add(c.Stop.Name)).OrderBy(c => c.T).ToList();
+        double lastAddedT = -1.0;
+        foreach (var cand in ordered) {
+            if (lastAddedT >= 0 && (cand.T - lastAddedT) * segLenM < 250.0) continue;
+            lastAddedT = cand.T;
+            double virtualSecFromMidnight = (a.TimeMin * 60.0) + cand.T * (durMin * 60.0);
+            anchors.Add(new {
+                afterStopIndex = a.StopId,
+                afterScheduledIdx = segIdx,
+                name = cand.Stop.Name,
+                latitude = cand.Stop.Latitude,
+                longitude = cand.Stop.Longitude,
+                fractionT = Math.Round(cand.T, 4),
+                virtualSecondsFromMidnight = (int)Math.Round(virtualSecFromMidnight)
+            });
+        }
+    }
+
+    return Results.Ok(anchors);
+});
+
 app.MapGet("/api/trips/{tripId:long}/stops", (long tripId, string? country, CountryTimetableRegistry reg) => {
     CountryDataset dataset = reg.Get(country);
     TimetableContext ctx = dataset.Context;

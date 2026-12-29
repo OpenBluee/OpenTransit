@@ -1511,4 +1511,27 @@ class OpenTransitApi(
             null
         }
     }
+
+    suspend fun getTripPassThroughStops(
+        tripId: Long,
+        country: String = countryCode
+    ): List<PassThroughStopAnchor> = withContext(Dispatchers.IO) {
+        try {
+            val arr = JSONArray(httpGet("/api/trips/$tripId/passthrough-stops?country=${encode(country)}"))
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                PassThroughStopAnchor(
+                    afterStopIndex = o.optLong("afterStopIndex", -1L),
+                    afterScheduledIdx = o.optInt("afterScheduledIdx", -1),
+                    name = o.optString("name", ""),
+                    latitude = o.optDouble("latitude", 0.0),
+                    longitude = o.optDouble("longitude", 0.0),
+                    fractionT = o.optDouble("fractionT", 0.5),
+                    virtualSecondsFromMidnight = o.optInt("virtualSecondsFromMidnight", 0)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 }

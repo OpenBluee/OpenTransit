@@ -963,7 +963,11 @@ fun TripDetailScreen(
                                 letterSpacing = 0.5.sp
                             )
                             trackingStatus.eventLog.take(6).forEach { ev ->
-                                val tag = if (ev.eventType == "enter") tr("Vjezd", "Enter") else tr("Výjezd", "Exit")
+                                val tag = when (ev.eventType) {
+                                    "enter" -> tr("Vjezd", "Enter")
+                                    "pass" -> tr("Průjezd", "Pass")
+                                    else -> tr("Výjezd", "Exit")
+                                }
                                 val dMin = (ev.delaySeconds / 60.0).roundToInt()
                                 val dStr = when {
                                     dMin >= 1 -> "+$dMin min"
@@ -973,7 +977,11 @@ fun TripDetailScreen(
                                 Text(
                                     "${ev.timeText} • $tag: ${ev.stopName} ($dStr)",
                                     fontSize = 11.5.sp,
-                                    color = if (ev.eventType == "exit") WebColors.Success else WebColors.TextSecondary
+                                    color = when (ev.eventType) {
+                                        "exit" -> WebColors.Success
+                                        "pass" -> WebColors.AccentLight
+                                        else -> WebColors.TextSecondary
+                                    }
                                 )
                             }
                         }

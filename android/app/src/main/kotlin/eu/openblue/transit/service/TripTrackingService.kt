@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import eu.openblue.transit.MainActivity
 import eu.openblue.transit.R
 import eu.openblue.transit.data.OpenTransitApi
+import eu.openblue.transit.data.PassThroughStopAnchor
 import eu.openblue.transit.ui.theme.AppLang
 import eu.openblue.transit.ui.theme.trStatic
 import kotlinx.coroutines.CoroutineScope
@@ -159,11 +160,17 @@ class TripTrackingService : Service() {
         private const val GEOFENCE_ENTER_M = 65f
         private const val GEOFENCE_EXIT_M = 100f
         private const val MAX_ACCURACY_M = 75f
+        private const val PASSTHROUGH_CPA_RADIUS_M = 120f
+        private const val PASSTHROUGH_RECEDE_DELTA_M = 20f
     }
 
     private val api = OpenTransitApi()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tickerJob: Job? = null
+    private var passThroughFetchJob: Job? = null
+    private var passThroughAnchors: List<PassThroughStopAnchor> = emptyList()
+    private val passThroughMinDist = HashMap<String, Float>()
+    private val passedThroughKeys = HashSet<String>()
 
     private var locationManager: LocationManager? = null
     private var gpsActive = false
@@ -247,6 +254,7 @@ class TripTrackingService : Service() {
         lastReportedStopName = null
         reportsSent = 0
         eventLog.clear()
+        loadPassThroughAnchors(payload.tripId)
 
         val hasLocationPerm = hasLocationPermission()
         val hasBgLocationPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
@@ -556,9 +564,110 @@ class TripTrackingService : Service() {
                     }
                 }
             }
+
+            // 4. Pass-through stop delay recalculation (skipped stops between scheduled stops).
+            // Updates currentDelaySeconds silently without changing the next scheduled stop shown to the user.
+            if (activeGeofenceStopIdx !in stops.indices && lastReachedStopIdx in 0 until stops.lastIndex) {
+                checkPassThroughStops(payload, stops, prevLoc, prevTimeMs, loc, nowMs)
+            }
         }
 
         publishStatus()
+    }
+
+    private fun loadPassThroughAnchors(tripId: Long) {
+        passThroughFetchJob?.cancel()
+        passThroughAnchors = emptyList()
+        passThroughMinDist.clear()
+        passedThroughKeys.clear()
+        if (tripId <= 0L) return
+        passThroughFetchJob = serviceScope.launch {
+            val anchors = api.getTripPassThroughStops(tripId)
+            if (TripTrackingController.activeTrip.value?.tripId == tripId) {
+                passThroughAnchors = anchors
+                Log.i(TAG, "Loaded ${anchors.size} pass-through stop anchors for trip $tripId")
+            }
+        }
+    }
+
+    private fun checkPassThroughStops(
+        payload: TrackedTripPayload,
+        stops: List<TrackedStop>,
+        prevLoc: Location?,
+        prevTimeMs: Long,
+        loc: Location,
+        nowMs: Long
+    ) {
+        if (passThroughAnchors.isEmpty()) return
+        val segStart = stops.getOrNull(lastReachedStopIdx) ?: return
+        val segEnd = stops.getOrNull(lastReachedStopIdx + 1) ?: return
+        val segDurationMs = segEnd.epochMs - segStart.epochMs
+        if (segDurationMs < 60_000L) return
+
+        var updated = false
+        for (anchor in passThroughAnchors) {
+            if (anchor.afterStopIndex != segStart.stopIndex) continue
+            val key = "${anchor.afterStopIndex}:${anchor.name}"
+            if (key in passedThroughKeys) continue
+
+            val dist = distanceMeters(loc.latitude, loc.longitude, anchor.latitude, anchor.longitude)
+            var passed = false
+            var passTimeMs = nowMs
+
+            if (dist <= PASSTHROUGH_CPA_RADIUS_M) {
+                val prevMin = passThroughMinDist[key]
+                if (prevMin == null || dist < prevMin) {
+                    passThroughMinDist[key] = dist
+                } else if (dist >= prevMin + PASSTHROUGH_RECEDE_DELTA_M) {
+                    passed = true
+                    passTimeMs = if (prevTimeMs in 1 until nowMs) (prevTimeMs + nowMs) / 2L else nowMs
+                }
+            } else if (key in passThroughMinDist) {
+                passed = true
+                passTimeMs = if (prevTimeMs in 1 until nowMs) (prevTimeMs + nowMs) / 2L else nowMs
+            }
+
+            // Fast-speed segment crossing between 3s GPS samples (e.g. express train / highway bus)
+            if (!passed && prevLoc != null && prevTimeMs in 1 until nowMs) {
+                val proj = projectStopOntoSegment(
+                    prevLoc.latitude, prevLoc.longitude,
+                    loc.latitude, loc.longitude,
+                    anchor.latitude, anchor.longitude
+                )
+                if (proj != null && proj.segLenM >= 60f && proj.t in 0.05f..0.95f && proj.perpDistM <= 140f) {
+                    passed = true
+                    passTimeMs = prevTimeMs + ((nowMs - prevTimeMs) * proj.t).toLong()
+                }
+            }
+
+            if (passed) {
+                passedThroughKeys.add(key)
+                passThroughMinDist.remove(key)
+
+                val virtualEpochMs = segStart.epochMs + (segDurationMs * anchor.fractionT).toLong()
+                val rawDelaySec = ((passTimeMs - virtualEpochMs) / 1000L).toInt().coerceIn(-600, 7200)
+                val smoothedDelaySec = currentDelaySeconds?.let { prev ->
+                    (prev * 0.55 + rawDelaySec * 0.45).roundToInt()
+                } ?: rawDelaySec
+
+                currentDelaySeconds = smoothedDelaySec
+                val timeText = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(passTimeMs))
+                eventLog.add(0, TrackingLogEntry(timeText, "pass", anchor.name, smoothedDelaySec))
+                if (eventLog.size > 30) {
+                    eventLog.removeAt(eventLog.lastIndex)
+                }
+                Log.i(TAG, "[pass] ${payload.lineLabel} @ ${anchor.name} (raw=${rawDelaySec}s, smoothed=${smoothedDelaySec}s, next=${segEnd.name})")
+                reportDelayAsync(payload, segStart, "pass", smoothedDelaySec, loc.latitude, loc.longitude)
+                updated = true
+            }
+        }
+
+        if (updated) {
+            publishStatus()
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIFICATION_ID, buildNotification(payload, nowMs))
+            eu.openblue.transit.widget.LiveTripWidgetProvider.updateAll(this, payload, TripTrackingController.status.value, nowMs, force = true)
+        }
     }
 
     private fun getPrefs() = getSharedPreferences("opentransit_prefs", Context.MODE_PRIVATE)
@@ -656,6 +765,7 @@ class TripTrackingService : Service() {
         lastReachedStopIdx = if (next.startAlreadyBoarded) 0 else -1
         activeGeofenceStopIdx = -1
         currentDelaySeconds = next.initialDelaySeconds
+        loadPassThroughAnchors(next.tripId)
         TripTrackingController.setActiveTripInternal(next)
         publishStatus()
         val nm = getSystemService(NotificationManager::class.java)
@@ -709,6 +819,7 @@ class TripTrackingService : Service() {
 
     private fun stopTrackingAndSelf() {
         tickerJob?.cancel()
+        passThroughFetchJob?.cancel()
         stopLocationUpdates()
         TripTrackingController.clearState()
         eu.openblue.transit.widget.LiveTripWidgetProvider.clearAll(this)
@@ -720,6 +831,7 @@ class TripTrackingService : Service() {
 
     override fun onDestroy() {
         tickerJob?.cancel()
+        passThroughFetchJob?.cancel()
         stopLocationUpdates()
         serviceScope.cancel()
         super.onDestroy()
