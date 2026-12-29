@@ -2054,16 +2054,24 @@ function renderPricingModalContent(journey) {
                 ? (currentLang === 'en' ? 'Standard 15+ (70+ free)' : 'Základní 15+ (senioři 70+ zdarma)')
                 : (currentLang === 'en' ? 'Standard (15+)' : 'Základní (15+ let)');
         }
+        const zoneShortCs = mhdTrutnov.zone === 1 ? 'I. pásmo' : 'II. pásmo';
+        const zoneShortEn = mhdTrutnov.zone === 1 ? 'Zone I (I. pásmo)' : 'Zone II (II. pásmo)';
+        const mhdGuide = currentLang === 'en'
+            ? `<strong>How to buy on the bus:</strong> Select ${zoneShortEn} on the bus terminal and tap your bank card or IREDO card. Cash tickets are sold by the driver (${formatPrice(mhdTrutnovCashP)}).`
+            : `<strong>Jak koupit v autobuse:</strong> Na terminálu v autobuse vyberte ${zoneShortCs} a přiložte platební kartu nebo IREDO kartu. Hotově koupíte jízdenku u řidiče (${formatPrice(mhdTrutnovCashP)}).`;
         mhdTrutnovCard = `
             <div class="ticket-card">
                 <div class="ticket-card-top">
                     <span class="meta-pill mhd-trutnov-pill">MHD Trutnov</span>
-                    <span class="ticket-price">${formatPrice(mhdTrutnovCardP)} <span class="pricing-total-sub">${escapeHtml(currentLang === 'en' ? '(card / IREDO)' : '(karta / IREDO)')}</span> • ${formatPrice(mhdTrutnovCashP)} <span class="pricing-total-sub">${escapeHtml(t('cash'))}</span></span>
+                    <span class="ticket-price">${formatPrice(mhdTrutnovCardP)} <span class="pricing-total-sub">${escapeHtml(currentLang === 'en' ? '(card / IREDO)' : '(karta / IREDO)')}</span> | ${formatPrice(mhdTrutnovCashP)} <span class="pricing-total-sub">${escapeHtml(t('cash'))}</span></span>
                 </div>
-                <div class="ticket-route">${escapeHtml(mhdTrutnov.fromStop)} → ${escapeHtml(mhdTrutnov.toStop)} (${escapeHtml(mhdTrutnov.zoneLabel)})</div>
+                <div class="ticket-route">${escapeHtml(mhdTrutnov.zoneLabel || zoneShortCs)}</div>
                 <div class="ticket-meta">
                     <span>${escapeHtml(t('tariff_label'))} <strong>${escapeHtml(mhdTariffLabel)}</strong></span>
                     <span>${escapeHtml(t('validity_label'))} <strong>${escapeHtml(mhdTrutnov.validity)}</strong> (${mhdTrutnov.stopsCount} ${escapeHtml(currentLang === 'en' ? 'stops' : 'zast.')})</span>
+                </div>
+                <div style="margin-top:8px;padding:9px 11px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);font-size:12px;color:var(--text-secondary);line-height:1.45;">
+                    ${mhdGuide}
                 </div>
             </div>
         `;

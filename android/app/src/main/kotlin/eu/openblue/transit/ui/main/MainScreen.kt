@@ -5184,19 +5184,49 @@ private fun PricingDialog(
                                     }
                                     totalCard += cardP
                                     totalCash += cashP
+                                    val zoneShortCs = if (mt.zone == 1) "I. pásmo" else "II. pásmo"
+                                    val zoneShortEn = if (mt.zone == 1) "Zone I (I. pásmo)" else "Zone II (II. pásmo)"
                                     TicketCard(
                                         sys = SystemKey.MHD_TRUTNOV,
                                         priceAnnotated = buildAnnotatedString {
                                             withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)) { append(formatCzk(cardP)) }
-                                            withStyle(SpanStyle(color = WebColors.TextSecondary, fontSize = 12.sp)) { append(tr(" (karta / IREDO) • ", " (card / IREDO) • ")) }
+                                            withStyle(SpanStyle(color = WebColors.TextSecondary, fontSize = 12.sp)) { append(tr(" (karta / IREDO) | ", " (card / IREDO) | ")) }
                                             withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)) { append(formatCzk(cashP)) }
                                             withStyle(SpanStyle(color = WebColors.TextSecondary, fontSize = 12.sp)) { append(tr(" (hotově)", " (cash)")) }
                                         },
-                                        routeText = "${mt.fromStop} → ${mt.toStop} (${mt.zoneLabel})",
+                                        routeText = mt.zoneLabel.ifBlank { zoneShortCs },
                                         leftLabel = tr("Tarif: ", "Tariff: "),
                                         leftValue = tLabel,
                                         rightLabel = tr("Platnost: ", "Validity: "),
-                                        rightValue = "${mt.validity} (${mt.stopsCount} ${tr("zast.", "stops")})"
+                                        rightValue = "${mt.validity} (${mt.stopsCount} ${tr("zast.", "stops")})",
+                                        classRow = {
+                                            Surface(
+                                                color = WebColors.Surface2,
+                                                border = BorderStroke(1.dp, WebColors.Border),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        tr("Jak koupit v autobuse:", "How to buy on the bus:"),
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = WebColors.TextPrimary
+                                                    )
+                                                    Text(
+                                                        tr(
+                                                            "Na terminálu v autobuse vyberte $zoneShortCs a přiložte platební kartu nebo IREDO kartu. Hotově koupíte jízdenku u řidiče (${formatCzk(cashP)}).",
+                                                            "Select $zoneShortEn on the bus terminal and tap your bank card or IREDO card. Cash tickets are sold by the driver (${formatCzk(cashP)})."
+                                                        ),
+                                                        fontSize = 12.sp,
+                                                        color = WebColors.TextSecondary
+                                                    )
+                                                }
+                                            }
+                                        }
                                     )
                                 }
                             }
