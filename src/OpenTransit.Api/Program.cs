@@ -1444,10 +1444,11 @@ app.MapGet("/api/trip-info", async (
         }
     }
     if (minDep != ushort.MaxValue) firstDepStr = FormatMinutes(minDep);
+    string? lastArrStr = maxArr > 0 ? FormatMinutes(maxArr) : null;
     string? firstStopName = firstStopId != uint.MaxValue ? meta.GetStop(firstStopId).Name : null;
     string? lastStopName = lastStopId != uint.MaxValue ? meta.GetStop(lastStopId).Name : tr.Headsign;
 
-    TrainCompositionInfo? composition = await compSvc.GetLiveCompositionAsync(tr, firstStopName, lastStopName, firstDepStr, date, ct);
+    TrainCompositionInfo? composition = await compSvc.GetLiveCompositionAsync(tr, firstStopName, lastStopName, firstDepStr, lastArrStr, date, ct);
     CustomVehicleLayout? customLayout = customLayouts.FindForTrip(dataset.Code, tripId, tr, firstDepStr);
     List<TripReportDto> reports = reportStore.GetForTrip(dataset.Code, (int)tripId, date ?? DateTime.Now.ToString("yyyy-MM-dd"));
 

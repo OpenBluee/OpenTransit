@@ -55,6 +55,7 @@ public sealed class TrainCompositionService {
         string?      firstStopName,
         string?      lastStopName,
         string?      firstDepTime,
+        string?      lastArrTime,
         string?      dateIso,
         CancellationToken ct = default
     ) {
@@ -87,12 +88,12 @@ public sealed class TrainCompositionService {
         TrainCompositionInfo? result = null;
         try {
             result = await FetchRegioJetLiveCompositionAsync(
-                trainDigits, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, targetDate, ct
+                trainDigits, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, lastArrTime, targetDate, ct
             );
             if (result is null && targetDate == today) {
                 // Retry tomorrow if today's train has already departed
                 result = await FetchRegioJetLiveCompositionAsync(
-                    trainDigits, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, today.AddDays(1), ct
+                    trainDigits, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, lastArrTime, today.AddDays(1), ct
                 );
             }
         } catch {
@@ -165,11 +166,19 @@ public sealed class TrainCompositionService {
         return null;
     }
 
+    private static int? ParseHHMM(string? s) {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        Match m = Regex.Match(s, @"(\d{1,2}):(\d{2})");
+        if (!m.Success) return null;
+        return int.Parse(m.Groups[1].Value) * 60 + int.Parse(m.Groups[2].Value);
+    }
+
     private static async Task<TrainCompositionInfo?> FetchRegioJetLiveCompositionAsync(
         string trainDigits,
         string fromStopName,
         string toStopName,
         string? firstDepTime,
+        string? lastArrTime,
         DateOnly date,
         CancellationToken ct
     ) {
@@ -187,8 +196,12 @@ public sealed class TrainCompositionService {
             return null;
         }
 
-        // Order candidate train routes: prioritize matching departure time so we find the exact train in 1 detail call
+        int? targetDepMin = ParseHHMM(firstDepTime);
+        int? targetArrMin = ParseHHMM(lastArrTime);
+
+        // Order candidate train routes by closest departure + arrival time so we find the exact train in 1 detail call
         List<(string RouteId, long DepSt, long ArrSt, string FirstClassKey, int Score)> candidates = [];
+        HashSet<string> seenIds = new(StringComparer.Ordinal);
         foreach (JsonElement r in routesEl.EnumerateArray()) {
             bool isTrain = false;
             if (r.TryGetProperty("vehicleTypes", out JsonElement vt) && vt.ValueKind == JsonValueKind.Array) {
@@ -199,9 +212,11 @@ public sealed class TrainCompositionService {
             if (!isTrain) continue;
 
             string rid = r.GetProperty("id").GetString() ?? "";
+            if (string.IsNullOrEmpty(rid) || !seenIds.Add(rid)) continue;
             long depSt = r.GetProperty("departureStationId").GetInt64();
             long arrSt = r.GetProperty("arrivalStationId").GetInt64();
             string depIso = r.TryGetProperty("departureTime", out JsonElement dtEl) ? (dtEl.GetString() ?? "") : "";
+            string arrIso = r.TryGetProperty("arrivalTime", out JsonElement atEl) ? (atEl.GetString() ?? "") : "";
             string firstClassKey = "C0";
             if (r.TryGetProperty("priceClasses", out JsonElement pcs) && pcs.ValueKind == JsonValueKind.Array) {
                 foreach (JsonElement pc in pcs.EnumerateArray()) {
@@ -209,11 +224,15 @@ public sealed class TrainCompositionService {
                     if (!string.IsNullOrWhiteSpace(k)) { firstClassKey = k; break; }
                 }
             }
-            int score = (!string.IsNullOrWhiteSpace(firstDepTime) && depIso.Contains($"T{firstDepTime}", StringComparison.Ordinal)) ? 0 : 1;
+            int? rDep = ParseHHMM(depIso.Contains('T') ? depIso.Substring(depIso.IndexOf('T') + 1) : depIso);
+            int? rArr = ParseHHMM(arrIso.Contains('T') ? arrIso.Substring(arrIso.IndexOf('T') + 1) : arrIso);
+            int score = 0;
+            if (targetDepMin is not null && rDep is not null) score += Math.Abs(rDep.Value - targetDepMin.Value);
+            if (targetArrMin is not null && rArr is not null) score += Math.Abs(rArr.Value - targetArrMin.Value);
             candidates.Add((rid, depSt, arrSt, firstClassKey, score));
         }
 
-        foreach (var cand in candidates.OrderBy(c => c.Score).Take(8)) {
+        foreach (var cand in candidates.OrderBy(c => c.Score).Take(10)) {
             string detUrl = $"https://brn-ybus-pubapi.sa.cz/restapi/routes/{cand.RouteId}/simple" +
                 $"?fromStationId={cand.DepSt}&toStationId={cand.ArrSt}&tariffs=REGULAR";
             string detJson = await Http.GetStringAsync(detUrl, ct);
@@ -318,6 +337,12 @@ public sealed class TrainCompositionService {
                         accent = "#FBBF24";
                         layoutType = "business_4";
                         amenities.Add("tally_1");
+                    } else if (classKeys.Contains("TRAIN_1ST_CLASS") || (dnLow.Contains("business") && !classKeys.Contains("C1"))) {
+                        classLabel = "1. třída";
+                        classLevel = 1;
+                        accent = "#FBBF24";
+                        layoutType = dnLow.Contains("ak") ? "kupe_6" : "relax_2plus1";
+                        amenities.Add("tally_1");
                     } else if (classKeys.Contains("C2") && classKeys.Contains("C1")) {
                         classLabel = "Business / Relax";
                         classLevel = 1;
@@ -335,6 +360,19 @@ public sealed class TrainCompositionService {
                         classLevel = 2;
                         accent = "#94A3B8";
                         layoutType = "open_2plus2";
+                        amenities.Add("tally_2");
+                    } else if (classKeys.Contains("TRAIN_ECONOMY") || dnLow.Contains("economy")) {
+                        classLabel = dnLow.Contains("cyklo") ? "Economy Cyklo" : "Economy";
+                        classLevel = 2;
+                        accent = dnLow.Contains("cyklo") ? "#34D399" : "#94A3B8";
+                        layoutType = dnLow.Contains("cyklo") ? "bike_accessible" : "open_2plus2";
+                        if (dnLow.Contains("cyklo")) amenities.Add("pedal_bike");
+                        amenities.Add("tally_2");
+                    } else if (classKeys.Contains("TRAIN_R8_STANDARD") || (dnLow.Contains("standard") && dnLow.Contains("am"))) {
+                        classLabel = "Standard";
+                        classLevel = 2;
+                        accent = "#38BDF8";
+                        layoutType = "relax_2plus1";
                         amenities.Add("tally_2");
                     } else if (dnLow.Contains("astra")) {
                         classLabel = "Astra";
