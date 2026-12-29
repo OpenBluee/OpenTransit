@@ -1,0 +1,176 @@
+using System.Text.Json;
+
+namespace OpenTransit.Api;
+
+public sealed class CommunityToiletRecord {
+    public string   Id            { get; set; } = "";
+    public string   Name          { get; set; } = "Veřejné WC";
+    public double   Lat           { get; set; }
+    public double   Lon           { get; set; }
+    public string?  Fee           { get; set; } // "free", "paid", null
+    public string?  Charge        { get; set; }
+    public string?  Wheelchair    { get; set; } // "yes", "limited", "no", null
+    public string?  OpeningHours  { get; set; }
+    public bool     ChangingTable { get; set; }
+    public string?  Note          { get; set; }
+    public DateTime CreatedAtUtc  { get; set; } = DateTime.UtcNow;
+    public HashSet<string> ConfirmClients { get; set; } = new(StringComparer.Ordinal);
+    public HashSet<string> GoneClients    { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed class CommunityToiletStore {
+    private readonly string _filePath;
+    private readonly object _lock = new();
+    private readonly List<CommunityToiletRecord> _items = [];
+
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+    public CommunityToiletStore(string cacheDir) {
+        Directory.CreateDirectory(cacheDir);
+        _filePath = Path.Combine(cacheDir, "community_toilets.json");
+        Load();
+    }
+
+    private void Load() {
+        try {
+            if (!File.Exists(_filePath)) return;
+            string json = File.ReadAllText(_filePath);
+            var loaded = JsonSerializer.Deserialize<List<CommunityToiletRecord>>(json);
+            if (loaded is not null) _items.AddRange(loaded);
+        } catch { /* ignore corrupted file */ }
+    }
+
+    private void SaveUnsafe() {
+        try {
+            string tmp = _filePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(_items, JsonOpts));
+            File.Move(tmp, _filePath, overwrite: true);
+        } catch { /* non-fatal */ }
+    }
+
+    public List<PublicToiletItem> GetNearby(double lat, double lon, int radiusMeters) {
+        lock (_lock) {
+            List<PublicToiletItem> result = [];
+            foreach (var r in _items) {
+                // Auto-hide if >= 3 users marked it gone and more gone votes than confirms
+                if (r.GoneClients.Count >= 3 && r.GoneClients.Count > r.ConfirmClients.Count) continue;
+                double d = SharedMobilityService.FastMeters(lat, lon, r.Lat, r.Lon);
+                if (d > radiusMeters) continue;
+                result.Add(new PublicToiletItem(
+                    Id: Math.Abs((long)r.Id.GetHashCode()) + 900_000_000_000L,
+                    Name: r.Name,
+                    Lat: r.Lat,
+                    Lon: r.Lon,
+                    DistanceMeters: (int)Math.Round(d),
+                    Fee: r.Fee,
+                    Charge: r.Charge,
+                    Wheelchair: r.Wheelchair,
+                    OpeningHours: r.OpeningHours,
+                    ChangingTable: r.ChangingTable,
+                    Operator: r.Note,
+                    Source: "community",
+                    CommunityId: r.Id,
+                    Confirms: Math.Max(1, r.ConfirmClients.Count),
+                    GoneVotes: r.GoneClients.Count
+                ));
+            }
+            return result;
+        }
+    }
+
+    public PublicToiletItem Add(
+        string  name,
+        double  lat,
+        double  lon,
+        string? fee,
+        string? charge,
+        string? wheelchair,
+        string? openingHours,
+        bool    changingTable,
+        string? note,
+        string  clientId
+    ) {
+        string cleanName = string.IsNullOrWhiteSpace(name) ? "Veřejné WC" : name.Trim();
+        if (cleanName.Length > 80) cleanName = cleanName[..80];
+        string? cleanCharge = string.IsNullOrWhiteSpace(charge) ? null : charge.Trim();
+        string? cleanHours = string.IsNullOrWhiteSpace(openingHours) ? null : openingHours.Trim();
+        string? cleanNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        string? cleanFee = fee is "free" or "paid" ? fee : null;
+        string? cleanWc = wheelchair is "yes" or "limited" or "no" ? wheelchair : null;
+
+        lock (_lock) {
+            // Merge if an active community WC already exists within 25m
+            var existing = _items.FirstOrDefault(r =>
+                !(r.GoneClients.Count >= 3 && r.GoneClients.Count > r.ConfirmClients.Count) &&
+                SharedMobilityService.FastMeters(lat, lon, r.Lat, r.Lon) < 25.0);
+
+            if (existing is not null) {
+                existing.ConfirmClients.Add(clientId);
+                if (!string.IsNullOrWhiteSpace(cleanName) && existing.Name == "Veřejné WC") existing.Name = cleanName;
+                if (cleanFee is not null) existing.Fee = cleanFee;
+                if (cleanCharge is not null) existing.Charge = cleanCharge;
+                if (cleanWc is not null) existing.Wheelchair = cleanWc;
+                if (cleanHours is not null) existing.OpeningHours = cleanHours;
+                if (changingTable) existing.ChangingTable = true;
+                if (cleanNote is not null) existing.Note = cleanNote;
+                SaveUnsafe();
+                return ToItem(existing, 0);
+            }
+
+            var rec = new CommunityToiletRecord {
+                Id = Guid.NewGuid().ToString("N")[..12],
+                Name = cleanName,
+                Lat = Math.Round(lat, 6),
+                Lon = Math.Round(lon, 6),
+                Fee = cleanFee,
+                Charge = cleanCharge,
+                Wheelchair = cleanWc,
+                OpeningHours = cleanHours,
+                ChangingTable = changingTable,
+                Note = cleanNote,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            rec.ConfirmClients.Add(clientId);
+            _items.Add(rec);
+            SaveUnsafe();
+            return ToItem(rec, 0);
+        }
+    }
+
+    public (PublicToiletItem? Item, bool Hidden) Vote(string id, string action, string clientId) {
+        lock (_lock) {
+            var rec = _items.FirstOrDefault(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (rec is null) return (null, false);
+
+            if (string.Equals(action, "gone", StringComparison.OrdinalIgnoreCase)) {
+                rec.ConfirmClients.Remove(clientId);
+                rec.GoneClients.Add(clientId);
+            } else {
+                rec.GoneClients.Remove(clientId);
+                rec.ConfirmClients.Add(clientId);
+            }
+            SaveUnsafe();
+            bool hidden = rec.GoneClients.Count >= 3 && rec.GoneClients.Count > rec.ConfirmClients.Count;
+            return (hidden ? null : ToItem(rec, 0), hidden);
+        }
+    }
+
+    private static PublicToiletItem ToItem(CommunityToiletRecord r, int dist) => new(
+        Id: Math.Abs((long)r.Id.GetHashCode()) + 900_000_000_000L,
+        Name: r.Name,
+        Lat: r.Lat,
+        Lon: r.Lon,
+        DistanceMeters: dist,
+        Fee: r.Fee,
+        Charge: r.Charge,
+        Wheelchair: r.Wheelchair,
+        OpeningHours: r.OpeningHours,
+        ChangingTable: r.ChangingTable,
+        Operator: r.Note,
+        Source: "community",
+        CommunityId: r.Id,
+        Confirms: Math.Max(1, r.ConfirmClients.Count),
+        GoneVotes: r.GoneClients.Count
+    );
+}
+

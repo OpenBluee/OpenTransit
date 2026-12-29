@@ -105,14 +105,21 @@ internal fun formatNavDuration(seconds: Int): String {
     return if (mins >= 60) "${mins / 60} h ${mins % 60} min" else "$mins min"
 }
 
-internal fun createToiletPinDrawable(context: Context, fee: String?, isSelected: Boolean): BitmapDrawable {
+internal fun createToiletPinDrawable(context: Context, fee: String?, isSelected: Boolean, source: String = "osm"): BitmapDrawable {
     val d = context.resources.displayMetrics.density
-    val fill = when (fee) {
-        "free" -> AndroidColor.parseColor("#10B981")
-        "paid" -> AndroidColor.parseColor("#F59E0B")
+    val fill = when {
+        source == "nouzovka" -> AndroidColor.parseColor("#EF4444")
+        source == "guess" -> AndroidColor.parseColor("#A855F7")
+        fee == "free" -> AndroidColor.parseColor("#10B981")
+        fee == "paid" -> AndroidColor.parseColor("#F59E0B")
         else -> AndroidColor.parseColor("#38BDF8")
     }
-    val w = ((if (isSelected) 36f else 30f) * d).toInt()
+    val label = when (source) {
+        "nouzovka" -> "SOS"
+        "guess" -> "WC?"
+        else -> "WC"
+    }
+    val w = ((if (isSelected) 38f else 32f) * d).toInt()
     val h = ((if (isSelected) 24f else 20f) * d).toInt()
     val bmp = Bitmap.createBitmap(w + 6, h + 6, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(bmp)
@@ -129,13 +136,13 @@ internal fun createToiletPinDrawable(context: Context, fee: String?, isSelected:
         strokeWidth = (if (isSelected) 2.5f else 1.5f) * d
     })
     val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.parseColor("#090D16")
-        textSize = (if (isSelected) 11f else 9.5f) * d
+        color = if (source == "nouzovka" || source == "guess") AndroidColor.WHITE else AndroidColor.parseColor("#090D16")
+        textSize = (if (isSelected) 10.5f else 9f) * d
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
     val ty = rect.centerY() - (tp.descent() + tp.ascent()) / 2f
-    c.drawText("WC", rect.centerX(), ty, tp)
+    c.drawText(label, rect.centerX(), ty, tp)
     return BitmapDrawable(context.resources, bmp)
 }
 
@@ -431,6 +438,7 @@ internal fun PublicToiletBottomCard(
     toilet: PublicToiletItem,
     onNavigateWalk: () -> Unit,
     onNavigateTransit: () -> Unit,
+    onVote: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -530,6 +538,71 @@ internal fun PublicToiletBottomCard(
                 }
                 if (!toilet.openingHours.isNullOrBlank()) {
                     ToiletMetaChip(toilet.openingHours, WebColors.TextSecondary, CoolIcons.Clock)
+                }
+                if (toilet.source == "community") {
+                    ToiletMetaChip(
+                        tr("Komunita (${toilet.confirms}x)", "Community (${toilet.confirms}x)"),
+                        Color(0xFFA78BFA),
+                        CoolIcons.User
+                    )
+                } else if (toilet.source == "osm_place") {
+                    ToiletMetaChip(tr("Veřejný objekt", "Public building"), WebColors.AccentLight, CoolIcons.BuildingOffice)
+                } else if (toilet.source == "guess") {
+                    ToiletMetaChip(tr("Odhad / tip", "Smart guess"), Color(0xFFC084FC), CoolIcons.CircleInfo)
+                } else if (toilet.source == "nouzovka") {
+                    ToiletMetaChip(tr("NOUZOVKA", "EMERGENCY"), Color(0xFFF87171), CoolIcons.TriangleWarning)
+                }
+            }
+
+            if ((toilet.source == "guess" || toilet.source == "nouzovka") && !toilet.operator.isNullOrBlank()) {
+                Text(
+                    text = toilet.operator,
+                    fontSize = 12.sp,
+                    color = if (toilet.source == "nouzovka") Color(0xFFFCA5A5) else Color(0xFFE9D5FF)
+                )
+            }
+
+            if (toilet.source == "community" && toilet.communityId != null && onVote != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        color = Color(0xFF10B981).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onVote("confirm") }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(vertical = 7.dp)
+                        ) {
+                            Icon(painterResource(CoolIcons.Check), null, tint = Color(0xFF34D399), modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(tr("Potvrdit (${toilet.confirms})", "Confirm (${toilet.confirms})"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF34D399))
+                        }
+                    }
+                    Surface(
+                        color = Color(0xFFEF4444).copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onVote("gone") }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(vertical = 7.dp)
+                        ) {
+                            Icon(painterResource(CoolIcons.Close), null, tint = Color(0xFFF87171), modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(tr("Už neexistuje", "No longer here"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF87171))
+                        }
+                    }
                 }
             }
 
@@ -1262,6 +1335,175 @@ private fun ManeuverArrowGlyph(maneuverType: String, modifier: Modifier = Modifi
                     lineTo(w * 0.70f, h * 0.38f)
                 }
                 drawPath(head, col, style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AddCommunityToiletDialog(
+    defaultLat: Double,
+    defaultLon: Double,
+    isUsingGps: Boolean,
+    isSubmitting: Boolean,
+    onSubmit: (name: String, fee: String?, charge: String?, wheelchair: String?, hours: String?, changing: Boolean, note: String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var fee by remember { mutableStateOf<String?>("free") } // "free", "paid", null
+    var charge by remember { mutableStateOf("") }
+    var wheelchair by remember { mutableStateOf<String?>(null) } // "yes", "no", null
+    var hours by remember { mutableStateOf("") }
+    var changing by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = WebColors.Surface1,
+            border = BorderStroke(1.dp, WebColors.BorderStrong),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(painterResource(CoolIcons.Toilet), null, tint = Color(0xFF34D399), modifier = Modifier.size(20.dp))
+                        Text(tr("Přidat veřejné WC", "Add public toilet"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                    }
+                    Icon(
+                        painterResource(CoolIcons.Close),
+                        tr("Zavřít", "Close"),
+                        tint = WebColors.TextSecondary,
+                        modifier = Modifier.size(20.dp).clickable { onDismiss() }
+                    )
+                }
+
+                Text(
+                    text = if (isUsingGps) {
+                        tr("Poloha: Moje GPS (${String.format(Locale.US, "%.5f, %.5f", defaultLat, defaultLon)})", "Location: My GPS (${String.format(Locale.US, "%.5f, %.5f", defaultLat, defaultLon)})")
+                    } else {
+                        tr("Poloha: Střed mapy (${String.format(Locale.US, "%.5f, %.5f", defaultLat, defaultLon)})", "Location: Map center (${String.format(Locale.US, "%.5f, %.5f", defaultLat, defaultLon)})")
+                    },
+                    fontSize = 11.5.sp,
+                    color = WebColors.AccentLight
+                )
+
+                // Name input
+                Surface(color = WebColors.Surface2, border = BorderStroke(1.dp, WebColors.Border), shape = RoundedCornerShape(10.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        if (name.isEmpty()) Text(tr("Název (např. WC u náměstí, Nádraží…)", "Name (e.g. Square WC, Station…)"), fontSize = 13.sp, color = WebColors.TextTertiary)
+                        BasicTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = WebColors.TextPrimary, fontSize = 13.5.sp),
+                            cursorBrush = SolidColor(WebColors.Accent),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // Fee selector
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("free" to tr("Zdarma", "Free"), "paid" to tr("Placené", "Paid"), null to tr("Nevím", "Unknown")).forEach { (v, lbl) ->
+                        val active = fee == v
+                        Surface(
+                            color = if (active) Color(0xFF10B981).copy(alpha = 0.22f) else WebColors.Surface2,
+                            border = BorderStroke(1.dp, if (active) Color(0xFF10B981) else WebColors.Border),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.weight(1f).clickable { fee = v }
+                        ) {
+                            Text(
+                                lbl,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Color(0xFF34D399) else WebColors.TextSecondary,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (fee == "paid") {
+                    Surface(color = WebColors.Surface2, border = BorderStroke(1.dp, WebColors.Border), shape = RoundedCornerShape(10.dp)) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+                            if (charge.isEmpty()) Text(tr("Cena (např. 10 Kč)", "Price (e.g. 10 CZK)"), fontSize = 12.5.sp, color = WebColors.TextTertiary)
+                            BasicTextField(value = charge, onValueChange = { charge = it }, singleLine = true, textStyle = TextStyle(color = WebColors.TextPrimary, fontSize = 13.sp), cursorBrush = SolidColor(WebColors.Accent), modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+
+                // Wheelchair & Changing table chips
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    val wcOk = wheelchair == "yes"
+                    Surface(
+                        color = if (wcOk) Color(0xFF38BDF8).copy(alpha = 0.2f) else WebColors.Surface2,
+                        border = BorderStroke(1.dp, if (wcOk) Color(0xFF38BDF8) else WebColors.Border),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f).clickable { wheelchair = if (wcOk) null else "yes" }
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                            Icon(painterResource(CoolIcons.Wheelchair), null, tint = if (wcOk) Color(0xFF38BDF8) else WebColors.TextSecondary, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Bezbariérové", "Wheelchair"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (wcOk) Color(0xFF38BDF8) else WebColors.TextSecondary)
+                        }
+                    }
+                    Surface(
+                        color = if (changing) Color(0xFFFB923C).copy(alpha = 0.2f) else WebColors.Surface2,
+                        border = BorderStroke(1.dp, if (changing) Color(0xFFFB923C) else WebColors.Border),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f).clickable { changing = !changing }
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                            Icon(painterResource(CoolIcons.Baby), null, tint = if (changing) Color(0xFFFB923C) else WebColors.TextSecondary, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("Přebalovák", "Changing"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (changing) Color(0xFFFB923C) else WebColors.TextSecondary)
+                        }
+                    }
+                }
+
+                // Opening hours + optional note
+                Surface(color = WebColors.Surface2, border = BorderStroke(1.dp, WebColors.Border), shape = RoundedCornerShape(10.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        if (hours.isEmpty()) Text(tr("Otevírací doba (volitelné, např. 24/7 nebo 8-20)", "Opening hours (optional, e.g. 24/7)"), fontSize = 12.5.sp, color = WebColors.TextTertiary)
+                        BasicTextField(value = hours, onValueChange = { hours = it }, singleLine = true, textStyle = TextStyle(color = WebColors.TextPrimary, fontSize = 13.sp), cursorBrush = SolidColor(WebColors.Accent), modifier = Modifier.fillMaxWidth())
+                    }
+                }
+
+                Surface(
+                    color = Color(0xFF10B981),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = !isSubmitting) {
+                        onSubmit(
+                            name.ifBlank { "Veřejné WC" },
+                            fee,
+                            charge.ifBlank { null },
+                            wheelchair,
+                            hours.ifBlank { null },
+                            changing,
+                            note.ifBlank { null }
+                        )
+                    }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.padding(vertical = 11.dp)) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = Color(0xFF052E16), modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(tr("Uložit WC na mapu", "Save WC to map"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF052E16))
+                    }
+                }
             }
         }
     }

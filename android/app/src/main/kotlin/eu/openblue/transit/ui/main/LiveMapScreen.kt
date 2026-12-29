@@ -110,12 +110,20 @@ internal fun LiveMapScreen(
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
     // Navigation & Public WC state
+    val isOpenWcApp = eu.openblue.transit.BuildConfig.IS_OPEN_WC
     var userLocation by remember { mutableStateOf<Pair<Double, Double>?>(getLastKnownLocation(context)) }
     var showSearchOverlay by remember { mutableStateOf(false) }
-    var showToilets by remember { mutableStateOf(false) }
+    var showToilets by remember { mutableStateOf(isOpenWcApp) }
+    var showNouzovka by remember { mutableStateOf(false) }
     var toilets by remember { mutableStateOf<List<PublicToiletItem>>(emptyList()) }
     var toiletsLoading by remember { mutableStateOf(false) }
     var selectedToilet by remember { mutableStateOf<PublicToiletItem?>(null) }
+    var showAddToiletDialog by remember { mutableStateOf(false) }
+    var addingToilet by remember { mutableStateOf(false) }
+    var toiletRefreshTick by remember { mutableIntStateOf(0) }
+    val clientId = remember {
+        android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "android"
+    }
 
     var navDestination by remember { mutableStateOf<NavPlaceResult?>(null) }
     var navMode by remember { mutableStateOf("transit") } // "transit", "walk", "bike"
@@ -271,7 +279,7 @@ internal fun LiveMapScreen(
     }
 
     // Fetch public toilets when WC layer is toggled on or map moves
-    LaunchedEffect(showToilets, viewportTick) {
+    LaunchedEffect(showToilets, showNouzovka, viewportTick, toiletRefreshTick) {
         if (!showToilets) {
             toilets = emptyList()
             selectedToilet = null
@@ -283,7 +291,11 @@ internal fun LiveMapScreen(
         val qLat = center?.latitude ?: userLocation?.first ?: 50.08
         val qLon = center?.longitude ?: userLocation?.second ?: 14.43
         runCatching {
-            toilets = api.fetchPublicToilets(qLat, qLon, radiusMeters = 1800)
+            toilets = if (isOpenWcApp) {
+                api.fetchOpenWcToilets(qLat, qLon, radiusMeters = 1800, nouzovka = showNouzovka)
+            } else {
+                api.fetchPublicToilets(qLat, qLon, radiusMeters = 1800)
+            }
         }
         toiletsLoading = false
     }
@@ -517,9 +529,9 @@ internal fun LiveMapScreen(
         val selToiletId = selectedToilet?.id
         toilets.forEach { t ->
             val isSel = t.id == selToiletId
-            val tKey = "${t.fee ?: "unk"}|$isSel"
+            val tKey = "${t.source}|${t.fee ?: "unk"}|$isSel"
             val tIcon = toiletPinCache.getOrPut(tKey) {
-                createToiletPinDrawable(context, t.fee, isSel)
+                createToiletPinDrawable(context, t.fee, isSel, t.source)
             }
             val m = Marker(mapView).apply {
                 position = GeoPoint(t.lat, t.lon)
@@ -567,7 +579,10 @@ internal fun LiveMapScreen(
         scope.launch {
             val origin = userLocation ?: mapView.mapCenter?.let { it.latitude to it.longitude } ?: (50.08 to 14.43)
             toiletsLoading = true
-            val found = runCatching { api.fetchPublicToilets(origin.first, origin.second, radiusMeters = 2500) }.getOrDefault(emptyList())
+            val found = runCatching {
+                if (isOpenWcApp) api.fetchOpenWcToilets(origin.first, origin.second, radiusMeters = 2500, nouzovka = showNouzovka)
+                else api.fetchPublicToilets(origin.first, origin.second, radiusMeters = 2500)
+            }.getOrDefault(emptyList())
             toiletsLoading = false
             toilets = found
             val nearest = found.firstOrNull()
@@ -890,6 +905,36 @@ internal fun LiveMapScreen(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (showToilets) {
+                                if (isOpenWcApp) {
+                                    Surface(
+                                        color = if (showNouzovka) Color(0xFFDC2626) else Color(0xFF450A0A),
+                                        border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.clickable { showNouzovka = !showNouzovka }
+                                    ) {
+                                        Text(
+                                            text = tr("Nouzovka", "SOS"),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = Color(0xFF1E1B4B),
+                                    border = BorderStroke(1.dp, Color(0xFF818CF8)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.clickable { showAddToiletDialog = true }
+                                ) {
+                                    Text(
+                                        text = tr("+ WC", "+ WC"),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFC7D2FE),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
+                                    )
+                                }
                                 Surface(
                                     color = Color(0xFF0E2A22),
                                     border = BorderStroke(1.dp, Color(0xFF10B981)),
@@ -1039,6 +1084,16 @@ internal fun LiveMapScreen(
                             type = "poi"
                         )
                     },
+                    onVote = { action ->
+                        val cid = selWc.communityId
+                        if (cid != null) {
+                            scope.launch {
+                                runCatching { api.voteCommunityToilet(cid, action, clientId) }
+                                if (action == "gone") selectedToilet = null
+                                toiletRefreshTick++
+                            }
+                        }
+                    },
                     onDismiss = { selectedToilet = null },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1104,6 +1159,34 @@ internal fun LiveMapScreen(
                 onFindNearestToilet = { launchNearestToiletNavigation() },
                 onClose = { showSearchOverlay = false },
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Add community public WC dialog
+        if (showAddToiletDialog) {
+            val mapCtr = mapView.mapCenter
+            val targetLat = mapCtr?.latitude ?: userLocation?.first ?: 50.08
+            val targetLon = mapCtr?.longitude ?: userLocation?.second ?: 14.43
+            AddCommunityToiletDialog(
+                defaultLat = targetLat,
+                defaultLon = targetLon,
+                isUsingGps = false,
+                isSubmitting = addingToilet,
+                onSubmit = { name, fee, charge, wheelchair, hours, changing, note ->
+                    scope.launch {
+                        addingToilet = true
+                        val created = runCatching {
+                            api.addCommunityToilet(name, targetLat, targetLon, fee, charge, wheelchair, hours, changing, note, clientId)
+                        }.getOrNull()
+                        addingToilet = false
+                        if (created != null) {
+                            showAddToiletDialog = false
+                            showToilets = true
+                            toiletRefreshTick++
+                        }
+                    }
+                },
+                onDismiss = { showAddToiletDialog = false }
             )
         }
     }

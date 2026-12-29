@@ -21,8 +21,8 @@ android {
     applicationId = "eu.openblue.transit"
     minSdk = 24
     targetSdk = 35
-    versionCode = 111
-    versionName = "3.0.1"
+    versionCode = 112
+    versionName = "3.1.0"
   }
 
   dependenciesInfo {
@@ -49,6 +49,20 @@ android {
     }
   }
 
+  flavorDimensions += "brand"
+  productFlavors {
+    create("openTransit") {
+      dimension = "brand"
+      applicationId = "eu.openblue.transit"
+      buildConfigField("boolean", "IS_OPEN_WC", "false")
+    }
+    create("openWc") {
+      dimension = "brand"
+      applicationId = "eu.openblue.openwc"
+      buildConfigField("boolean", "IS_OPEN_WC", "true")
+    }
+  }
+
   buildTypes {
     release {
       signingConfig = signingConfigs.getByName("release")
@@ -64,7 +78,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 

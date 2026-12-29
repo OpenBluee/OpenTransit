@@ -695,7 +695,11 @@ data class PublicToiletItem(
     val wheelchair: String? = null,   // "yes", "limited", "no", null
     val openingHours: String? = null,
     val changingTable: Boolean = false,
-    val operator: String? = null
+    val operator: String? = null,
+    val source: String = "osm",       // "osm", "osm_place", "community"
+    val communityId: String? = null,
+    val confirms: Int = 0,
+    val goneVotes: Int = 0
 )
 
 data class NavManeuverStep(

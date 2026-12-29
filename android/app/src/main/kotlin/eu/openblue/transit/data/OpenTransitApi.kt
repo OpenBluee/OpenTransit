@@ -1242,9 +1242,21 @@ class OpenTransitApi(
         lon: Double,
         radiusMeters: Int = 1500
     ): List<PublicToiletItem> = withContext(Dispatchers.IO) {
-        val text = httpGet("/api/public-toilets?lat=$lat&lon=$lon&radius=$radiusMeters")
+        parseToiletList(httpGet("/api/public-toilets?lat=$lat&lon=$lon&radius=$radiusMeters"))
+    }
+
+    suspend fun fetchOpenWcToilets(
+        lat: Double,
+        lon: Double,
+        radiusMeters: Int = 1500,
+        nouzovka: Boolean = false
+    ): List<PublicToiletItem> = withContext(Dispatchers.IO) {
+        parseToiletList(httpGet("/api/openwc/guess?lat=$lat&lon=$lon&radius=$radiusMeters&nouzovka=$nouzovka"))
+    }
+
+    private fun parseToiletList(text: String): List<PublicToiletItem> {
         val arr = JSONArray(text)
-        List(arr.length()) { i ->
+        return List(arr.length()) { i ->
             val o = arr.getJSONObject(i)
             PublicToiletItem(
                 id = o.optLong("id", 0L),
@@ -1257,8 +1269,91 @@ class OpenTransitApi(
                 wheelchair = o.optString("wheelchair", "").takeIf { s -> s.isNotEmpty() && s != "null" },
                 openingHours = o.optString("openingHours", "").takeIf { s -> s.isNotEmpty() && s != "null" },
                 changingTable = o.optBoolean("changingTable", false),
-                operator = o.optString("operator", "").takeIf { s -> s.isNotEmpty() && s != "null" }
+                operator = o.optString("operator", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                source = o.optString("source", "osm"),
+                communityId = o.optString("communityId", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                confirms = o.optInt("confirms", 0),
+                goneVotes = o.optInt("goneVotes", 0)
             )
+        }
+    }
+
+    suspend fun addCommunityToilet(
+        name: String,
+        lat: Double,
+        lon: Double,
+        fee: String?,
+        charge: String?,
+        wheelchair: String?,
+        openingHours: String?,
+        changingTable: Boolean,
+        note: String?,
+        clientId: String
+    ): PublicToiletItem? = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("name", name)
+            put("lat", lat)
+            put("lon", lon)
+            if (fee != null) put("fee", fee)
+            if (!charge.isNullOrBlank()) put("charge", charge)
+            if (wheelchair != null) put("wheelchair", wheelchair)
+            if (!openingHours.isNullOrBlank()) put("openingHours", openingHours)
+            put("changingTable", changingTable)
+            if (!note.isNullOrBlank()) put("note", note)
+        }
+        val conn = (URL("$baseUrl/api/public-toilets").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 8000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("X-Client-Id", clientId)
+        }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) return@withContext null
+            val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            PublicToiletItem(
+                id = o.optLong("id", 0L),
+                name = o.optString("name", name),
+                lat = o.optDouble("lat", lat),
+                lon = o.optDouble("lon", lon),
+                distanceMeters = o.optInt("distanceMeters", 0),
+                fee = o.optString("fee", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                charge = o.optString("charge", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                wheelchair = o.optString("wheelchair", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                openingHours = o.optString("openingHours", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                changingTable = o.optBoolean("changingTable", false),
+                operator = o.optString("operator", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                source = o.optString("source", "community"),
+                communityId = o.optString("communityId", "").takeIf { s -> s.isNotEmpty() && s != "null" },
+                confirms = o.optInt("confirms", 1),
+                goneVotes = o.optInt("goneVotes", 0)
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun voteCommunityToilet(
+        communityId: String,
+        action: String,
+        clientId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply { put("action", action) }
+        val conn = (URL("$baseUrl/api/public-toilets/${encode(communityId)}/vote").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 8000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("X-Client-Id", clientId)
+        }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            conn.responseCode in 200..299
+        } finally {
+            conn.disconnect()
         }
     }
 

@@ -26,7 +26,11 @@ public sealed record PublicToiletItem(
     string? Wheelchair,    // "yes", "limited", "no", null
     string? OpeningHours,
     bool    ChangingTable,
-    string? Operator
+    string? Operator,
+    string  Source = "osm",      // "osm", "osm_place", "community"
+    string? CommunityId = null,
+    int     Confirms = 0,
+    int     GoneVotes = 0
 );
 
 public sealed record NavManeuverStep(
@@ -90,9 +94,9 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
     private readonly ConcurrentDictionary<string, CacheEntry<(int Dist, int Dur, List<double[]> Coords, List<NavManeuverStep> Steps, bool Routed)>> _routeCache = new();
 
     private static readonly string[] OverpassEndpoints = [
+        "https://overpass.private.coffee/api/interpreter",
         "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
-        "https://lz4.overpass-api.de/api/interpreter"
+        "https://overpass.kumi.systems/api/interpreter"
     ];
 
     public async Task<List<NavPlaceResult>> SearchPlacesAsync(
@@ -230,7 +234,7 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
         if (rawList is null) {
             string ql = string.Create(
                 CultureInfo.InvariantCulture,
-                $"[out:json][timeout:10];(node[\"amenity\"=\"toilets\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"amenity\"=\"toilets\"](around:{clampedRadius},{lat:F5},{lon:F5}););out center 80;");
+                $"[out:json][timeout:10];(node[\"amenity\"=\"toilets\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"amenity\"=\"toilets\"](around:{clampedRadius},{lat:F5},{lon:F5});node[\"toilets\"=\"yes\"][\"toilets:access\"~\"^(yes|public|permissive|customers)$\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"toilets\"=\"yes\"][\"toilets:access\"~\"^(yes|public|permissive|customers)$\"](around:{clampedRadius},{lat:F5},{lon:F5});node[\"toilets\"=\"yes\"][\"amenity\"~\"^(fuel|bus_station|townhall|library|marketplace)$\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"toilets\"=\"yes\"][\"amenity\"~\"^(fuel|bus_station|townhall|library|marketplace)$\"](around:{clampedRadius},{lat:F5},{lon:F5});node[\"toilets\"=\"yes\"][\"railway\"=\"station\"](around:{clampedRadius},{lat:F5},{lon:F5});way[\"toilets\"=\"yes\"][\"shop\"=\"mall\"](around:{clampedRadius},{lat:F5},{lon:F5}););out center 100;");
 
             HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
             foreach (string endpoint in OverpassEndpoints) {
@@ -240,7 +244,7 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                     using HttpRequestMessage req = new(HttpMethod.Post, endpoint) {
                         Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("data", ql)])
                     };
-                    req.Headers.UserAgent.ParseAdd("OpenTransit/3.0 (+https://transit.open-blue.eu)");
+                    req.Headers.UserAgent.ParseAdd("OpenTransit/3.1 (+https://transit.open-blue.eu)");
                     using HttpResponseMessage resp = await http.SendAsync(req, cts.Token);
                     if (!resp.IsSuccessStatusCode) continue;
 
@@ -264,24 +268,35 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
 
                         string? name = null, fee = null, charge = null, wheelchair = null, hours = null, op = null;
                         bool changingTable = false;
+                        string src = "osm";
                         if (el.TryGetProperty("tags", out JsonElement tags) && tags.ValueKind == JsonValueKind.Object) {
                             if (tags.TryGetProperty("access", out var accEl)) {
                                 string acc = accEl.GetString() ?? "";
                                 if (acc is "private" or "no") continue; // skip private toilets
                             }
-                            name = ReadTag(tags, "name") ?? ReadTag(tags, "description");
-                            string? rawFee = ReadTag(tags, "fee");
-                            charge = ReadTag(tags, "charge");
+                            string? amenity = ReadTag(tags, "amenity");
+                            bool isStandaloneToilet = string.Equals(amenity, "toilets", StringComparison.OrdinalIgnoreCase);
+                            src = isStandaloneToilet ? "osm" : "osm_place";
+                            string? rawName = ReadTag(tags, "name") ?? ReadTag(tags, "description");
+                            name = isStandaloneToilet
+                                ? rawName
+                                : (!string.IsNullOrWhiteSpace(rawName) ? $"WC – {rawName}" : "Veřejné WC");
+
+                            string? rawFee = ReadTag(tags, "toilets:fee") ?? ReadTag(tags, "fee");
+                            charge = ReadTag(tags, "toilets:charge") ?? ReadTag(tags, "charge");
                             if (rawFee is "no" or "false" or "0") fee = "free";
                             else if (rawFee is "yes" or "true" || !string.IsNullOrWhiteSpace(charge)) fee = "paid";
 
-                            string? rawWc = ReadTag(tags, "wheelchair");
+                            string? rawWc = ReadTag(tags, "toilets:wheelchair") ?? ReadTag(tags, "wheelchair");
                             if (rawWc is "yes" or "limited" or "no") wheelchair = rawWc;
                             hours = ReadTag(tags, "opening_hours");
                             string? ctTag = ReadTag(tags, "changing_table") ?? ReadTag(tags, "diaper");
                             changingTable = ctTag is "yes" or "limited";
                             op = ReadTag(tags, "operator");
                         }
+
+                        // Deduplicate within 15m of an already-parsed OSM toilet
+                        if (parsed.Any(p => SharedMobilityService.FastMeters(p.Lat, p.Lon, tLat, tLon) < 15.0)) continue;
 
                         parsed.Add(new PublicToiletItem(
                             Id: id,
@@ -294,7 +309,8 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                             Wheelchair: wheelchair,
                             OpeningHours: hours,
                             ChangingTable: changingTable,
-                            Operator: op
+                            Operator: op,
+                            Source: src
                         ));
                     }
 
@@ -310,6 +326,155 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
 
         if (rawList is null) return [];
 
+        return rawList
+            .Select(t => t with { DistanceMeters = (int)Math.Round(SharedMobilityService.FastMeters(lat, lon, t.Lat, t.Lon)) })
+            .Where(t => t.DistanceMeters <= clampedRadius)
+            .OrderBy(t => t.DistanceMeters)
+            .ToList();
+    }
+
+    public async Task<List<PublicToiletItem>> GetGuessedToiletsAsync(
+        double lat,
+        double lon,
+        int    radiusMeters,
+        bool   includeNouzovka,
+        CancellationToken ct
+    ) {
+        int clampedRadius = Math.Clamp(radiusMeters, 200, 3500);
+        int gx = (int)Math.Round(lat * 125.0);
+        int gy = (int)Math.Round(lon * 80.0);
+        string cacheKey = $"guess|{(includeNouzovka ? 1 : 0)}|{gx}|{gy}|{clampedRadius / 500}";
+
+        List<PublicToiletItem>? rawList = null;
+        if (_toiletCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow) {
+            rawList = cached.Value;
+        }
+
+        if (rawList is null) {
+            double dLat = clampedRadius / 111_320.0;
+            double dLon = clampedRadius / (111_320.0 * Math.Cos(lat * Math.PI / 180.0));
+            double s = lat - dLat, n = lat + dLat, w = lon - dLon, e = lon + dLon;
+
+            double hRadius = Math.Min(clampedRadius, 450.0);
+            double hdLat = hRadius / 111_320.0;
+            double hdLon = hRadius / (111_320.0 * Math.Cos(lat * Math.PI / 180.0));
+            double hs = lat - hdLat, hn = lat + hdLat, hw = lon - hdLon, he = lon + hdLon;
+
+            string nouzovkaClause = includeNouzovka
+                ? string.Create(CultureInfo.InvariantCulture, $"node[\"addr:housenumber\"]({hs:F5},{hw:F5},{hn:F5},{he:F5});")
+                : "";
+            string ql = string.Create(
+                CultureInfo.InvariantCulture,
+                $"[out:json][timeout:10];(nwr[\"amenity\"~\"^(pub|bar|restaurant|cafe|fast_food|fuel|townhall|community_centre|bus_station|library)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"railway\"=\"station\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"shop\"~\"^(supermarket|mall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"tourism\"~\"^(hotel|guest_house)$\"]({s:F5},{w:F5},{n:F5},{e:F5});{nouzovkaClause});out center 140;");
+
+            HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
+            foreach (string endpoint in OverpassEndpoints) {
+                try {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(TimeSpan.FromSeconds(10));
+                    using HttpRequestMessage req = new(HttpMethod.Post, endpoint) {
+                        Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("data", ql)])
+                    };
+                    req.Headers.UserAgent.ParseAdd("OpenWC/3.1 (+https://transit.open-blue.eu)");
+                    using HttpResponseMessage resp = await http.SendAsync(req, cts.Token);
+                    if (!resp.IsSuccessStatusCode) continue;
+
+                    string json = await resp.Content.ReadAsStringAsync(cts.Token);
+                    using JsonDocument doc = JsonDocument.Parse(json);
+                    if (!doc.RootElement.TryGetProperty("elements", out JsonElement elems) || elems.ValueKind != JsonValueKind.Array)
+                        continue;
+
+                    List<PublicToiletItem> parsed = [];
+                    int houseCount = 0;
+                    foreach (JsonElement el in elems.EnumerateArray()) {
+                        long id = el.TryGetProperty("id", out var idEl) ? idEl.GetInt64() : 0;
+                        double tLat = 0, tLon = 0;
+                        if (el.TryGetProperty("lat", out var la) && el.TryGetProperty("lon", out var lo)) {
+                            tLat = la.GetDouble();
+                            tLon = lo.GetDouble();
+                        } else if (el.TryGetProperty("center", out var ctr) && ctr.TryGetProperty("lat", out var cla) && ctr.TryGetProperty("lon", out var clo)) {
+                            tLat = cla.GetDouble();
+                            tLon = clo.GetDouble();
+                        }
+                        if (tLat == 0 && tLon == 0) continue;
+                        if (!el.TryGetProperty("tags", out JsonElement tags) || tags.ValueKind != JsonValueKind.Object) continue;
+
+                        string? amenity  = ReadTag(tags, "amenity");
+                        string? shop     = ReadTag(tags, "shop");
+                        string? railway  = ReadTag(tags, "railway");
+                        string? tourism  = ReadTag(tags, "tourism");
+                        string? building = ReadTag(tags, "building");
+                        string? rawName  = ReadTag(tags, "name");
+                        string? hours    = ReadTag(tags, "opening_hours");
+                        string? hnum     = ReadTag(tags, "addr:housenumber") ?? ReadTag(tags, "addr:conscriptionnumber");
+
+                        if ((!string.IsNullOrEmpty(building) || !string.IsNullOrEmpty(hnum)) && string.IsNullOrEmpty(amenity) && string.IsNullOrEmpty(shop) && string.IsNullOrEmpty(railway) && string.IsNullOrEmpty(tourism)) {
+                            if (!includeNouzovka || houseCount >= 45) continue;
+                            string? street = ReadTag(tags, "addr:street");
+                            string addrLabel = !string.IsNullOrWhiteSpace(street)
+                                ? (!string.IsNullOrWhiteSpace(hnum) ? $"{street} {hnum}" : street)
+                                : (!string.IsNullOrWhiteSpace(hnum) ? $"č.p. {hnum}" : "rodinný dům");
+                            houseCount++;
+                            parsed.Add(new PublicToiletItem(
+                                Id: id + 500_000_000_000L,
+                                Name: $"Nouzovka – {addrLabel}",
+                                Lat: tLat,
+                                Lon: tLon,
+                                DistanceMeters: (int)Math.Round(SharedMobilityService.FastMeters(lat, lon, tLat, tLon)),
+                                Fee: "free",
+                                Charge: null,
+                                Wheelchair: null,
+                                OpeningHours: null,
+                                ChangingTable: false,
+                                Operator: "Soukromý dům – zazvoň a popros fakt slušně",
+                                Source: "nouzovka"
+                            ));
+                            continue;
+                        }
+
+                        var (label, tipNote, feeHint) = amenity switch {
+                            "pub" or "bar" => (rawName is not null ? $"Hospoda {rawName}" : "Hospoda", "Tip 92% – dej si malou kofolu a máš klid", "free"),
+                            "restaurant"   => (rawName is not null ? $"Restaurace {rawName}" : "Restaurace", "Tip 94% – tvař se sebevědomě jako host", "free"),
+                            "cafe"         => (rawName is not null ? $"Kavárna {rawName}" : "Kavárna", "Tip 88% – občas na kód z účtenky", "free"),
+                            "fast_food"    => (rawName ?? "Fast food", "Tip 85% – často bývá pro zákazníky", "free"),
+                            "fuel"         => (rawName is not null ? $"Benzínka {rawName}" : "Čerpací stanice", "Tip 95% – klíček bývá na pokladně", "free"),
+                            "townhall"     => (rawName ?? "Obecní úřad", "Tip 80% – v úředních hodinách skoro jistota", "free"),
+                            "community_centre" or "library" => (rawName ?? "Kulturní dům / knihovna", "Tip 78% – když je otevřeno, záchod tam je", "free"),
+                            "bus_station"  => (rawName ?? "Autobusové nádraží", "Tip 75% – občas za 10 Kč v drobných", "paid"),
+                            _ when railway == "station" => (rawName is not null ? $"Nádraží {rawName}" : "Železniční stanice", "Tip 76% – v čekárně nebo u pokladny", "paid"),
+                            _ when shop is "supermarket" or "mall" => (rawName ?? "Obchodní centrum", "Tip 86% – většinou u vstupu nebo za pokladnami", "free"),
+                            _ when tourism is "hotel" or "guest_house" => (rawName ?? "Penzion / hotel", "Tip 82% – u recepce se dá slušně zeptat", "free"),
+                            _ => (rawName ?? "Tip na WC", "Tip 70% – pravděpodobně tu bude záchod", (string?)null)
+                        };
+
+                        if (parsed.Any(p => SharedMobilityService.FastMeters(p.Lat, p.Lon, tLat, tLon) < 20.0)) continue;
+                        parsed.Add(new PublicToiletItem(
+                            Id: id + 300_000_000_000L,
+                            Name: label,
+                            Lat: tLat,
+                            Lon: tLon,
+                            DistanceMeters: (int)Math.Round(SharedMobilityService.FastMeters(lat, lon, tLat, tLon)),
+                            Fee: feeHint,
+                            Charge: null,
+                            Wheelchair: ReadTag(tags, "wheelchair"),
+                            OpeningHours: hours,
+                            ChangingTable: false,
+                            Operator: tipNote,
+                            Source: "guess"
+                        ));
+                    }
+
+                    rawList = parsed;
+                    if (_toiletCache.Count > 300) _toiletCache.Clear();
+                    _toiletCache[cacheKey] = new CacheEntry<List<PublicToiletItem>>(rawList, DateTime.UtcNow.AddMinutes(15));
+                    break;
+                } catch {
+                    // try next Overpass mirror
+                }
+            }
+        }
+
+        if (rawList is null) return [];
         return rawList
             .Select(t => t with { DistanceMeters = (int)Math.Round(SharedMobilityService.FastMeters(lat, lon, t.Lat, t.Lon)) })
             .Where(t => t.DistanceMeters <= clampedRadius)

@@ -42,6 +42,7 @@ IredoSplitCache.ConfigurePersistence(cacheDirPath);
 builder.Services.AddSingleton(new CustomLayoutStore(cacheDirPath));
 builder.Services.AddSingleton(new PlannedTripStore(cacheDirPath));
 builder.Services.AddSingleton(new TripReportStore(cacheDirPath));
+builder.Services.AddSingleton(new CommunityToiletStore(cacheDirPath));
 
 WebApplication app = builder.Build();
 
@@ -1080,15 +1081,89 @@ app.MapGet("/api/geocode", async (
 });
 
 app.MapGet("/api/public-toilets", async (
-    double            lat,
-    double            lon,
-    int?              radius,
-    NavigationService navSvc,
-    CancellationToken ct
+    double               lat,
+    double               lon,
+    int?                 radius,
+    NavigationService    navSvc,
+    CommunityToiletStore communityToilets,
+    CancellationToken    ct
 ) => {
     if (lat == 0 && lon == 0) return Results.BadRequest(new { error = "lat and lon required" });
-    var items = await navSvc.GetPublicToiletsAsync(lat, lon, radius ?? 1500, ct);
-    return Results.Ok(items);
+    int r = Math.Clamp(radius ?? 1500, 200, 5000);
+    var osmItems = await navSvc.GetPublicToiletsAsync(lat, lon, r, ct);
+    var commItems = communityToilets.GetNearby(lat, lon, r);
+    // Merge: keep all community toilets + OSM toilets that are >20m away from a community entry
+    List<PublicToiletItem> merged = [.. commItems];
+    foreach (var o in osmItems) {
+        if (!commItems.Any(c => SharedMobilityService.FastMeters(c.Lat, c.Lon, o.Lat, o.Lon) < 20.0)) {
+            merged.Add(o);
+        }
+    }
+    return Results.Ok(merged.OrderBy(t => t.DistanceMeters).ToList());
+});
+
+app.MapPost("/api/public-toilets", async (
+    HttpRequest          req,
+    CommunityToiletStore communityToilets
+) => {
+    string clientId = req.Headers["X-Client-Id"].FirstOrDefault() ?? "anon";
+    using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body);
+    var root = doc.RootElement;
+    double lat = root.TryGetProperty("lat", out var la) ? la.GetDouble() : 0;
+    double lon = root.TryGetProperty("lon", out var lo) ? lo.GetDouble() : 0;
+    if (lat == 0 && lon == 0) return Results.BadRequest(new { error = "lat and lon required" });
+    string name = root.TryGetProperty("name", out var nEl) ? (nEl.GetString() ?? "Veřejné WC") : "Veřejné WC";
+    string? fee = root.TryGetProperty("fee", out var fEl) && fEl.ValueKind == System.Text.Json.JsonValueKind.String ? fEl.GetString() : null;
+    string? charge = root.TryGetProperty("charge", out var cEl) && cEl.ValueKind == System.Text.Json.JsonValueKind.String ? cEl.GetString() : null;
+    string? wheelchair = root.TryGetProperty("wheelchair", out var wEl) && wEl.ValueKind == System.Text.Json.JsonValueKind.String ? wEl.GetString() : null;
+    string? hours = root.TryGetProperty("openingHours", out var hEl) && hEl.ValueKind == System.Text.Json.JsonValueKind.String ? hEl.GetString() : null;
+    bool changing = root.TryGetProperty("changingTable", out var ctEl) && ctEl.ValueKind == System.Text.Json.JsonValueKind.True;
+    string? note = root.TryGetProperty("note", out var ntEl) && ntEl.ValueKind == System.Text.Json.JsonValueKind.String ? ntEl.GetString() : null;
+
+    var item = communityToilets.Add(name, lat, lon, fee, charge, wheelchair, hours, changing, note, clientId);
+    return Results.Ok(item);
+});
+
+app.MapPost("/api/public-toilets/{id}/vote", async (
+    string               id,
+    HttpRequest          req,
+    CommunityToiletStore communityToilets
+) => {
+    string clientId = req.Headers["X-Client-Id"].FirstOrDefault() ?? "anon";
+    using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body);
+    string action = doc.RootElement.TryGetProperty("action", out var aEl) ? (aEl.GetString() ?? "confirm") : "confirm";
+    var (item, hidden) = communityToilets.Vote(id, action, clientId);
+    if (item is null && !hidden) return Results.NotFound(new { error = "Not found" });
+    return Results.Ok(new { item, hidden });
+});
+
+app.MapGet("/api/openwc/guess", async (
+    double               lat,
+    double               lon,
+    int?                 radius,
+    bool?                nouzovka,
+    NavigationService    navSvc,
+    CommunityToiletStore communityToilets,
+    CancellationToken    ct
+) => {
+    if (lat == 0 && lon == 0) return Results.BadRequest(new { error = "lat and lon required" });
+    int r = Math.Clamp(radius ?? 1500, 200, 3500);
+    bool incNouzovka = nouzovka ?? false;
+    var tReal  = navSvc.GetPublicToiletsAsync(lat, lon, r, ct);
+    var tGuess = navSvc.GetGuessedToiletsAsync(lat, lon, r, incNouzovka, ct);
+    await Task.WhenAll(tReal, tGuess);
+
+    var commItems = communityToilets.GetNearby(lat, lon, r);
+    List<PublicToiletItem> merged = [.. commItems];
+    foreach (var o in await tReal) {
+        if (!merged.Any(c => SharedMobilityService.FastMeters(c.Lat, c.Lon, o.Lat, o.Lon) < 20.0))
+            merged.Add(o);
+    }
+    foreach (var g in await tGuess) {
+        if (!merged.Any(c => SharedMobilityService.FastMeters(c.Lat, c.Lon, g.Lat, g.Lon) < 18.0))
+            merged.Add(g);
+    }
+    return Results.Ok(merged.OrderBy(t => t.DistanceMeters).ToList());
 });
 
 app.MapGet("/api/navigate/plan", async (
