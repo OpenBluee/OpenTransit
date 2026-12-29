@@ -92,8 +92,10 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
     private readonly ConcurrentDictionary<string, CacheEntry<List<NavPlaceResult>>> _geocodeCache = new();
     private readonly ConcurrentDictionary<string, CacheEntry<List<PublicToiletItem>>> _toiletCache = new();
     private readonly ConcurrentDictionary<string, CacheEntry<(int Dist, int Dur, List<double[]> Coords, List<NavManeuverStep> Steps, bool Routed)>> _routeCache = new();
+    private readonly SemaphoreSlim _overpassGate = new(1, 1);
 
     private static readonly string[] OverpassEndpoints = [
+        "https://overpass.openstreetmap.fr/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter"
@@ -319,11 +321,14 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
 
                     rawList = parsed;
                     if (_toiletCache.Count > 300) _toiletCache.Clear();
-                    _toiletCache[cacheKey] = new CacheEntry<List<PublicToiletItem>>(rawList, DateTime.UtcNow.AddMinutes(15));
+                    _toiletCache[cacheKey] = new CacheEntry<List<PublicToiletItem>>(rawList, DateTime.UtcNow.AddMinutes(30));
                     break;
                 } catch {
                     // try next Overpass mirror
                 }
+            }
+            } finally {
+                _overpassGate.Release();
             }
         }
 
@@ -344,9 +349,10 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
         CancellationToken ct
     ) {
         int clampedRadius = Math.Clamp(radiusMeters, 200, 3500);
-        int gx = (int)Math.Round(lat * 125.0);
-        int gy = (int)Math.Round(lon * 80.0);
-        string cacheKey = $"guess|{(includeNouzovka ? 1 : 0)}|{gx}|{gy}|{clampedRadius / 500}";
+        // Coarser ~2.5km tile grid so panning around a town hits memory cache instead of hammering Overpass
+        int gx = (int)Math.Round(lat * 40.0);
+        int gy = (int)Math.Round(lon * 28.0);
+        string cacheKey = $"guess|{(includeNouzovka ? 1 : 0)}|{gx}|{gy}";
 
         List<PublicToiletItem>? rawList = null;
         if (_toiletCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow) {
@@ -354,11 +360,23 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
         }
 
         if (rawList is null) {
-            double dLat = clampedRadius / 111_320.0;
-            double dLon = clampedRadius / (111_320.0 * Math.Cos(lat * Math.PI / 180.0));
+            await _overpassGate.WaitAsync(ct);
+            try {
+                if (_toiletCache.TryGetValue(cacheKey, out var cached2) && cached2.ExpiresUtc > DateTime.UtcNow) {
+                    rawList = cached2.Value;
+                }
+            } finally {
+                _overpassGate.Release();
+            }
+        }
+
+        if (rawList is null) {
+            int fetchRadius = Math.Max(clampedRadius, 2200);
+            double dLat = fetchRadius / 111_320.0;
+            double dLon = fetchRadius / (111_320.0 * Math.Cos(lat * Math.PI / 180.0));
             double s = lat - dLat, n = lat + dLat, w = lon - dLon, e = lon + dLon;
 
-            double hRadius = Math.Min(clampedRadius, 450.0);
+            double hRadius = Math.Min(clampedRadius, 500.0);
             double hdLat = hRadius / 111_320.0;
             double hdLon = hRadius / (111_320.0 * Math.Cos(lat * Math.PI / 180.0));
             double hs = lat - hdLat, hn = lat + hdLat, hw = lon - hdLon, he = lon + hdLon;
@@ -373,6 +391,8 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
                 $"[out:json][timeout:12];(node[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"toilets\"=\"yes\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"amenity\"~\"^(pub|bar|restaurant|cafe|fast_food|fuel|townhall|bus_station|community_centre|library)$\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"~\"^(pub|restaurant|fuel|townhall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"railway\"=\"station\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"shop\"~\"^(supermarket|convenience|mall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});{nouzovkaClause});out center 140;");
 
             HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
+            await _overpassGate.WaitAsync(ct);
+            try {
             foreach (string endpoint in OverpassEndpoints) {
                 try {
                     using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -500,11 +520,14 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
 
                     rawList = parsed;
                     if (_toiletCache.Count > 300) _toiletCache.Clear();
-                    _toiletCache[cacheKey] = new CacheEntry<List<PublicToiletItem>>(rawList, DateTime.UtcNow.AddMinutes(15));
+                    _toiletCache[cacheKey] = new CacheEntry<List<PublicToiletItem>>(rawList, DateTime.UtcNow.AddMinutes(30));
                     break;
                 } catch {
                     // try next Overpass mirror
                 }
+            }
+            } finally {
+                _overpassGate.Release();
             }
         }
 
