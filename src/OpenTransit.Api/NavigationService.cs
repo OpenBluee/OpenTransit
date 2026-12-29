@@ -379,13 +379,12 @@ public sealed class NavigationService(IHttpClientFactory httpFactory) {
             double hs = lat - hdLat, hn = lat + hdLat, hw = lon - hdLon, he = lon + hdLon;
 
             string nouzovkaClause = includeNouzovka
-                ? string.Create(CultureInfo.InvariantCulture, $"node[\"addr:housenumber\"]({hs:F5},{hw:F5},{hn:F5},{he:F5});")
+                ? string.Create(CultureInfo.InvariantCulture, $"node[\"addr:housenumber\"]({hs:F5},{hw:F5},{hn:F5},{he:F5});out 50;")
                 : "";
-            // Single combined Overpass query (real WCs + village/town logical guesses + optional Nouzovka houses)
-            // Avoids triggering Overpass per-IP back-to-back rate limits!
+            // Single HTTP Overpass request with separate output quotas so Nouzovka houses never crowd out real WCs or guesses
             string ql = string.Create(
                 CultureInfo.InvariantCulture,
-                $"[out:json][timeout:12];(node[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"toilets\"=\"yes\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"amenity\"~\"^(pub|bar|restaurant|cafe|fast_food|fuel|townhall|bus_station|community_centre|library)$\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"~\"^(pub|restaurant|fuel|townhall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"railway\"=\"station\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"shop\"~\"^(supermarket|convenience|mall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});{nouzovkaClause});out center 140;");
+                $"[out:json][timeout:12];(node[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"=\"toilets\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"toilets\"=\"yes\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"amenity\"~\"^(pub|bar|restaurant|cafe|fast_food|fuel|townhall|bus_station|community_centre|library)$\"]({s:F5},{w:F5},{n:F5},{e:F5});way[\"amenity\"~\"^(pub|restaurant|fuel|townhall)$\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"railway\"=\"station\"]({s:F5},{w:F5},{n:F5},{e:F5});node[\"shop\"~\"^(supermarket|convenience|mall)$\"]({s:F5},{w:F5},{n:F5},{e:F5}););out center 100;{nouzovkaClause}");
 
             HttpClient http = httpFactory.CreateClient("RealtimeFeeds");
             await _overpassGate.WaitAsync(ct);

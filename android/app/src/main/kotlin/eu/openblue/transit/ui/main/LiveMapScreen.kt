@@ -118,6 +118,9 @@ internal fun LiveMapScreen(
     var toilets by remember { mutableStateOf<List<PublicToiletItem>>(emptyList()) }
     var toiletsLoading by remember { mutableStateOf(false) }
     var selectedToilet by remember { mutableStateOf<PublicToiletItem?>(null) }
+    var lastToiletFetchCenter by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var lastToiletFetchNouzovka by remember { mutableStateOf(false) }
+    var lastToiletRefreshTick by remember { mutableIntStateOf(-1) }
     var showAddToiletDialog by remember { mutableStateOf(false) }
     var addingToilet by remember { mutableStateOf(false) }
     var toiletRefreshTick by remember { mutableIntStateOf(0) }
@@ -278,24 +281,37 @@ internal fun LiveMapScreen(
         }
     }
 
-    // Fetch public toilets when WC layer is toggled on or map moves
+    // Fetch public toilets when WC layer is toggled on or map pans > 250m (skip redundant re-fetches on zoom!)
     LaunchedEffect(showToilets, showNouzovka, viewportTick, toiletRefreshTick) {
         if (!showToilets) {
             toilets = emptyList()
             selectedToilet = null
+            lastToiletFetchCenter = null
             return@LaunchedEffect
         }
-        delay(300)
-        toiletsLoading = true
+        delay(350)
         val center = mapView.mapCenter
         val qLat = center?.latitude ?: userLocation?.first ?: 50.08
         val qLon = center?.longitude ?: userLocation?.second ?: 14.43
-        runCatching {
-            toilets = if (isOpenWcApp) {
+        val prevCenter = lastToiletFetchCenter
+        val movedMeters = if (prevCenter != null) haversineMeters(prevCenter.first, prevCenter.second, qLat, qLon) else Double.MAX_VALUE
+        val forceRefresh = toiletRefreshTick != lastToiletRefreshTick || showNouzovka != lastToiletFetchNouzovka
+        if (!forceRefresh && toilets.isNotEmpty() && movedMeters < 250.0) {
+            return@LaunchedEffect
+        }
+        toiletsLoading = true
+        val fetched = runCatching {
+            if (isOpenWcApp) {
                 api.fetchOpenWcToilets(qLat, qLon, radiusMeters = 1800, nouzovka = showNouzovka)
             } else {
                 api.fetchPublicToilets(qLat, qLon, radiusMeters = 1800)
             }
+        }.getOrNull()
+        if (fetched != null && (fetched.isNotEmpty() || movedMeters > 1800.0 || forceRefresh)) {
+            toilets = fetched
+            lastToiletFetchCenter = qLat to qLon
+            lastToiletFetchNouzovka = showNouzovka
+            lastToiletRefreshTick = toiletRefreshTick
         }
         toiletsLoading = false
     }
