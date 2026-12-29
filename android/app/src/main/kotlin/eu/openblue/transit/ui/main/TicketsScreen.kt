@@ -295,7 +295,7 @@ internal fun TicketsScreen(
                 runCatching { staged.file.delete() }
                 stagedImport = null
             },
-            onSave = { carrier, from, to, date, dep, arr, line, seat, cls, code, pax ->
+            onSave = { carrier, from, to, date, dep, arr, line, seat, cls, dir, price, paxCount, via, dist, code, paxName ->
                 val saved = TicketWalletStore.saveStagedTicket(
                     context = context,
                     stagedFile = staged.file,
@@ -307,11 +307,17 @@ internal fun TicketsScreen(
                     travelDate = date,
                     departureTime = dep,
                     arrivalTime = arr,
+                    isValidityWindow = staged.parsed.isValidityWindow,
                     trainOrLine = line,
                     coachSeat = seat,
                     ticketClass = cls,
+                    direction = dir,
+                    price = price,
+                    passengers = paxCount,
+                    viaRoute = via,
+                    distanceKm = dist,
                     ticketCode = code,
-                    passengerName = pax,
+                    passengerName = paxName,
                     barcodeFormat = staged.parsed.barcodeFormat,
                     barcodeText = staged.parsed.barcodeText,
                     barcodeRawB64 = staged.parsed.barcodeRawB64
@@ -461,6 +467,9 @@ private fun TicketPassCard(
                     if (ticket.coachSeat.isNotBlank()) {
                         Text(ticket.coachSeat, fontSize = 13.sp, color = WebColors.TextSecondary)
                     }
+                    if (ticket.price.isNotBlank()) {
+                        Text(ticket.price, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00FF66))
+                    }
                     if (ticket.ticketCode.isNotBlank()) {
                         Text("#${ticket.ticketCode}", fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, color = WebColors.TextTertiary)
                     }
@@ -486,8 +495,13 @@ private fun ImportTicketDialog(
         line: String,
         seat: String,
         cls: String,
+        dir: String,
+        price: String,
+        paxCount: String,
+        via: String,
+        dist: String,
         code: String,
-        pax: String
+        paxName: String
     ) -> Unit
 ) {
     val p = staged.parsed
@@ -502,6 +516,11 @@ private fun ImportTicketDialog(
     var trainOrLine by remember(staged) { mutableStateOf(p.trainOrLine) }
     var coachSeat by remember(staged) { mutableStateOf(p.coachSeat) }
     var ticketClass by remember(staged) { mutableStateOf(p.ticketClass) }
+    var direction by remember(staged) { mutableStateOf(p.direction) }
+    var price by remember(staged) { mutableStateOf(p.price) }
+    var passengers by remember(staged) { mutableStateOf(p.passengers) }
+    var viaRoute by remember(staged) { mutableStateOf(p.viaRoute) }
+    var distanceKm by remember(staged) { mutableStateOf(p.distanceKm) }
     var ticketCode by remember(staged) { mutableStateOf(p.ticketCode) }
     var passengerName by remember(staged) { mutableStateOf(p.passengerName) }
 
@@ -620,16 +639,50 @@ private fun ImportTicketDialog(
                     OutlinedTextField(
                         value = depTime,
                         onValueChange = { depTime = it },
-                        label = { Text(tr("Odjezd", "Dep")) },
+                        label = {
+                            Text(
+                                if (p.isValidityWindow) tr("Platnost od", "Valid from")
+                                else tr("Odjezd", "Dep")
+                            )
+                        },
                         singleLine = true,
-                        modifier = Modifier.weight(0.9f)
+                        modifier = Modifier.weight(0.95f)
                     )
                     OutlinedTextField(
                         value = arrTime,
                         onValueChange = { arrTime = it },
-                        label = { Text(tr("Příjezd", "Arr")) },
+                        label = {
+                            Text(
+                                if (p.isValidityWindow) tr("Platnost do", "Valid until")
+                                else tr("Příjezd", "Arr")
+                            )
+                        },
                         singleLine = true,
-                        modifier = Modifier.weight(0.9f)
+                        modifier = Modifier.weight(0.95f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = ticketClass,
+                        onValueChange = { ticketClass = it },
+                        label = { Text(tr("Třída", "Class")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = direction,
+                        onValueChange = { direction = it },
+                        label = { Text(tr("Směr", "Direction")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = price,
+                        onValueChange = { price = it },
+                        label = { Text(tr("Cena", "Price")) },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.85f)
                     )
                 }
 
@@ -650,6 +703,35 @@ private fun ImportTicketDialog(
                     )
                 }
 
+                if (viaRoute.isNotBlank() || distanceKm.isNotBlank()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = viaRoute,
+                            onValueChange = { viaRoute = it },
+                            label = { Text(tr("Přes", "Via")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.3f)
+                        )
+                        OutlinedTextField(
+                            value = distanceKm,
+                            onValueChange = { distanceKm = it },
+                            label = { Text(tr("Vzdálenost", "Distance")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.7f)
+                        )
+                    }
+                }
+
+                if (passengers.isNotBlank()) {
+                    OutlinedTextField(
+                        value = passengers,
+                        onValueChange = { passengers = it },
+                        label = { Text(tr("Osoby / tarif", "Passengers / fare")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = ticketCode,
@@ -659,9 +741,9 @@ private fun ImportTicketDialog(
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
-                        value = ticketClass,
-                        onValueChange = { ticketClass = it },
-                        label = { Text(tr("Třída / tarif", "Class / fare")) },
+                        value = passengerName,
+                        onValueChange = { passengerName = it },
+                        label = { Text(tr("Jméno", "Passenger")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -672,7 +754,8 @@ private fun ImportTicketDialog(
                         onSave(
                             carrier, fromStation, toStation, travelDate,
                             depTime, arrTime, trainOrLine, coachSeat,
-                            ticketClass, ticketCode, passengerName
+                            ticketClass, direction, price, passengers,
+                            viaRoute, distanceKm, ticketCode, passengerName
                         )
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -861,7 +944,7 @@ private fun TicketPassViewerDialog(
                                     color = WebColors.TextPrimary
                                 )
 
-                                // Structured info grid
+                                // Structured info grid — each piece of info in its own dedicated field
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -870,23 +953,58 @@ private fun TicketPassViewerDialog(
                                         PassField(tr("DATUM", "DATE"), ticket.travelDate, Modifier.weight(1f))
                                     }
                                     if (ticket.departureTime.isNotBlank()) {
-                                        val tm = if (ticket.arrivalTime.isNotBlank()) "${ticket.departureTime} → ${ticket.arrivalTime}" else ticket.departureTime
-                                        PassField(tr("ČAS", "TIME"), tm, Modifier.weight(1f))
+                                        PassField(
+                                            if (ticket.isValidityWindow) tr("PLATNOST OD", "VALID FROM") else tr("ODJEZD", "DEPARTURE"),
+                                            ticket.departureTime,
+                                            Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (ticket.arrivalTime.isNotBlank()) {
+                                        PassField(
+                                            if (ticket.isValidityWindow) tr("PLATNOST DO", "VALID UNTIL") else tr("PŘÍJEZD", "ARRIVAL"),
+                                            ticket.arrivalTime,
+                                            Modifier.weight(1f)
+                                        )
                                     }
                                 }
 
-                                if (ticket.coachSeat.isNotBlank() || ticket.ticketClass.isNotBlank()) {
+                                if (ticket.ticketClass.isNotBlank() || ticket.direction.isNotBlank() || ticket.price.isNotBlank()) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        if (ticket.coachSeat.isNotBlank()) {
-                                            PassField(tr("MÍSTO", "SEAT"), ticket.coachSeat, Modifier.weight(1f))
-                                        }
                                         if (ticket.ticketClass.isNotBlank()) {
-                                            PassField(tr("TŘÍDA / TARIF", "CLASS / FARE"), ticket.ticketClass, Modifier.weight(1f))
+                                            PassField(tr("TŘÍDA", "CLASS"), ticket.ticketClass, Modifier.weight(1f))
+                                        }
+                                        if (ticket.direction.isNotBlank()) {
+                                            PassField(tr("SMĚR", "DIRECTION"), ticket.direction, Modifier.weight(1f))
+                                        }
+                                        if (ticket.price.isNotBlank()) {
+                                            PassField(tr("CENA", "PRICE"), ticket.price, Modifier.weight(1f))
                                         }
                                     }
+                                }
+
+                                if (ticket.viaRoute.isNotBlank() || ticket.distanceKm.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        if (ticket.viaRoute.isNotBlank()) {
+                                            PassField(tr("PŘES", "VIA"), ticket.viaRoute, Modifier.weight(1.4f))
+                                        }
+                                        if (ticket.distanceKm.isNotBlank()) {
+                                            PassField(tr("VZDÁLENOST", "DISTANCE"), ticket.distanceKm, Modifier.weight(0.6f))
+                                        }
+                                    }
+                                }
+
+                                if (ticket.coachSeat.isNotBlank()) {
+                                    PassField(tr("VŮZ / MÍSTO", "COACH / SEAT"), ticket.coachSeat, Modifier.fillMaxWidth())
+                                }
+
+                                if (ticket.passengers.isNotBlank()) {
+                                    PassField(tr("OSOBY / TARIF", "PASSENGERS / FARE"), ticket.passengers, Modifier.fillMaxWidth())
                                 }
 
                                 if (ticket.passengerName.isNotBlank()) {
@@ -929,7 +1047,7 @@ private fun TicketPassViewerDialog(
                                             )
                                         }
                                         Text(
-                                            "${ticket.barcodeFormat.ifBlank { "QR" }} • ${tr("Jas na maximu", "Max brightness")}",
+                                            "${ticket.barcodeFormat.ifBlank { "QR" }} | ${tr("Jas na maximu", "Max brightness")}",
                                             fontSize = 11.sp,
                                             color = Color(0xFF555566)
                                         )

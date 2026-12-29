@@ -49,9 +49,15 @@ data class StoredTicket(
     val travelDate: String = "",
     val departureTime: String = "",
     val arrivalTime: String = "",
+    val isValidityWindow: Boolean = false,
     val trainOrLine: String = "",
     val coachSeat: String = "",
     val ticketClass: String = "",
+    val direction: String = "",
+    val price: String = "",
+    val passengers: String = "",
+    val viaRoute: String = "",
+    val distanceKm: String = "",
     val ticketCode: String = "",
     val passengerName: String = "",
     val barcodeFormat: String = "",
@@ -99,9 +105,15 @@ object TicketWalletStore {
                     travelDate = o.optString("travelDate", ""),
                     departureTime = o.optString("departureTime", ""),
                     arrivalTime = o.optString("arrivalTime", ""),
+                    isValidityWindow = o.optBoolean("isValidityWindow", false),
                     trainOrLine = o.optString("trainOrLine", ""),
                     coachSeat = o.optString("coachSeat", o.optString("subtitle", "")),
                     ticketClass = o.optString("ticketClass", ""),
+                    direction = o.optString("direction", ""),
+                    price = o.optString("price", ""),
+                    passengers = o.optString("passengers", ""),
+                    viaRoute = o.optString("viaRoute", ""),
+                    distanceKm = o.optString("distanceKm", ""),
                     ticketCode = o.optString("ticketCode", ""),
                     passengerName = o.optString("passengerName", ""),
                     barcodeFormat = o.optString("barcodeFormat", ""),
@@ -166,9 +178,15 @@ object TicketWalletStore {
         travelDate: String,
         departureTime: String,
         arrivalTime: String,
+        isValidityWindow: Boolean = false,
         trainOrLine: String,
         coachSeat: String,
         ticketClass: String,
+        direction: String = "",
+        price: String = "",
+        passengers: String = "",
+        viaRoute: String = "",
+        distanceKm: String = "",
         ticketCode: String,
         passengerName: String,
         barcodeFormat: String,
@@ -199,9 +217,15 @@ object TicketWalletStore {
             travelDate = travelDate.trim(),
             departureTime = departureTime.trim(),
             arrivalTime = arrivalTime.trim(),
+            isValidityWindow = isValidityWindow,
             trainOrLine = trainOrLine.trim(),
             coachSeat = coachSeat.trim(),
             ticketClass = ticketClass.trim(),
+            direction = direction.trim(),
+            price = price.trim(),
+            passengers = passengers.trim(),
+            viaRoute = viaRoute.trim(),
+            distanceKm = distanceKm.trim(),
             ticketCode = ticketCode.trim(),
             passengerName = passengerName.trim(),
             barcodeFormat = barcodeFormat,
@@ -238,9 +262,15 @@ object TicketWalletStore {
                         put("travelDate", t.travelDate)
                         put("departureTime", t.departureTime)
                         put("arrivalTime", t.arrivalTime)
+                        put("isValidityWindow", t.isValidityWindow)
                         put("trainOrLine", t.trainOrLine)
                         put("coachSeat", t.coachSeat)
                         put("ticketClass", t.ticketClass)
+                        put("direction", t.direction)
+                        put("price", t.price)
+                        put("passengers", t.passengers)
+                        put("viaRoute", t.viaRoute)
+                        put("distanceKm", t.distanceKm)
                         put("ticketCode", t.ticketCode)
                         put("passengerName", t.passengerName)
                         put("barcodeFormat", t.barcodeFormat)

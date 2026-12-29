@@ -34,14 +34,20 @@ data class ParsedTicketData(
     val travelDate: String = "",
     val departureTime: String = "",
     val arrivalTime: String = "",
+    val isValidityWindow: Boolean = false,
     val trainOrLine: String = "",
     val coachSeat: String = "",
     val ticketClass: String = "",
+    val direction: String = "",
+    val price: String = "",
+    val passengers: String = "",
+    val viaRoute: String = "",
+    val distanceKm: String = "",
     val ticketCode: String = "",
     val passengerName: String = "",
     val barcodeFormat: String = "",      // "AZTEC" | "QR_CODE" | "DATA_MATRIX" | "PDF_417" | ""
     val barcodeText: String = "",        // decoded text (ISO-8859-1 safe for re-encoding)
-    val barcodeRawB64: String = "",      // raw bytes base64 if binary (UIC 918.3 Aztec)
+    val barcodeRawB64: String = "",      // raw bytes base64 if binary (UIC 918.3 Aztec / ČD #A4)
     val rawExtractedSummary: String = ""
 )
 
@@ -85,9 +91,15 @@ object TicketParser {
         var travelDate = uicParsed?.travelDate.orEmpty()
         var depTime = uicParsed?.departureTime.orEmpty()
         var arrTime = uicParsed?.arrivalTime.orEmpty()
+        val isValidityWindow = uicParsed?.isValidityWindow ?: false
         var trainOrLine = uicParsed?.trainOrLine.orEmpty()
         var coachSeat = uicParsed?.coachSeat.orEmpty()
         var ticketClass = uicParsed?.ticketClass.orEmpty()
+        val direction = uicParsed?.direction.orEmpty()
+        val price = uicParsed?.price.orEmpty()
+        val passengers = uicParsed?.passengers.orEmpty()
+        val viaRoute = uicParsed?.viaRoute.orEmpty()
+        val distanceKm = uicParsed?.distanceKm.orEmpty()
         var ticketCode = uicParsed?.ticketCode.orEmpty()
         var passengerName = uicParsed?.passengerName.orEmpty()
 
@@ -161,9 +173,15 @@ object TicketParser {
             travelDate = travelDate.trim(),
             departureTime = depTime.trim(),
             arrivalTime = arrTime.trim(),
+            isValidityWindow = isValidityWindow,
             trainOrLine = trainOrLine.trim(),
             coachSeat = coachSeat.trim(),
             ticketClass = ticketClass.trim(),
+            direction = direction.trim(),
+            price = price.trim(),
+            passengers = passengers.trim(),
+            viaRoute = viaRoute.trim(),
+            distanceKm = distanceKm.trim(),
             ticketCode = ticketCode.trim(),
             passengerName = passengerName.trim(),
             barcodeFormat = barcodeFormat,
@@ -368,9 +386,15 @@ object TicketParser {
         val travelDate: String = "",
         val departureTime: String = "",
         val arrivalTime: String = "",
+        val isValidityWindow: Boolean = false,
         val trainOrLine: String = "",
         val coachSeat: String = "",
         val ticketClass: String = "",
+        val direction: String = "",
+        val price: String = "",
+        val passengers: String = "",
+        val viaRoute: String = "",
+        val distanceKm: String = "",
         val ticketCode: String = "",
         val passengerName: String = "",
         val rawText: String = ""
@@ -507,34 +531,25 @@ object TicketParser {
                 val cnt = m.groupValues[2].toIntOrNull() ?: 0
                 totalPersons += cnt
                 val catLabel = when (cat) {
-                    2 -> "Mládež"
-                    3 -> "Student 18+"
+                    2 -> "Mládež 15–18"
+                    3 -> "Student 18–26"
+                    62 -> "Dítě 0–5"
                     else -> "Kat. $cat"
                 }
                 catBreakdown.add("${cnt}× $catLabel")
             }
         }
 
-        // Class (X), direction (B), price
-        val classNum = kv["X"]?.takeIf { it == "1" || it == "2" }
-        val dirLabel = when (kv["B"]) {
+        // Dedicated fields: class (X), direction (B), price (C), via (I), distance (D), passengers (A)
+        val ticketClass = kv["X"]?.takeIf { it == "1" || it == "2" }?.let { "$it. třída" } ?: ""
+        val direction = when (kv["B"]) {
             "1" -> "Jednosměrná"
             "2" -> "Zpáteční"
-            else -> null
+            else -> ""
         }
-        val classParts = listOfNotNull(
-            classNum?.let { "$it. třída" },
-            dirLabel,
-            priceKc?.let { "$it Kč" }
-        )
-
-        // Via station (I) + distance (D)
-        val viaName = kv["I"]?.takeIf { it.length == 7 }?.let { lookupUicStation(context, it) }
-        val km = kv["D"]?.toIntOrNull()
-        val routeDetails = listOfNotNull(
-            viaName?.let { "Přes $it" },
-            km?.let { "$it km" }
-        ).joinToString(" · ")
+        val price = priceKc?.let { "$it Kč" } ?: ""
+        val viaName = kv["I"]?.takeIf { it.length == 7 }?.let { lookupUicStation(context, it) } ?: ""
+        val distanceKm = kv["D"]?.toIntOrNull()?.let { "$it km" } ?: ""
 
         val personsSummary = if (totalPersons > 0) {
             val word = when {
@@ -553,9 +568,15 @@ object TicketParser {
             travelDate = travelDate,
             departureTime = depTime,
             arrivalTime = arrTime,
-            trainOrLine = routeDetails,
-            coachSeat = personsSummary,
-            ticketClass = classParts.joinToString(" · "),
+            isValidityWindow = true,
+            trainOrLine = "",
+            coachSeat = "",
+            ticketClass = ticketClass,
+            direction = direction,
+            price = price,
+            passengers = personsSummary,
+            viaRoute = viaName,
+            distanceKm = distanceKm,
             ticketCode = rawDocNo,
             passengerName = passengerName,
             rawText = openText
@@ -608,8 +629,13 @@ object TicketParser {
         var trainOrLine = ""
         var coachSeat = ""
         var ticketClass = ""
+        var direction = ""
         var passengerName = ""
+        var passengers = ""
         var priceLabel = ""
+        var viaRoute = ""
+        var distanceKm = ""
+        var isValidityWindow = false
 
         // Parse U_HEAD block (version 01): starts with "U_HEAD01" + 4-digit len + 4-digit RICS + 20-char ticket key
         val headIdx = textUtf8.indexOf("U_HEAD")
@@ -636,11 +662,14 @@ object TicketParser {
                 when (tag) {
                     "KJ" -> if (v.isNotBlank()) passengerName = v
                     "KK" -> if (v.isNotBlank()) ticketCode = v // 6-char transaction code (e.g. VFVIG0)
+                    "KM" -> if (v.isNotBlank()) distanceKm = "$v km"
                     "OD" -> {
+                        isValidityWindow = true
                         Regex("""(\d{2}\.\d{2}\.\d{4})""").find(v)?.let { travelDate = it.groupValues[1] }
                         Regex("""(\d{2}:\d{2})""").find(v)?.let { depTime = it.groupValues[1] }
                     }
                     "DO" -> {
+                        isValidityWindow = true
                         Regex("""(\d{2}:\d{2})""").find(v)?.let { arrTime = it.groupValues[1] }
                     }
                     "RT" -> {
@@ -681,6 +710,21 @@ object TicketParser {
                                 toStation = value
                             line == 0 && col >= 40 && passengerName.isBlank() && value.length >= 3 && !value.startsWith("Osob", ignoreCase = true) ->
                                 passengerName = value
+                            value.startsWith("Osob:", ignoreCase = true) ->
+                                passengers = value.removePrefix("Osob:").trim().let { n ->
+                                    when (n.toIntOrNull()) {
+                                        1 -> "1 osoba"
+                                        2, 3, 4 -> "$n osoby"
+                                        null -> value
+                                        else -> "$n osob"
+                                    }
+                                }
+                            value.startsWith("Pres:", ignoreCase = true) -> {
+                                viaRoute = value.substringAfter(":").substringBefore("Km:").trim()
+                                Regex("""Km:\s*(\d+)""").find(value)?.let { if (distanceKm.isBlank()) distanceKm = "${it.groupValues[1]} km" }
+                            }
+                            value.contains("jednosmerna", ignoreCase = true) -> direction = "Jednosměrná"
+                            value.contains("zpatecni", ignoreCase = true) -> direction = "Zpáteční"
                             (value == "1" || value == "2") && line in 5..8 && col >= 60 && ticketClass.isBlank() ->
                                 ticketClass = "$value. třída"
                             value.startsWith("Cena ", ignoreCase = true) ->
@@ -705,9 +749,6 @@ object TicketParser {
         if (trainOrLine.isBlank()) {
             Regex("""\b(SC|EC|IC|Ex|RJ|Rx|R|Sp|Os|REX|EN|NJ)\s?\d{1,5}\b""").find(joined)?.let { trainOrLine = it.value.trim() }
         }
-        if (priceLabel.isNotBlank()) {
-            ticketClass = listOf(ticketClass, priceLabel).filter { it.isNotBlank() }.joinToString(" · ")
-        }
 
         return UicInfo(
             ricsCode = rics,
@@ -716,9 +757,15 @@ object TicketParser {
             travelDate = travelDate,
             departureTime = depTime,
             arrivalTime = arrTime,
+            isValidityWindow = isValidityWindow,
             trainOrLine = trainOrLine,
             coachSeat = coachSeat,
             ticketClass = ticketClass,
+            direction = direction,
+            price = priceLabel,
+            passengers = passengers,
+            viaRoute = viaRoute,
+            distanceKm = distanceKm,
             ticketCode = ticketCode,
             passengerName = passengerName,
             rawText = tlayStrings.joinToString("\n")
