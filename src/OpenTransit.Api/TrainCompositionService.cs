@@ -73,9 +73,9 @@ public sealed class TrainCompositionService {
         string? trainDigits = ExtractTrainNumber(num) ?? ExtractTrainNumber(line);
         if (string.IsNullOrEmpty(trainDigits)) return null;
 
-        // Use requested date if today or future; otherwise use tomorrow so past tickets still get live consist
+        // Use requested date if today or future; otherwise default to today (falling back to tomorrow if today's train already departed)
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
-        DateOnly targetDate = today.AddDays(1);
+        DateOnly targetDate = today;
         if (!string.IsNullOrWhiteSpace(dateIso) && DateOnly.TryParse(dateIso, out DateOnly parsedDate) && parsedDate >= today) {
             targetDate = parsedDate;
         }
@@ -325,6 +325,15 @@ public sealed class TrainCompositionService {
                     seatNums = seatNums.Distinct().OrderBy(x => x).ToList();
 
                     string dnLow = deckName.ToLowerInvariant();
+                    // Infer exact physical seating layout from the real RegioJet seat numbering pattern:
+                    // - 6-seat compartments (e.g. Vuz AM (54), AB (42), BK (48)): every seat ends in 1..6 (max digit <= 6)
+                    // - 4-seat Business compartments: every seat ends in 1..4
+                    // - 2+1 Relax (Bm3xx): skips 3 and 7 (units in {1,2,4,5,6,8})
+                    // - 2+2 open-plan (Astra, Bp2xx): has 7 or 8 with 3 (units 1..8)
+                    HashSet<int> unitDigits = seatNums.Select(n => n % 10).Where(d => d != 0).ToHashSet();
+                    bool isKupe6BySeats = seatNums.Count >= 30 && seatNums.Count % 6 == 0 && unitDigits.Count > 0 && unitDigits.All(d => d >= 1 && d <= 6);
+                    bool isBiz4BySeats = seatNums.Count >= 16 && seatNums.Count <= 36 && unitDigits.Count > 0 && unitDigits.All(d => d >= 1 && d <= 4);
+
                     string classLabel;
                     int classLevel;
                     string accent;
@@ -341,38 +350,38 @@ public sealed class TrainCompositionService {
                         classLabel = "1. třída";
                         classLevel = 1;
                         accent = "#FBBF24";
-                        layoutType = dnLow.Contains("ak") ? "kupe_6" : "relax_2plus1";
+                        layoutType = isKupe6BySeats || dnLow.Contains("ak") ? "kupe_6" : "relax_2plus1";
                         amenities.Add("tally_1");
                     } else if (classKeys.Contains("C2") && classKeys.Contains("C1")) {
                         classLabel = "Business / Relax";
                         classLevel = 1;
                         accent = "#F59E0B";
-                        layoutType = "relax_2plus1";
+                        layoutType = isBiz4BySeats ? "business_4" : (isKupe6BySeats ? "kupe_6" : "relax_2plus1");
                         amenities.Add("tally_1");
                     } else if (classKeys.Contains("C1") || dnLow.Contains("relax")) {
                         classLabel = "Relax";
                         classLevel = 1;
                         accent = "#FB923C";
-                        layoutType = "relax_2plus1";
+                        layoutType = isKupe6BySeats ? "kupe_6" : "relax_2plus1";
                         amenities.Add("armchair");
                     } else if (classKeys.Contains("TRAIN_LOW_COST") || dnLow.Contains("low cost")) {
                         classLabel = "Low-cost";
                         classLevel = 2;
                         accent = "#94A3B8";
-                        layoutType = "open_2plus2";
+                        layoutType = isKupe6BySeats ? "kupe_6" : "open_2plus2";
                         amenities.Add("tally_2");
                     } else if (classKeys.Contains("TRAIN_ECONOMY") || dnLow.Contains("economy")) {
                         classLabel = dnLow.Contains("cyklo") ? "Economy Cyklo" : "Economy";
                         classLevel = 2;
                         accent = dnLow.Contains("cyklo") ? "#34D399" : "#94A3B8";
-                        layoutType = dnLow.Contains("cyklo") ? "bike_accessible" : "open_2plus2";
+                        layoutType = dnLow.Contains("cyklo") ? "bike_accessible" : (isKupe6BySeats ? "kupe_6" : "open_2plus2");
                         if (dnLow.Contains("cyklo")) amenities.Add("pedal_bike");
                         amenities.Add("tally_2");
                     } else if (classKeys.Contains("TRAIN_R8_STANDARD") || (dnLow.Contains("standard") && dnLow.Contains("am"))) {
                         classLabel = "Standard";
                         classLevel = 2;
                         accent = "#38BDF8";
-                        layoutType = "relax_2plus1";
+                        layoutType = isKupe6BySeats ? "kupe_6" : "relax_2plus1";
                         amenities.Add("tally_2");
                     } else if (dnLow.Contains("astra")) {
                         classLabel = "Astra";
@@ -381,7 +390,7 @@ public sealed class TrainCompositionService {
                         layoutType = "open_2plus2";
                         zoneHighlight = "screen";
                         amenities.Add("tally_2");
-                    } else if (dnLow.Contains("bk") || dnLow.Contains("kupe") || dnLow.Contains("kupé")) {
+                    } else if (isKupe6BySeats || dnLow.Contains("bk") || dnLow.Contains("kupe") || dnLow.Contains("kupé")) {
                         classLabel = "Standard Kupé";
                         classLevel = 2;
                         accent = "#38BDF8";

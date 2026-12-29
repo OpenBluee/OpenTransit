@@ -420,10 +420,14 @@ private fun buildCarriageFloorplan(car: TrainCarriageInfo): CarriageFloorplanDat
         "kupe_6" -> {
             facilities.add(FloorFacility(78f, 22f, 38f, 52f, listOf(FacilityIconItem("wc", Color(0xFF94A3B8)))))
             lines.add(FloorLine(120f, 128f, 598f, 128f, Color(0xFF3A4254), 1.5f))
-            val nComps = if (realNums.size > 42) 8 else 7
-            val compStep = if (nComps == 8) 59.5f else 68f
+            val nComps = if (realNums.size > 48) 9 else if (realNums.size > 42) 8 else 7
+            val compStep = 476f / nComps
             val compW = compStep - 3f
-            val seatW = if (nComps == 8) 19f else 22f
+            val seatW = when (nComps) {
+                9 -> 17f
+                8 -> 19f
+                else -> 22f
+            }
             for (i in 0 until nComps) {
                 val cx = 122f + i * compStep
                 val isKidsComp = car.zoneHighlight == "kids" && i < 2
