@@ -142,18 +142,18 @@ internal fun LiveMapScreen(
     var lastSpokenKey by remember { mutableStateOf("") }
 
     var useDarkMap by remember { mutableStateOf(true) }
-    val darkTileSource = remember { createCartoDarkTileSource() }
-    val voyagerTileSource = remember { createCartoVoyagerTileSource() }
+    val streetTileSource = remember { createEsriWorldStreetTileSource() }
+    val darkMapColorFilter = remember { createDarkModeMapColorFilter() }
 
-    val mapView = remember { createLiveVehiclesMapView(context, countryCode, darkTileSource) }
+    val mapView = remember { createLiveVehiclesMapView(context, countryCode, streetTileSource, darkMapColorFilter) }
     val badgeCache = remember { HashMap<String, BitmapDrawable>() }
     val toiletPinCache = remember { HashMap<String, BitmapDrawable>() }
     val userPuckDrawable = remember { createUserLocationPuckDrawable(context) }
     val destPinDrawable = remember { createDestPinDrawable(context) }
 
     LaunchedEffect(useDarkMap) {
-        mapView.setTileSource(if (useDarkMap) darkTileSource else voyagerTileSource)
-        val bg = AndroidColor.parseColor(if (useDarkMap) "#121318" else "#E9ECEF")
+        mapView.overlayManager.tilesOverlay.setColorFilter(if (useDarkMap) darkMapColorFilter else null)
+        val bg = AndroidColor.parseColor(if (useDarkMap) "#16181E" else "#E9ECEF")
         mapView.setBackgroundColor(bg)
         mapView.overlayManager.tilesOverlay.loadingBackgroundColor = bg
         mapView.invalidate()
@@ -1411,53 +1411,63 @@ private fun createVehicleBadgeDrawable(
     return BitmapDrawable(context.resources, bmp)
 }
 
-private fun createCartoDarkTileSource(): OnlineTileSourceBase = object : OnlineTileSourceBase(
-    "CartoDarkMatter2x", 0, 19, 512, "@2x.png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/dark_all/",
-        "https://b.basemaps.cartocdn.com/dark_all/",
-        "https://c.basemaps.cartocdn.com/dark_all/",
-        "https://d.basemaps.cartocdn.com/dark_all/"
-    )
+private fun createEsriWorldStreetTileSource(): OnlineTileSourceBase = object : OnlineTileSourceBase(
+    "EsriWorldStreetMap", 0, 19, 256, "",
+    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/")
 ) {
     override fun getTileURLString(pMapTileIndex: Long): String {
         val z = MapTileIndex.getZoom(pMapTileIndex)
         val x = MapTileIndex.getX(pMapTileIndex)
         val y = MapTileIndex.getY(pMapTileIndex)
-        return "${baseUrl}$z/$x/$y@2x.png"
+        return "${baseUrl}$z/$y/$x"
     }
 }
 
-private fun createCartoVoyagerTileSource(): OnlineTileSourceBase = object : OnlineTileSourceBase(
-    "CartoVoyager2x", 0, 19, 512, "@2x.png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://d.basemaps.cartocdn.com/rastertiles/voyager/"
+/**
+ * Google/Apple Maps-style dark mode filter: inverts luminance while rotating hue 180 deg
+ * so parks stay dark green, water stays deep blue, roads stay high-contrast, and labels stay crisp white.
+ */
+private fun createDarkModeMapColorFilter(): android.graphics.ColorMatrixColorFilter {
+    val invert = android.graphics.ColorMatrix(
+        floatArrayOf(
+            -0.88f, 0f, 0f, 0f, 238f,
+            0f, -0.88f, 0f, 0f, 240f,
+            0f, 0f, -0.88f, 0f, 246f,
+            0f, 0f, 0f, 1f, 0f
+        )
     )
-) {
-    override fun getTileURLString(pMapTileIndex: Long): String {
-        val z = MapTileIndex.getZoom(pMapTileIndex)
-        val x = MapTileIndex.getX(pMapTileIndex)
-        val y = MapTileIndex.getY(pMapTileIndex)
-        return "${baseUrl}$z/$x/$y@2x.png"
-    }
+    // Hue rotate 180 degrees to restore natural blue water / green parks / warm highways after invert
+    val hue180 = android.graphics.ColorMatrix(
+        floatArrayOf(
+            -0.574f, 1.430f, 0.144f, 0f, 0f,
+            0.426f, 0.430f, 0.144f, 0f, 0f,
+            0.426f, 1.430f, -0.856f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+    val sat = android.graphics.ColorMatrix().apply { setSaturation(0.72f) }
+    val combined = android.graphics.ColorMatrix()
+    combined.postConcat(invert)
+    combined.postConcat(hue180)
+    combined.postConcat(sat)
+    return android.graphics.ColorMatrixColorFilter(combined)
 }
 
 private fun createLiveVehiclesMapView(
     context: Context,
     countryCode: String,
-    initialTileSource: OnlineTileSourceBase
+    initialTileSource: OnlineTileSourceBase,
+    initialColorFilter: android.graphics.ColorFilter?
 ): MapView {
     val def = defaultCenterForCountry(countryCode)
     return MapView(context).apply {
         setTileSource(initialTileSource)
-        isTilesScaledToDpi = false
+        isTilesScaledToDpi = true
         setMultiTouchControls(true)
-        setBackgroundColor(AndroidColor.parseColor("#121318"))
-        overlayManager.tilesOverlay.loadingBackgroundColor = AndroidColor.parseColor("#121318")
-        overlayManager.tilesOverlay.loadingLineColor = AndroidColor.parseColor("#1E2028")
+        setBackgroundColor(AndroidColor.parseColor("#16181E"))
+        overlayManager.tilesOverlay.loadingBackgroundColor = AndroidColor.parseColor("#16181E")
+        overlayManager.tilesOverlay.loadingLineColor = AndroidColor.parseColor("#222632")
+        overlayManager.tilesOverlay.setColorFilter(initialColorFilter)
         controller.setZoom(def.third)
         controller.setCenter(GeoPoint(def.first, def.second))
     }
