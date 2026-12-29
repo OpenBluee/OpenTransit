@@ -521,23 +521,31 @@ object TicketParser {
         // Price (C = haléře)
         val priceKc = kv["C"]?.toIntOrNull()?.let { it / 100 }
 
-        // Passenger breakdown (A = cat^count*price+...)
+        // Passenger / item breakdown (A = cat^count*price+...)
         var totalPersons = 0
-        val catBreakdown = mutableListOf<String>()
+        val personBreakdown = mutableListOf<String>()
+        val extraItems = mutableListOf<String>()
         kv["A"]?.split('+')?.forEach { seg ->
             val m = Regex("""^(\d+)\^(\d+)\*(\d+)$""").find(seg.trim())
             if (m != null) {
                 val cat = m.groupValues[1].toIntOrNull() ?: 0
                 val cnt = m.groupValues[2].toIntOrNull() ?: 0
-                totalPersons += cnt
-                val catLabel = when (cat) {
-                    2 -> "Mládež 15–18"
-                    3 -> "Student 18–26"
-                    50 -> "Senior 65+"
-                    62 -> "Dítě 0–5"
-                    else -> "Kat. $cat"
+                when (cat) {
+                    17 -> extraItems.add("${cnt}× Pes")
+                    19 -> extraItems.add("${cnt}× Zavazadlo / kolo")
+                    else -> {
+                        totalPersons += cnt
+                        val catLabel = when (cat) {
+                            1 -> "Dospělý 18–64"
+                            2 -> "Mládež 15–18"
+                            3 -> "Student 18–26"
+                            50 -> "Senior 65+"
+                            62 -> "Dítě 0–5"
+                            else -> "Kat. $cat"
+                        }
+                        personBreakdown.add("${cnt}× $catLabel")
+                    }
                 }
-                catBreakdown.add("${cnt}× $catLabel")
             }
         }
 
@@ -553,15 +561,18 @@ object TicketParser {
         val viaName = if (rawVia.equals(fromStation, ignoreCase = true) || rawVia.equals(toStation, ignoreCase = true)) "" else rawVia
         val distanceKm = kv["D"]?.toIntOrNull()?.let { "$it km" } ?: ""
 
-        val personsSummary = if (totalPersons > 0) {
+        val personsPart = if (totalPersons > 0) {
             val word = when {
                 totalPersons == 1 -> "osoba"
                 totalPersons in 2..4 -> "osoby"
                 else -> "osob"
             }
-            if (catBreakdown.isNotEmpty()) "$totalPersons $word (${catBreakdown.joinToString(", ")})"
+            if (personBreakdown.isNotEmpty()) "$totalPersons $word (${personBreakdown.joinToString(", ")})"
             else "$totalPersons $word"
         } else ""
+        val personsSummary = listOf(personsPart, extraItems.joinToString(", "))
+            .filter { it.isNotBlank() }
+            .joinToString(" + ")
 
         return UicInfo(
             ricsCode = rics,
