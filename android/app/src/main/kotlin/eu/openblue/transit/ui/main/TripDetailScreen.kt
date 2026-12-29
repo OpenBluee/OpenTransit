@@ -570,7 +570,7 @@ fun TripDetailScreen(
                                     if (!hasFine) {
                                         fgLocationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                                     } else {
-                                        val lineLbl = trip?.routeShortName?.ifBlank { trip.shortName } ?: tr("Spoj", "Trip")
+                                        val lineLbl = trip?.routeShortName?.ifBlank { trip.shortName } ?: "Spoj"
                                         AlightingAlarmController.start(
                                             context = context,
                                             tripId = thisTripId,
