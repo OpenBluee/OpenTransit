@@ -533,6 +533,7 @@ object TicketParser {
                 val catLabel = when (cat) {
                     2 -> "Mládež 15–18"
                     3 -> "Student 18–26"
+                    50 -> "Senior 65+"
                     62 -> "Dítě 0–5"
                     else -> "Kat. $cat"
                 }
