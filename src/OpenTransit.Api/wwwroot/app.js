@@ -2165,6 +2165,11 @@ function renderPricingModalContent(journey) {
                     <span>${escapeHtml(t('tariff_label'))} <strong>${escapeHtml(age.cdLabel)}</strong> (${cd.distanceKm} km)</span>
                     <span>${escapeHtml(t('validity_label'))} <strong>${escapeHtml(cd.validity)}</strong></span>
                 </div>
+                <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:4px">
+                    ${currentLang === 'en'
+                        ? 'Flexi basic fare • Train-bound tickets on cd.cz / Můj vlak are often cheaper.'
+                        : 'Flexi základní tarif • Vázaná jízdenka na cd.cz / v Můj vlak bývá levnější.'}
+                </div>
                 <div class="ticket-class-row">
                     <label for="cd-class-select">${escapeHtml(t('class_label'))}</label>
                     <select id="cd-class-select" class="ticket-class-select" data-ticket="cd">

@@ -50,17 +50,21 @@ public static class CdTariffCalculator {
 
             if (startIdx != -1 && endIdx > startIdx) {
                 for (int i = startIdx; i < endIdx; i++) {
-                    totalMeters += DistanceMeters(expandedStops[i].Stop, expandedStops[i + 1].Stop);
+                    double segM = DistanceMeters(expandedStops[i].Stop, expandedStops[i + 1].Stop);
+                    // Longer express segments skip intermediate curves along rivers/valleys on Czech railways
+                    double curveFactor = segM >= 25_000.0 ? 1.24 : segM >= 8_000.0 ? 1.16 : 1.10;
+                    totalMeters += segM * curveFactor;
                 }
             } else {
-                totalMeters += DistanceMeters(dep, arr);
+                double segM = DistanceMeters(dep, arr);
+                double curveFactor = segM >= 25_000.0 ? 1.24 : segM >= 8_000.0 ? 1.16 : 1.10;
+                totalMeters += segM * curveFactor;
             }
         }
 
         if (firstStation is null || lastStation is null || totalMeters <= 0) return null;
 
-        // 1.08 track curvature factor over stop-to-stop segments
-        int     km    = Math.Max(1, (int)Math.Round((totalMeters / 1000.0) * 1.08));
+        int     km    = Math.Max(1, (int)Math.Round(totalMeters / 1000.0));
         decimal flexi = Math.Round(17m + km * 2.04m, 0);
         decimal in25  = Math.Round(flexi * 0.75m, 0);
         decimal half  = Math.Round(flexi * 0.50m, 0);

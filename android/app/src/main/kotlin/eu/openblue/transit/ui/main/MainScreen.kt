@@ -24,10 +24,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,6 +43,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -57,6 +60,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -1361,49 +1365,74 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                 )
             }
 
-            // Top segmented tabs: Spojení | Odjezdy (sharp 0dp OpenBlue style)
+            // Top segmented tabs: Spojení | Odjezdy | Spoj (Apple iOS sliding spring pill)
             Surface(
                 color = WebColors.Surface2,
                 border = BorderStroke(1.dp, WebColors.BorderStrong),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(0.dp)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp)
                 ) {
-                    listOf(
-                        Triple(0, tr("Spojení", "Routes"), CoolIcons.Search),
-                        Triple(1, tr("Odjezdy", "Departures"), CoolIcons.CalendarClock),
-                        Triple(2, tr("Spoj", "Trips"), CoolIcons.Train)
-                    ).forEach { (tabIdx, tabLabel, tabIcon) ->
-                        val selected = activeTab == tabIdx
-                        Surface(
-                            color = if (selected) WebColors.Accent else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clickable { activeTab = tabIdx }
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxSize()
+                    val segmentWidth = maxWidth / 3f
+                    val pillOffset by animateDpAsState(
+                        targetValue = segmentWidth * activeTab,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+                        label = "searchSegmentPillOffset"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .offset(x = pillOffset)
+                            .width(segmentWidth)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(WebColors.Accent)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        listOf(
+                            Triple(0, tr("Spojení", "Routes"), CoolIcons.Search),
+                            Triple(1, tr("Odjezdy", "Departures"), CoolIcons.CalendarClock),
+                            Triple(2, tr("Spoj", "Trips"), CoolIcons.Train)
+                        ).forEach { (tabIdx, tabLabel, tabIcon) ->
+                            val selected = activeTab == tabIdx
+                            val tabTint by animateColorAsState(
+                                targetValue = if (selected) Color.White else WebColors.TextSecondary,
+                                animationSpec = tween(200),
+                                label = "searchSegmentTint"
+                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .applePressable(pressedScale = 0.95f) { activeTab = tabIdx }
                             ) {
-                                Icon(
-                                    painter = painterResource(tabIcon),
-                                    contentDescription = null,
-                                    tint = if (selected) Color.White else WebColors.TextSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = tabLabel,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.White else WebColors.TextSecondary
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Icon(
+                                        painter = painterResource(tabIcon),
+                                        contentDescription = null,
+                                        tint = tabTint,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = tabLabel,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tabTint
+                                    )
+                                }
                             }
                         }
                     }
@@ -5172,6 +5201,14 @@ private fun PricingDialog(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
+                                                Text(
+                                                    tr(
+                                                        "Flexi základní tarif • Vázaná jízdenka na cd.cz / v Můj vlak bývá levnější.",
+                                                        "Flexi basic fare • Train-bound tickets on cd.cz / Můj vlak are often cheaper."
+                                                    ),
+                                                    fontSize = 11.5.sp,
+                                                    color = WebColors.TextTertiary
+                                                )
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -6366,78 +6403,93 @@ private fun MainBottomNavBar(
         shape = RoundedCornerShape(0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        val items = buildList {
+            add(Triple(0, tr("Vyhledat", "Search"), CoolIcons.Search))
+            add(Triple(1, tr("Plánovač", "Plan"), CoolIcons.Route))
+            add(Triple(3, tr("Mapa", "Map"), CoolIcons.Map))
+            add(Triple(4, tr("Jízdenky", "Tickets"), CoolIcons.Ticket))
+            if (hasActiveTrip) add(Triple(2, tr("Aktuální", "Live"), CoolIcons.Train))
+        }
+        val selectedPos = items.indexOfFirst { it.first == activeTab }.coerceAtLeast(0)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 10.dp, vertical = 7.dp)
         ) {
-            val items = buildList {
-                add(Triple(0, tr("Vyhledat", "Search"), CoolIcons.Search))
-                add(Triple(1, tr("Plánovač", "Plan"), CoolIcons.Route))
-                add(Triple(3, tr("Mapa", "Map"), CoolIcons.Map))
-                add(Triple(4, tr("Jízdenky", "Tickets"), CoolIcons.Ticket))
-                if (hasActiveTrip) add(Triple(2, tr("Aktuální", "Live"), CoolIcons.Train))
-            }
-            items.forEach { (idx, label, iconRes) ->
-                val selected = activeTab == idx
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) WebColors.Accent else Color.Transparent,
-                    animationSpec = tween(220),
-                    label = "tabBg"
-                )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.12f else 1f,
-                    animationSpec = AppleMotion.TabBounceSpec,
-                    label = "tabIconScale"
-                )
-                val tintColor by animateColorAsState(
-                    targetValue = if (selected) Color.White else WebColors.TextSecondary,
-                    animationSpec = tween(200),
-                    label = "tabTint"
-                )
-                Surface(
-                    color = pillBg,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp)
-                        .applePressable(pressedScale = 0.92f) { onSelectTab(idx) }
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp)
+            val gap = 6.dp
+            val slotWidth = (maxWidth - gap * (items.size - 1)) / items.size
+            val pillOffset by animateDpAsState(
+                targetValue = (slotWidth + gap) * selectedPos,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 440f),
+                label = "bottomNavPillOffset"
+            )
+            // Apple sliding highlight pill
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(slotWidth)
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(WebColors.Accent)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { (idx, label, iconRes) ->
+                    val selected = activeTab == idx
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 1f,
+                        animationSpec = AppleMotion.TabBounceSpec,
+                        label = "tabIconScale"
+                    )
+                    val tintColor by animateColorAsState(
+                        targetValue = if (selected) Color.White else WebColors.TextSecondary,
+                        animationSpec = tween(200),
+                        label = "tabTint"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .applePressable(pressedScale = 0.92f) { onSelectTab(idx) }
                     ) {
-                        if (idx == 2) {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF00FF66))
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(iconRes),
-                                contentDescription = label,
-                                tint = tintColor,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp)
+                        ) {
+                            if (idx == 2) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF00FF66))
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(iconRes),
+                                    contentDescription = label,
+                                    tint = tintColor,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                if (idx == 1 && planLegsCount > 0) "$label ($planLegsCount)" else label,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tintColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (idx == 1 && planLegsCount > 0) "$label ($planLegsCount)" else label,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) Color.White else WebColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
