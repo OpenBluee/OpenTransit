@@ -1,5 +1,12 @@
 package eu.openblue.transit.ui.main
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -56,6 +63,7 @@ import eu.openblue.transit.data.TrainCompositionInfo
 import eu.openblue.transit.ui.theme.CoolIcons
 import eu.openblue.transit.ui.theme.LocalIsEnglish
 import eu.openblue.transit.ui.theme.WebColors
+import eu.openblue.transit.ui.theme.applePressable
 import eu.openblue.transit.ui.theme.tr
 
 // Exact Web SVG horizontal coordinate space: viewBox="0 0 680 186" (front facing RIGHT →)
@@ -818,17 +826,27 @@ fun TrainCompositionCard(
                             bottomEnd = if (isBottomCar) 14.dp else 6.dp
                         )
 
+                        val carBg by animateColorAsState(
+                            targetValue = if (isSel) cAccent.copy(alpha = 0.14f) else WebColors.Surface2,
+                            animationSpec = tween(200),
+                            label = "coachBg"
+                        )
+                        val carBorder by animateColorAsState(
+                            targetValue = if (isSel) cAccent else WebColors.Border,
+                            animationSpec = tween(200),
+                            label = "coachBorder"
+                        )
                         Surface(
-                            color = if (isSel) cAccent.copy(alpha = 0.14f) else WebColors.Surface2,
+                            color = carBg,
                             border = BorderStroke(
                                 width = if (isSel) 1.5.dp else 1.dp,
-                                color = if (isSel) cAccent else WebColors.Border
+                                color = carBorder
                             ),
                             shape = shape,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(86.dp)
-                                .clickable {
+                                .applePressable(pressedScale = 0.93f) {
                                     selectedIdx = idx
                                     selectedSeat = null
                                 }
@@ -911,7 +929,19 @@ fun TrainCompositionCard(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (exact != null && exact.seats.isNotEmpty()) {
+                    AnimatedContent(
+                        targetState = selectedIdx,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.97f, animationSpec = tween(200)))
+                                .togetherWith(fadeOut(animationSpec = tween(140)))
+                        },
+                        label = "coachFloorplanSwitch"
+                    ) { animCarIdx ->
+                    val animCar = composition.cars.getOrElse(animCarIdx) { activeCar }
+                    val animAccent = parseHexColor(animCar.accent)
+                    val animExact = animCar.exactPlan
+                    val isAnimReserved = animCarIdx == reservedCarIdx
+                    if (animExact != null && animExact.seats.isNotEmpty()) {
                         BoxWithConstraints(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -919,13 +949,13 @@ fun TrainCompositionCard(
                                 .padding(vertical = 8.dp, horizontal = 4.dp)
                         ) {
                             val canvasW = minOf(maxWidth, 236.dp)
-                            val scale = canvasW.value / exact.viewW.coerceAtLeast(100f)
-                            val canvasH = (exact.viewH * scale).dp
+                            val scale = canvasW.value / animExact.viewW.coerceAtLeast(100f)
+                            val canvasH = (animExact.viewH * scale).dp
                             ExactSvgCarriageFloorplan(
-                                plan = exact,
-                                accentColor = activeAccent,
+                                plan = animExact,
+                                accentColor = animAccent,
                                 selectedSeatNum = selectedSeat?.num,
-                                reservedSeatNum = if (isReservedCarActive) reservedSeatInt else null,
+                                reservedSeatNum = if (isAnimReserved) reservedSeatInt else null,
                                 onSelectSeat = { es ->
                                     selectedSeat = FloorSeat(
                                         num = es.num,
@@ -939,7 +969,7 @@ fun TrainCompositionCard(
                                 modifier = Modifier.size(width = canvasW, height = canvasH)
                             )
                         }
-                    } else if (activeCar.layoutType.startsWith("metro_")) {
+                    } else if (animCar.layoutType.startsWith("metro_")) {
                         BoxWithConstraints(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -951,10 +981,10 @@ fun TrainCompositionCard(
                             val canvasH = (WEB_W * scale).dp
 
                             RotatedWebCarriageFloorplan(
-                                car = activeCar,
-                                accentColor = activeAccent,
+                                car = animCar,
+                                accentColor = animAccent,
                                 selectedSeat = selectedSeat,
-                                reservedSeatNum = if (isReservedCarActive) reservedSeatInt else null,
+                                reservedSeatNum = if (isAnimReserved) reservedSeatInt else null,
                                 onSelectSeat = { selectedSeat = it },
                                 scale = scale,
                                 modifier = Modifier.size(width = canvasW, height = canvasH)
@@ -972,21 +1002,21 @@ fun TrainCompositionCard(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Surface(
-                                    color = activeAccent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.55f)),
+                                    color = animAccent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, animAccent.copy(alpha = 0.55f)),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
-                                        text = tr("Vůz ${activeCar.number}", "Coach ${activeCar.number}"),
+                                        text = tr("Vůz ${animCar.number}", "Coach ${animCar.number}"),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = activeAccent,
+                                        color = animAccent,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                     )
                                 }
-                                if (activeCar.series.isNotBlank()) {
+                                if (animCar.series.isNotBlank()) {
                                     Text(
-                                        text = activeCar.series,
+                                        text = animCar.series,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = WebColors.TextPrimary,
@@ -997,15 +1027,15 @@ fun TrainCompositionCard(
                             }
 
                             Text(
-                                text = activeCar.classLabel,
+                                text = animCar.classLabel,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = WebColors.TextSecondary
                             )
 
-                            if (activeCar.amenities.isNotEmpty()) {
+                            if (animCar.amenities.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    activeCar.amenities.distinct().forEach { key ->
+                                    animCar.amenities.distinct().forEach { key ->
                                         val label = when (key) {
                                             "tally_1" -> tr("1. třída", "1st class")
                                             "tally_2" -> tr("2. třída", "2nd class")
@@ -1050,6 +1080,7 @@ fun TrainCompositionCard(
                                 color = WebColors.TextTertiary
                             )
                         }
+                    }
                     }
                 }
             }

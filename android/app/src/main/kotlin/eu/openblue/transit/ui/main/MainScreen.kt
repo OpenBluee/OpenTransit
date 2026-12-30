@@ -31,9 +31,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -1065,18 +1069,25 @@ private fun ResultsScreen(
                 }
 
                 itemsIndexed(resp.journeys) { idx, journey ->
-                    JourneyCard(
-                        journey = journey,
-                        baseDateStr = resp.baseDateStr,
-                        nowMillis = nowMillis,
-                        tripStopsCache = state.tripStopsCache,
-                        onOpenTripDetail = vm::openTripDetail,
-                        onOpenConnectionInfo = vm::openConnectionInfo,
-                        onPreloadTripStops = vm::preloadTripStops,
-                        onOpenMap = { vm.openMap(idx) },
-                        onOpenPricing = { vm.openPricing(idx) },
-                        onAddedToPlan = onAddedToPlan
-                    )
+                    Box(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(260),
+                            placementSpec = AppleMotion.PushSlideSpec
+                        )
+                    ) {
+                        JourneyCard(
+                            journey = journey,
+                            baseDateStr = resp.baseDateStr,
+                            nowMillis = nowMillis,
+                            tripStopsCache = state.tripStopsCache,
+                            onOpenTripDetail = vm::openTripDetail,
+                            onOpenConnectionInfo = vm::openConnectionInfo,
+                            onPreloadTripStops = vm::preloadTripStops,
+                            onOpenMap = { vm.openMap(idx) },
+                            onOpenPricing = { vm.openPricing(idx) },
+                            onAddedToPlan = onAddedToPlan
+                        )
+                    }
                 }
 
                 item {
@@ -1186,7 +1197,7 @@ private fun WebNavbar(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .size(36.dp)
-                        .clickable { showLastTripHomeDialog = true }
+                        .applePressable(pressedScale = 0.88f) { showLastTripHomeDialog = true }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -1211,7 +1222,7 @@ private fun WebNavbar(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .size(36.dp)
-                        .clickable(onClick = onOpenSettings)
+                        .applePressable(pressedScale = 0.88f, onClick = onOpenSettings)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -1439,7 +1450,25 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                 }
             }
 
-            if (activeTab == 1) {
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(
+                        initialOffsetX = { w -> dir * (w / 7) },
+                        animationSpec = AppleMotion.PushSlideSpec
+                    ) + fadeIn(animationSpec = tween(200)))
+                        .togetherWith(
+                            slideOutHorizontally(
+                                targetOffsetX = { w -> -dir * (w / 9) },
+                                animationSpec = AppleMotion.PushSlideSpec
+                            ) + fadeOut(animationSpec = tween(140))
+                        )
+                },
+                label = "searchModeBodyTransition"
+            ) { currentSearchTab ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (currentSearchTab == 1) {
                 // Simplified Odjezdy tab: just Zastávka + Čas
                 Surface(
                     color = WebColors.Surface2,
@@ -1549,7 +1578,7 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                     Spacer(Modifier.width(8.dp))
                     Text(tr("Zobrazit odjezdy", "Show departures"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
-            } else if (activeTab == 2) {
+            } else if (currentSearchTab == 2) {
                 TripSearchTabContent(
                     dateIso = state.departureIso,
                     onOpenDateTimeDialog = { showDateTimeDialog = true },
@@ -1674,7 +1703,13 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                             }
                         }
 
-                        // Floating blue Swap icon in the left seam (reverses Odkud, Kam, and via order)
+                        // Floating blue Swap icon in the left seam (spring 180° flip on tap)
+                        var swapSpinCount by remember { mutableIntStateOf(0) }
+                        val swapRotation by animateFloatAsState(
+                            targetValue = swapSpinCount * 180f,
+                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                            label = "swapStopsSpin"
+                        )
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -1682,13 +1717,18 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                                 .padding(start = 7.dp, top = 34.dp)
                                 .size(28.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable(onClick = vm::swapStops)
+                                .applePressable(pressedScale = 0.86f) {
+                                    swapSpinCount += 1
+                                    vm.swapStops()
+                                }
                         ) {
                             Icon(
                                 painter = painterResource(CoolIcons.ArrowDownUp),
                                 contentDescription = tr("Prohodit zastávky", "Swap stops"),
                                 tint = WebColors.Accent,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .rotate(swapRotation)
                             )
                         }
 
@@ -1701,7 +1741,7 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                                     .padding(end = 9.dp, top = 34.dp)
                                     .size(28.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { vm.addViaSlot() }
+                                    .applePressable(pressedScale = 0.86f) { vm.addViaSlot() }
                             ) {
                                 Icon(
                                     painter = painterResource(CoolIcons.Plus),
@@ -1779,20 +1819,27 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val filterTint = if (state.showFilters || hasAdvancedActive) WebColors.Accent else WebColors.TextSecondary
+                val filterChevronRot by animateFloatAsState(
+                    targetValue = if (state.showFilters) 180f else 0f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 440f),
+                    label = "filterChevronRot"
+                )
                 Row(
                     modifier = Modifier
                         .height(42.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = vm::toggleFilters)
+                        .applePressable(pressedScale = 0.94f, onClick = vm::toggleFilters)
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        painter = painterResource(if (state.showFilters) CoolIcons.ChevronUp else CoolIcons.ChevronDown),
+                        painter = painterResource(CoolIcons.ChevronDown),
                         contentDescription = tr("Filtrování", "Filters"),
                         tint = filterTint,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(filterChevronRot)
                     )
                     Text(
                         tr("Filtrování", "Filters"),
@@ -1834,7 +1881,11 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
             }
 
             // Expandable advanced options (Age + Filters)
-            AnimatedVisibility(visible = state.showFilters) {
+            AnimatedVisibility(
+                visible = state.showFilters,
+                enter = expandVertically(animationSpec = AppleMotion.SizeSpringSpec) + fadeIn(animationSpec = tween(200)),
+                exit = shrinkVertically(animationSpec = AppleMotion.SizeSpringSpec) + fadeOut(animationSpec = tween(150))
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     HorizontalDivider(color = WebColors.Border)
 
@@ -1978,14 +2029,24 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                         )
                         toggleChips.forEach { (icon, label, pair) ->
                             val (checked, onToggle) = pair
+                            val chipBg by animateColorAsState(
+                                targetValue = if (checked) WebColors.AccentBg else WebColors.Surface2,
+                                animationSpec = tween(180),
+                                label = "filterChipBg"
+                            )
+                            val chipBorder by animateColorAsState(
+                                targetValue = if (checked) WebColors.Accent else WebColors.Border,
+                                animationSpec = tween(180),
+                                label = "filterChipBorder"
+                            )
                             Surface(
-                                color = if (checked) WebColors.AccentBg else WebColors.Surface2,
-                                border = BorderStroke(1.dp, if (checked) WebColors.Accent else WebColors.Border),
+                                color = chipBg,
+                                border = BorderStroke(1.dp, chipBorder),
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(36.dp)
-                                    .clickable(onClick = onToggle)
+                                    .applePressable(pressedScale = 0.94f, onClick = onToggle)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -2036,6 +2097,8 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
                         }
                     }
                 }
+            }
+            }
             }
             }
 
