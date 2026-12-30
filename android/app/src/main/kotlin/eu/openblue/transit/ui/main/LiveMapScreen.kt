@@ -16,6 +16,24 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -67,8 +86,10 @@ import eu.openblue.transit.data.OpenTransitApi
 import eu.openblue.transit.data.PublicToiletItem
 import eu.openblue.transit.data.StopItem
 import eu.openblue.transit.data.TripInfo
+import eu.openblue.transit.ui.theme.AppleMotion
 import eu.openblue.transit.ui.theme.CoolIcons
 import eu.openblue.transit.ui.theme.WebColors
+import eu.openblue.transit.ui.theme.applePressable
 import eu.openblue.transit.ui.theme.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -534,6 +555,7 @@ internal fun LiveMapScreen(
                     setOnMarkerClickListener { _, _ ->
                         selectedToilet = null
                         selectedVehicle = v
+                        mapView.controller.animateTo(GeoPoint(v.lat, v.lon))
                         true
                     }
                 }
@@ -557,6 +579,7 @@ internal fun LiveMapScreen(
                 setOnMarkerClickListener { _, _ ->
                     selectedVehicle = null
                     selectedToilet = t
+                    mapView.controller.animateTo(GeoPoint(t.lat, t.lon))
                     true
                 }
             }
@@ -752,7 +775,7 @@ internal fun LiveMapScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { showSearchOverlay = true }
+                            .applePressable(pressedScale = 0.97f) { showSearchOverlay = true }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -792,11 +815,21 @@ internal fun LiveMapScreen(
                     }
 
                     // Public WC highlight toggle pill
+                    val wcPillBg by animateColorAsState(
+                        targetValue = if (showToilets) Color(0xFF10B981) else WebColors.Surface1.copy(alpha = 0.96f),
+                        animationSpec = tween(220),
+                        label = "wcPillBg"
+                    )
+                    val wcPillBorder by animateColorAsState(
+                        targetValue = if (showToilets) Color(0xFF10B981) else WebColors.BorderStrong,
+                        animationSpec = tween(220),
+                        label = "wcPillBorder"
+                    )
                     Surface(
-                        color = if (showToilets) Color(0xFF10B981) else WebColors.Surface1.copy(alpha = 0.96f),
-                        border = BorderStroke(1.dp, if (showToilets) Color(0xFF10B981) else WebColors.BorderStrong),
+                        color = wcPillBg,
+                        border = BorderStroke(1.dp, wcPillBorder),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.clickable { showToilets = !showToilets }
+                        modifier = Modifier.applePressable(pressedScale = 0.92f) { showToilets = !showToilets }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -827,8 +860,13 @@ internal fun LiveMapScreen(
                     }
                 }
 
-                // Hide vehicle filter strip when route preview sheet is active so map stays unobstructed
-                if (navDestination == null) {
+                // Hide vehicle filter strip smoothly when route preview sheet is active
+                AnimatedVisibility(
+                    visible = navDestination == null,
+                    enter = expandVertically(animationSpec = AppleMotion.SizeSpringSpec) + fadeIn(animationSpec = tween(200)),
+                    exit = shrinkVertically(animationSpec = AppleMotion.SizeSpringSpec) + fadeOut(animationSpec = tween(150))
+                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -845,11 +883,21 @@ internal fun LiveMapScreen(
                         )
                         modes.forEach { (id, label, iconRes) ->
                             val active = selectedMode == id
+                            val modeBg by animateColorAsState(
+                                targetValue = if (active) WebColors.Accent else WebColors.Surface1.copy(alpha = 0.94f),
+                                animationSpec = tween(200),
+                                label = "mapModeBg"
+                            )
+                            val modeBorder by animateColorAsState(
+                                targetValue = if (active) WebColors.Accent else WebColors.BorderStrong,
+                                animationSpec = tween(200),
+                                label = "mapModeBorder"
+                            )
                             Surface(
-                                color = if (active) WebColors.Accent else WebColors.Surface1.copy(alpha = 0.94f),
-                                border = BorderStroke(1.dp, if (active) WebColors.Accent else WebColors.BorderStrong),
+                                color = modeBg,
+                                border = BorderStroke(1.dp, modeBorder),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.clickable { selectedMode = id }
+                                modifier = Modifier.applePressable(pressedScale = 0.93f) { selectedMode = id }
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -896,11 +944,20 @@ internal fun LiveMapScreen(
                                         modifier = Modifier.size(12.dp)
                                     )
                                 } else {
+                                    val liveDotPulse by rememberInfiniteTransition(label = "mapLiveDot").animateFloat(
+                                        initialValue = 0.38f,
+                                        targetValue = 1f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(1100, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Reverse
+                                        ),
+                                        label = "mapLiveDotAlpha"
+                                    )
                                     Box(
                                         modifier = Modifier
                                             .size(8.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0xFF00FF66))
+                                            .background(Color(0xFF00FF66).copy(alpha = liveDotPulse))
                                     )
                                 }
                                 val shownText = if (showToilets) {
@@ -920,57 +977,63 @@ internal fun LiveMapScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (showToilets) {
-                                if (isOpenWcApp) {
+                            AnimatedVisibility(
+                                visible = showToilets,
+                                enter = fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.9f, animationSpec = spring(0.75f, 480f)),
+                                exit = fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.9f, animationSpec = tween(140))
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (isOpenWcApp) {
+                                        Surface(
+                                            color = if (showNouzovka) Color(0xFFDC2626) else Color(0xFF450A0A),
+                                            border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.applePressable(pressedScale = 0.92f) { showNouzovka = !showNouzovka }
+                                        ) {
+                                            Text(
+                                                text = tr("Nouzovka", "SOS"),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
                                     Surface(
-                                        color = if (showNouzovka) Color(0xFFDC2626) else Color(0xFF450A0A),
-                                        border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                                        color = Color(0xFF1E1B4B),
+                                        border = BorderStroke(1.dp, Color(0xFF818CF8)),
                                         shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.clickable { showNouzovka = !showNouzovka }
+                                        modifier = Modifier.applePressable(pressedScale = 0.92f) { showAddToiletDialog = true }
                                     ) {
                                         Text(
-                                            text = tr("Nouzovka", "SOS"),
+                                            text = tr("+ WC", "+ WC"),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = Color(0xFFC7D2FE),
                                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
                                         )
                                     }
-                                }
-                                Surface(
-                                    color = Color(0xFF1E1B4B),
-                                    border = BorderStroke(1.dp, Color(0xFF818CF8)),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.clickable { showAddToiletDialog = true }
-                                ) {
-                                    Text(
-                                        text = tr("+ WC", "+ WC"),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFC7D2FE),
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
-                                    )
-                                }
-                                Surface(
-                                    color = Color(0xFF0E2A22),
-                                    border = BorderStroke(1.dp, Color(0xFF10B981)),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.clickable { launchNearestToiletNavigation() }
-                                ) {
-                                    Text(
-                                        text = tr("Nejbližší WC", "Nearest WC"),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF34D399),
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
-                                    )
+                                    Surface(
+                                        color = Color(0xFF0E2A22),
+                                        border = BorderStroke(1.dp, Color(0xFF10B981)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.applePressable(pressedScale = 0.92f) { launchNearestToiletNavigation() }
+                                    ) {
+                                        Text(
+                                            text = tr("Nejbližší WC", "Nearest WC"),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF34D399),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
+                                        )
+                                    }
                                 }
                             }
                             Surface(
                                 color = WebColors.Surface1.copy(alpha = 0.94f),
                                 border = BorderStroke(1.dp, WebColors.BorderStrong),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.applePressable(pressedScale = 0.88f) {
                                     scope.launch {
                                         val loc = userLocation ?: getLastKnownLocation(context)
                                         if (loc != null) {
@@ -999,11 +1062,16 @@ internal fun LiveMapScreen(
                                 }
                             }
 
+                            val styleBtnBg by animateColorAsState(
+                                targetValue = if (!useDarkMap) WebColors.Accent else WebColors.Surface1.copy(alpha = 0.94f),
+                                animationSpec = tween(220),
+                                label = "mapStyleBg"
+                            )
                             Surface(
-                                color = if (!useDarkMap) WebColors.Accent else WebColors.Surface1.copy(alpha = 0.94f),
+                                color = styleBtnBg,
                                 border = BorderStroke(1.dp, if (!useDarkMap) WebColors.Accent else WebColors.BorderStrong),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.clickable { useDarkMap = !useDarkMap }
+                                modifier = Modifier.applePressable(pressedScale = 0.88f) { useDarkMap = !useDarkMap }
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -1018,11 +1086,16 @@ internal fun LiveMapScreen(
                                 }
                             }
 
+                            val refreshSpin by animateFloatAsState(
+                                targetValue = refreshTrigger * 360f,
+                                animationSpec = spring(dampingRatio = 0.68f, stiffness = 300f),
+                                label = "mapRefreshSpin"
+                            )
                             Surface(
                                 color = WebColors.Surface1.copy(alpha = 0.94f),
                                 border = BorderStroke(1.dp, WebColors.BorderStrong),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.clickable { refreshTrigger++ }
+                                modifier = Modifier.applePressable(pressedScale = 0.88f) { refreshTrigger++ }
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -1032,136 +1105,178 @@ internal fun LiveMapScreen(
                                         painter = painterResource(CoolIcons.RotateRight),
                                         contentDescription = tr("Obnovit", "Refresh"),
                                         tint = WebColors.TextPrimary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .rotate(refreshSpin)
                                     )
                                 }
                             }
                         }
                     }
                 }
+                }
             }
 
-            // Bottom sheet priority: Route Preview > Selected Toilet > Selected Vehicle
+            // Bottom sheet priority with Apple spring slide-up/down: Route Preview > Selected Toilet > Selected Vehicle
             val dest = navDestination
             val selWc = selectedToilet
             val sel = selectedVehicle
 
-            if (dest != null) {
-                NavRoutePreviewSheet(
-                    destinationName = dest.name,
-                    selectedMode = navMode,
-                    includeBikes = navIncludeBikes,
-                    plan = navPlan,
-                    isLoading = navLoading,
-                    errorText = navError,
-                    onSelectMode = { navMode = it },
-                    onToggleBikes = { navIncludeBikes = !navIncludeBikes },
-                    onStartNavigation = {
-                        if (navPlan != null) {
-                            activeSegmentIdx = 0
-                            activeStepIdx = 0
-                            followUserGps = true
-                            lastSpokenKey = ""
-                            isNavigating = true
-                        }
-                    },
-                    onClose = {
-                        navDestination = null
-                        navPlan = null
-                        navError = null
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                )
-            } else if (selWc != null) {
-                PublicToiletBottomCard(
-                    toilet = selWc,
-                    onNavigateWalk = {
-                        selectedToilet = null
-                        navMode = "walk"
-                        navDestination = NavPlaceResult(
-                            name = selWc.name,
-                            subtitle = "${formatNavDistance(selWc.distanceMeters)} | WC",
-                            lat = selWc.lat,
-                            lon = selWc.lon,
-                            type = "poi"
-                        )
-                    },
-                    onNavigateTransit = {
-                        selectedToilet = null
-                        navMode = "transit"
-                        navDestination = NavPlaceResult(
-                            name = selWc.name,
-                            subtitle = "${formatNavDistance(selWc.distanceMeters)} | WC",
-                            lat = selWc.lat,
-                            lon = selWc.lon,
-                            type = "poi"
-                        )
-                    },
-                    onVote = { action ->
-                        val cid = selWc.communityId
-                        if (cid != null) {
-                            scope.launch {
-                                runCatching { api.voteCommunityToilet(cid, action, clientId) }
-                                if (action == "gone") selectedToilet = null
-                                toiletRefreshTick++
+            var cachedDest by remember { mutableStateOf(dest) }
+            if (dest != null) cachedDest = dest
+            var cachedWc by remember { mutableStateOf(selWc) }
+            if (selWc != null) cachedWc = selWc
+            var cachedVeh by remember { mutableStateOf(sel) }
+            if (sel != null) cachedVeh = sel
+
+            AnimatedVisibility(
+                visible = dest != null,
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = AppleMotion.ModalSlideSpec) + fadeIn(animationSpec = tween(200)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = AppleMotion.ModalSlideSpec) + fadeOut(animationSpec = tween(150)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                val d = cachedDest
+                if (d != null) {
+                    NavRoutePreviewSheet(
+                        destinationName = d.name,
+                        selectedMode = navMode,
+                        includeBikes = navIncludeBikes,
+                        plan = navPlan,
+                        isLoading = navLoading,
+                        errorText = navError,
+                        onSelectMode = { navMode = it },
+                        onToggleBikes = { navIncludeBikes = !navIncludeBikes },
+                        onStartNavigation = {
+                            if (navPlan != null) {
+                                activeSegmentIdx = 0
+                                activeStepIdx = 0
+                                followUserGps = true
+                                lastSpokenKey = ""
+                                isNavigating = true
                             }
-                        }
-                    },
-                    onDismiss = { selectedToilet = null },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                )
-            } else if (sel != null) {
-                LiveVehicleBottomCard(
-                    vehicle = sel,
-                    onDismiss = { selectedVehicle = null },
-                    onOpenDetail = {
-                        val tripInfo = TripInfo(
-                            tripId = sel.tripId,
-                            shortName = sel.shortName,
-                            routeShortName = sel.routeShortName.ifBlank { sel.line },
-                            routeType = sel.routeType,
-                            agencyName = sel.agencyName,
-                            wheelchairAccessible = false,
-                            headsign = sel.headsign,
-                            routeId = "",
-                            liveDelaySeconds = sel.delaySeconds,
-                            liveDelayStopName = sourceDisplayName(sel.source),
-                            liveLatitude = sel.lat,
-                            liveLongitude = sel.lon
-                        )
-                        val dummyStop = StopItem(
-                            index = -1L,
-                            name = sel.headsign.ifBlank { sel.line },
-                            latitude = sel.lat,
-                            longitude = sel.lon
-                        )
-                        val leg = LegItem(
-                            isTransfer = false,
-                            departureTime = "",
-                            arrivalTime = "",
-                            durationMinutes = 0,
-                            departureStop = dummyStop,
-                            arrivalStop = dummyStop,
-                            trip = tripInfo
-                        )
-                        onOpenTrip(leg)
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                )
+                        },
+                        onClose = {
+                            navDestination = null
+                            navPlan = null
+                            navError = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = dest == null && selWc != null,
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = AppleMotion.ModalSlideSpec) + fadeIn(animationSpec = tween(200)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = AppleMotion.ModalSlideSpec) + fadeOut(animationSpec = tween(150)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                val w = cachedWc
+                if (w != null) {
+                    PublicToiletBottomCard(
+                        toilet = w,
+                        onNavigateWalk = {
+                            selectedToilet = null
+                            navMode = "walk"
+                            navDestination = NavPlaceResult(
+                                name = w.name,
+                                subtitle = "${formatNavDistance(w.distanceMeters)} | WC",
+                                lat = w.lat,
+                                lon = w.lon,
+                                type = "poi"
+                            )
+                        },
+                        onNavigateTransit = {
+                            selectedToilet = null
+                            navMode = "transit"
+                            navDestination = NavPlaceResult(
+                                name = w.name,
+                                subtitle = "${formatNavDistance(w.distanceMeters)} | WC",
+                                lat = w.lat,
+                                lon = w.lon,
+                                type = "poi"
+                            )
+                        },
+                        onVote = { action ->
+                            val cid = w.communityId
+                            if (cid != null) {
+                                scope.launch {
+                                    runCatching { api.voteCommunityToilet(cid, action, clientId) }
+                                    if (action == "gone") selectedToilet = null
+                                    toiletRefreshTick++
+                                }
+                            }
+                        },
+                        onDismiss = { selectedToilet = null },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = dest == null && selWc == null && sel != null,
+                enter = slideInVertically(initialOffsetY = { it }, animationSpec = AppleMotion.ModalSlideSpec) + fadeIn(animationSpec = tween(200)),
+                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = AppleMotion.ModalSlideSpec) + fadeOut(animationSpec = tween(150)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                val v = cachedVeh
+                if (v != null) {
+                    LiveVehicleBottomCard(
+                        vehicle = v,
+                        onDismiss = { selectedVehicle = null },
+                        onOpenDetail = {
+                            val tripInfo = TripInfo(
+                                tripId = v.tripId,
+                                shortName = v.shortName,
+                                routeShortName = v.routeShortName.ifBlank { v.line },
+                                routeType = v.routeType,
+                                agencyName = v.agencyName,
+                                wheelchairAccessible = false,
+                                headsign = v.headsign,
+                                routeId = "",
+                                liveDelaySeconds = v.delaySeconds,
+                                liveDelayStopName = sourceDisplayName(v.source),
+                                liveLatitude = v.lat,
+                                liveLongitude = v.lon
+                            )
+                            val dummyStop = StopItem(
+                                index = -1L,
+                                name = v.headsign.ifBlank { v.line },
+                                latitude = v.lat,
+                                longitude = v.lon
+                            )
+                            val leg = LegItem(
+                                isTransfer = false,
+                                departureTime = "",
+                                arrivalTime = "",
+                                durationMinutes = 0,
+                                departureStop = dummyStop,
+                                arrivalStop = dummyStop,
+                                trip = tripInfo
+                            )
+                            onOpenTrip(leg)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
 
-        // Fullscreen place & WC search overlay
-        if (showSearchOverlay) {
+        // Fullscreen place & WC search overlay with Apple modal fade + scale bloom
+        AnimatedVisibility(
+            visible = showSearchOverlay,
+            enter = fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = spring(0.86f, 440f)),
+            exit = fadeOut(animationSpec = tween(150)) + scaleOut(targetScale = 0.97f, animationSpec = tween(150))
+        ) {
             MapPlaceSearchOverlay(
                 api = api,
                 countryCode = countryCode,
