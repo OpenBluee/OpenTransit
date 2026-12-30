@@ -1150,7 +1150,7 @@ private fun StepGpsSharing(
                     icon = CoolIcons.Clock,
                     iconTint = WebColors.ObOrange,
                     title = "+4 min",
-                    sub = tr("jen ID spoje", "trip ID only"),
+                    sub = tr("spoj + poloha", "trip + coords"),
                     highlight = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -1184,7 +1184,7 @@ private fun StepGpsSharing(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            tr("ID spoje, zastávka a zpoždění v sekundách.", "Trip ID, stop index, and delay in seconds."),
+                            tr("ID spoje, zastávka, zpoždění v sekundách a přibližná poloha spoje.", "Trip ID, stop index, delay in seconds, and approximate vehicle coordinates."),
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp,
                             color = WebColors.TextSecondary

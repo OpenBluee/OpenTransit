@@ -145,9 +145,7 @@ internal fun LiveMapScreen(
     var showAddToiletDialog by remember { mutableStateOf(false) }
     var addingToilet by remember { mutableStateOf(false) }
     var toiletRefreshTick by remember { mutableIntStateOf(0) }
-    val clientId = remember {
-        android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "android"
-    }
+    val clientId = remember { getAnonymousClientId(context) }
 
     var navDestination by remember { mutableStateOf<NavPlaceResult?>(null) }
     var navMode by remember { mutableStateOf("transit") } // "transit", "walk", "bike"

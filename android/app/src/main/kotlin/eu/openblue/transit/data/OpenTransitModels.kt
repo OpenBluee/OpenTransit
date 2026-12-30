@@ -94,11 +94,12 @@ data class ExactSeatPoint(
 )
 
 data class ExactFacilityRect(
-    val type: String, // "wc" | "service" | "table" | "rack" | "quiet" | "kids" | "wheelchair" | "luggage_zone" | "door_step"
+    val type: String, // "wc" | "service" | "table" | "rack" | "quiet" | "kids" | "wheelchair" | "luggage_zone" | "door_step" | "class_business" | "class_relax"
     val x: Float,
     val y: Float,
     val w: Float,
-    val h: Float
+    val h: Float,
+    val label: String? = null
 )
 
 data class ExactDividerLine(

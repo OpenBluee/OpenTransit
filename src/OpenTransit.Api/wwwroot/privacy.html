@@ -178,7 +178,7 @@
   <main>
     <article class="doc-card" id="doc-cs">
       <h1>Zásady ochrany osobních údajů (ZOOÚ)</h1>
-      <div class="updated">Poslední aktualizace: 28. prosince 2026</div>
+      <div class="updated">Poslední aktualizace: 30. prosince 2026</div>
 
       <h2>1. Správce osobních údajů</h2>
       <p>Provozovatelem webové aplikace <strong>OpenTransit</strong> (<code>https://transit.open-blue.eu</code>), jejího veřejného API a mobilní aplikace <strong>OpenTransit pro Android</strong> je:</p>
@@ -201,15 +201,15 @@
       <h3>2.2 Poloha zařízení (GPS) — pouze se souhlasem</h3>
       <p>OpenTransit využívá polohu zařízení pouze tehdy, pokud k tomu udělíte oprávnění:</p>
       <ul>
-        <li><strong>Poloha při používání (popředí):</strong> slouží k vyhledání nejbližších zastávek, zobrazení vaší pozice na mapě a rozpoznání spoje, kterým jedete. Souřadnice se odešlou na server OpenTransit pouze pro vyřízení dotazu a <strong>neukládají se</strong> s vazbou na vaši osobu.</li>
-        <li><strong>Poloha na pozadí a anonymní živé sledování (volitelné — opt-in):</strong> pokud při prvním spuštění nebo v nastavení aplikace výslovně povolíte automatickou detekci jízdy či přispívání GPS polohou, aplikace odešle na server anonymní údaje o poloze a zpoždění spoje (ID spoje, souřadnice, zpoždění v sekundách, nejbližší zastávka). Tyto údaje slouží k zobrazení aktuální polohy vozidel ostatním cestujícím, <strong>nejsou svázány s žádným účtem ani trvalým identifikátorem zařízení</strong> a po ukončení spoje se automaticky zahazují.</li>
+        <li><strong>Poloha při používání (popředí):</strong> slouží k vyhledání nejbližších zastávek, zobrazení vaší pozice na mapě, vyhledání trasy nebo veřejných WC a rozpoznání spoje, kterým jedete. Souřadnice se odešlou na server OpenTransit pouze pro vyřízení dotazu a <strong>neukládají se</strong> s vazbou na vaši osobu.</li>
+        <li><strong>Poloha na pozadí a anonymní živé sledování (volitelné — opt-in, ve výchozím stavu vypnuto):</strong> pokud při prvním spuštění nebo v nastavení aplikace výslovně povolíte sdílení živých zpoždění, aplikace při sledování spoje odešle na server anonymní údaje o zpoždění a přibližné poloze spoje (ID spoje, přibližné souřadnice, zpoždění v sekundách, nejbližší zastávka). Pokud ponecháte sdílení vypnuté („nechat GPS jen v telefonu“), aplikace neodesílá polohu na server ani při automatické detekci jízdy (používá pouze stažené offline jízdní řády). Sdílené údaje slouží k zobrazení aktuální polohy vozidel ostatním cestujícím, <strong>nejsou svázány s žádným účtem ani trvalým identifikátorem zařízení</strong> a po uplynutí platnosti (max. 45 minut) se automaticky mažou z paměti. Veřejný přehled nedávných událostí souřadnice nezobrazuje.</li>
         <li><strong>Právní základ:</strong> váš souhlas (čl. 6 odst. 1 písm. a) GDPR), který můžete kdykoli odvolat v nastavení aplikace nebo v oprávněních systému Android.</li>
       </ul>
 
       <h3>2.3 Komunitní hlášení a sdílené cesty</h3>
       <p>Pokud dobrovolně využijete některou z následujících funkcí:</p>
       <ul>
-        <li><strong>Hlášení cestujících</strong> (např. obsazenost, zpoždění, mimořádnost, revizor, volitelná poznámka): obsah hlášení se uloží na server OpenTransit a zobrazí ostatním cestujícím na daném spoji. Hlášení mají omezenou platnost a automaticky expirují.</li>
+        <li><strong>Hlášení cestujících a komunitní veřejná WC:</strong> obsah hlášení (např. obsazenost, zpoždění, mimořádnost, revizor, volitelná poznámka) nebo přidaného/hodnoceného veřejného WC se uloží na server OpenTransit. Pro ochranu proti duplicitnímu hlasování používá aplikace náhodný anonymní identifikátor vygenerovaný na zařízení pro danou instalaci (nikoli trvalé hardwarové <code>ANDROID_ID</code>), který server před uložením jednosměrně zahashuje (SHA-256). Hlášení ze spojů automaticky expirují.</li>
         <li><strong>Sdílení naplánované cesty:</strong> pokud v plánovači cesty kliknete na sdílení, vybrané úseky cesty se uloží na server pod náhodným odkazem, aby je bylo možné otevřít na jiném zařízení.</li>
         <li>Do poznámek ani názvů nevkládejte osobní údaje (své ani cizí).</li>
         <li><strong>Právní základ:</strong> oprávněný zájem na poskytování funkce, kterou uživatel aktivně vyvolal (čl. 6 odst. 1 písm. f) GDPR).</li>
@@ -218,14 +218,15 @@
       <h3>2.4 Údaje uložené pouze lokálně ve vašem zařízení</h3>
       <p>Následující údaje se ukládají <strong>výhradně lokálně</strong> v prohlížeči (<code>localStorage</code>) nebo v aplikaci Android (<code>SharedPreferences</code> / lokální úložiště) a na server OpenTransit se neodesílají:</p>
       <ul>
-        <li>uložené zastávky „Domov“ a „Práce / škola“, historie vyhledávání a připnuté spoje,</li>
+        <li>uložené zastávky „Domov“ a „Práce / škola“, historie vyhledávání, připnuté spoje, importované jízdenky a statistiky cest (zálohování do cloudu Google Auto Backup je v aplikaci vypnuto pomocí <code>allowBackup="false"</code>),</li>
         <li>zvolená země, jazyk, věkový profil pro výpočet jízdného a filtry vyhledávání,</li>
         <li>stažené offline jízdní řády a nastavení aplikace.</li>
       </ul>
 
       <h3>2.5 Služby třetích stran</h3>
       <ul>
-        <li><strong>Mapové podklady:</strong> při otevření mapy stahuje prohlížeč nebo aplikace mapové dlaždice přímo ze serverů poskytovatelů map (např. OpenStreetMap / CARTO / Leaflet). Tito poskytovatelé mohou vidět vaši IP adresu dle vlastních zásad ochrany soukromí.</li>
+        <li><strong>Mapové podklady:</strong> při otevření mapy stahuje prohlížeč nebo aplikace mapové dlaždice přímo ze serverů poskytovatelů map (OpenStreetMap, CARTO, Esri World Street Map / ArcGIS). Tito poskytovatelé mohou vidět vaši IP adresu dle vlastních zásad ochrany soukromí.</li>
+        <li><strong>Navigace, adresy a body zájmu (zprostředkovaně přes náš server):</strong> při vyhledávání adres, plánování pěších/cyklo tras a hledání veřejných WC předává server OpenTransit dotazované souřadnice nebo hledaný text externím službám <strong>OSRM</strong> (pěší/cyklo trasy), <strong>Photon / Komoot</strong> (vyhledávání adres) a <strong>Overpass API / OpenStreetMap</strong> (veřejná WC). Tyto služby vidí pouze IP adresu serveru OpenTransit, nikoli vaši IP adresu ani identitu.</li>
         <li><strong>Dopravní a tarifní data:</strong> server OpenTransit stahuje veřejná data jízdních řádů, živých poloh, výluk a jízdného (např. CIS JŘ, PID/Golemio, OREDO/IREDO, IDOL, IDS JMK, IDZK, ČD, RegioJet, FlixBus, bikesharingové GBFS feedy a národní GTFS feedy podporovaných zemí). Tyto dotazy provádí náš server, nikoli přímo vaše zařízení — s výjimkou situace, kdy sami kliknete na externí odkaz (např. nákup jízdenky FlixBus, otevření aplikace IREDO nebo Google Play).</li>
       </ul>
 
@@ -247,7 +248,7 @@
 
     <article class="doc-card hidden" id="doc-en">
       <h1>Privacy Policy</h1>
-      <div class="updated">Last updated: December 28, 2026</div>
+      <div class="updated">Last updated: December 30, 2026</div>
 
       <h2>1. Data Controller</h2>
       <p>The operator of the <strong>OpenTransit</strong> web application (<code>https://transit.open-blue.eu</code>), its public API, and the <strong>OpenTransit Android app</strong> is:</p>
@@ -270,25 +271,26 @@
       <h3>2.2 Device Location (GPS) — Only With Your Consent</h3>
       <p>OpenTransit only accesses device location if you grant permission:</p>
       <ul>
-        <li><strong>Foreground location:</strong> used to find nearby stops, show your position on the map, and match the transit trip you are riding. Coordinates are sent solely to fulfill the query and are <strong>not stored</strong> with any link to your identity.</li>
-        <li><strong>Background location &amp; anonymous live tracking (optional opt-in):</strong> if you explicitly enable automatic ride detection or live GPS contributions during onboarding or in settings, the app sends anonymous vehicle position and delay pings (trip ID, coordinates, delay in seconds, nearest stop). These pings help show live vehicle positions to other passengers, <strong>are never linked to an account or persistent device identifier</strong>, and are discarded automatically once the trip ends.</li>
+        <li><strong>Foreground location:</strong> used to find nearby stops, show your position on the map, plan walking/cycling routes, locate public toilets, and match the transit trip you are riding. Coordinates are sent solely to fulfill the query and are <strong>not stored</strong> with any link to your identity.</li>
+        <li><strong>Background location &amp; anonymous live tracking (optional opt-in, OFF by default):</strong> if you explicitly enable live delay sharing during onboarding or in settings, the app sends anonymous vehicle delay and approximate coordinate pings while tracking a trip (trip ID, approximate coordinates, delay in seconds, nearest stop). When kept off ("keep GPS strictly on device"), the app never sends location pings to the server — including during auto-detection (which falls back to downloaded offline timetables only). Shared pings help show live vehicle positions to other riders, <strong>are never linked to an account or persistent device identifier</strong>, and are automatically pruned from memory after expiration (max 45 minutes). Public recent-event endpoints strip coordinates.</li>
         <li><strong>Legal basis:</strong> your consent (Art. 6(1)(a) GDPR), which you may revoke at any time in app settings or Android permissions.</li>
       </ul>
 
       <h3>2.3 Community Reports and Shared Trips</h3>
       <ul>
-        <li><strong>Passenger reports</strong> (e.g., crowding, delay, disruption, ticket inspector, optional note): stored on the OpenTransit server and displayed to other riders on that trip. Reports expire automatically.</li>
+        <li><strong>Passenger reports &amp; community public toilets:</strong> submitted trip reports (e.g., crowding, delay, disruption, ticket inspector, optional note) or community-added/voted public toilets are stored on the OpenTransit server. To prevent duplicate votes, the app sends a random per-install anonymous UUID (never a hardware <code>ANDROID_ID</code>), which the server hashes with SHA-256 before storing. Trip reports expire automatically.</li>
         <li><strong>Shared planned trips:</strong> when you choose to share a planned trip, the selected legs are stored on the server under a random link so it can be opened on another device.</li>
         <li>Please do not include personal data (yours or others') in notes or trip titles.</li>
         <li><strong>Legal basis:</strong> legitimate interest in providing the feature requested by the user (Art. 6(1)(f) GDPR).</li>
       </ul>
 
       <h3>2.4 Data Stored Locally on Your Device Only</h3>
-      <p>The following preferences are stored <strong>exclusively on your device</strong> (<code>localStorage</code> / Android <code>SharedPreferences</code>) and are never sent to our servers: saved Home/Work stops, recent searches, pinned trips, selected country, language, passenger age profile, search filters, and downloaded offline timetables.</p>
+      <p>The following preferences are stored <strong>exclusively on your device</strong> (<code>localStorage</code> / Android <code>SharedPreferences</code>) and are never sent to our servers (Android cloud Auto Backup is disabled via <code>allowBackup="false"</code>): saved Home/Work stops, recent searches, pinned trips, imported tickets, travel history, selected country, language, passenger age profile, search filters, and downloaded offline timetables.</p>
 
       <h3>2.5 Third-Party Services</h3>
       <ul>
-        <li><strong>Map tiles:</strong> when viewing a map, your browser or app loads map tiles directly from map providers (e.g., OpenStreetMap / CARTO / Leaflet), who may receive your IP address under their own privacy policies.</li>
+        <li><strong>Map tiles:</strong> when viewing a map, your browser or app loads map tiles directly from map providers (OpenStreetMap, CARTO, Esri World Street Map / ArcGIS), who may receive your IP address under their own privacy policies.</li>
+        <li><strong>Routing, geocoding &amp; POIs (proxied server-side):</strong> when searching addresses, planning walking/cycling routes, or finding public toilets, the OpenTransit server forwards coordinates or queries to <strong>OSRM</strong> (routing), <strong>Photon / Komoot</strong> (address search), and <strong>Overpass API / OpenStreetMap</strong> (public toilets). These providers only see the OpenTransit server IP address, never your IP address or identity.</li>
         <li><strong>Transit &amp; fare feeds:</strong> the OpenTransit server fetches public timetables, live delays, disruptions, and fares (e.g., CIS JŘ, PID/Golemio, OREDO/IREDO, IDOL, IDS JMK, IDZK, ČD, RegioJet, FlixBus, bikeshare GBFS feeds, and national GTFS feeds) server-side — except when you click an external link (such as booking on FlixBus, opening the IREDO app, or Google Play).</li>
       </ul>
 

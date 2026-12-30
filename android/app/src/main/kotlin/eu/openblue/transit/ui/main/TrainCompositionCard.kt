@@ -1633,9 +1633,12 @@ private fun ExactSvgCarriageFloorplan(
                 cornerRadius = CornerRadius(12f * s, 12f * s),
                 style = Stroke(width = 1.8f * s)
             )
-            // Left/right class accent stripes
-            drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + 2f * s, marginY + 40f * s), Offset(marginX + 2f * s, marginY + hullH - 40f * s), 2f * s)
-            drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + hullW - 2f * s, marginY + 40f * s), Offset(marginX + hullW - 2f * s, marginY + hullH - 40f * s), 2f * s)
+            // Left/right class accent stripes (replaced by per-section rails when coach has split classes)
+            val hasClassSections = plan.facilities.any { it.type == "class_business" || it.type == "class_relax" }
+            if (!hasClassSections) {
+                drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + 2f * s, marginY + 40f * s), Offset(marginX + 2f * s, marginY + hullH - 40f * s), 2f * s)
+                drawLine(accentColor.copy(alpha = 0.7f), Offset(marginX + hullW - 2f * s, marginY + 40f * s), Offset(marginX + hullW - 2f * s, marginY + hullH - 40f * s), 2f * s)
+            }
 
             // Exact facilities (zones, tables, WCs, service rooms, racks, boarding doors) from SVG
             // Clamp all interior shapes inside carriage walls so tables/rooms NEVER overflow outside the train hull
@@ -1665,6 +1668,18 @@ private fun ExactSvgCarriageFloorplan(
                 val tl = rect.first
                 val sz = rect.second
                 when (f.type) {
+                    "class_business" -> {
+                        drawRoundRect(Color(0x12FBBF24), tl, sz, CornerRadius(6f * s, 6f * s))
+                        drawRoundRect(Color(0x66FBBF24), tl, sz, CornerRadius(6f * s, 6f * s), style = Stroke(1.1f * s))
+                        drawLine(Color(0xFFFBBF24), Offset(marginX + 2f * s, tl.y + 4f * s), Offset(marginX + 2f * s, tl.y + sz.height - 4f * s), 2.5f * s)
+                        drawLine(Color(0xFFFBBF24), Offset(marginX + hullW - 2f * s, tl.y + 4f * s), Offset(marginX + hullW - 2f * s, tl.y + sz.height - 4f * s), 2.5f * s)
+                    }
+                    "class_relax" -> {
+                        drawRoundRect(Color(0x12FB923C), tl, sz, CornerRadius(6f * s, 6f * s))
+                        drawRoundRect(Color(0x66FB923C), tl, sz, CornerRadius(6f * s, 6f * s), style = Stroke(1.1f * s))
+                        drawLine(Color(0xFFFB923C), Offset(marginX + 2f * s, tl.y + 4f * s), Offset(marginX + 2f * s, tl.y + sz.height - 4f * s), 2.5f * s)
+                        drawLine(Color(0xFFFB923C), Offset(marginX + hullW - 2f * s, tl.y + 4f * s), Offset(marginX + hullW - 2f * s, tl.y + sz.height - 4f * s), 2.5f * s)
+                    }
                     "quiet" -> {
                         drawRoundRect(Color(0x1FFACC15), tl, sz, CornerRadius(4f * s, 4f * s))
                         drawRoundRect(Color(0x66FACC15), tl, sz, CornerRadius(4f * s, 4f * s), style = Stroke(1f * s))
@@ -1715,11 +1730,38 @@ private fun ExactSvgCarriageFloorplan(
             }
         }
 
-        // Facility & zone icons (WC, rack, quiet, kids, wheelchair)
+        // Facility & zone icons (WC, rack, quiet, kids, wheelchair, luggage, service) + split class labels
         for (f in plan.facilities) {
+            if ((f.type == "class_business" || f.type == "class_relax") && !f.label.isNullOrBlank()) {
+                val badgeCol = if (f.type == "class_business") Color(0xFFFBBF24) else Color(0xFFFB923C)
+                Box(
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .offset(x = (f.x * scale).dp, y = ((f.y + 2f) * scale).dp)
+                        .width((f.w * scale).dp)
+                ) {
+                    Surface(
+                        color = Color(0xE611151D),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, badgeCol.copy(alpha = 0.75f))
+                    ) {
+                        Text(
+                            text = f.label,
+                            fontSize = (7.2f * scale).coerceIn(7f, 10f).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = badgeCol,
+                            letterSpacing = 0.4.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                continue
+            }
             val iconSpec = when (f.type) {
                 "wc" -> CoolIcons.Toilet to Color(0xFF94A3B8)
                 "rack" -> CoolIcons.Briefcase to Color(0xFF34D399)
+                "luggage_zone" -> CoolIcons.Briefcase to Color(0xFF94A3B8).copy(alpha = 0.65f)
+                "service" -> CoolIcons.Utensils to Color(0xFF64748B).copy(alpha = 0.8f)
                 "quiet" -> CoolIcons.VolumeOff to Color(0xFFFACC15)
                 "kids" -> CoolIcons.Baby to Color(0xFFFB923C)
                 "wheelchair" -> CoolIcons.Wheelchair to Color(0xFF38BDF8)

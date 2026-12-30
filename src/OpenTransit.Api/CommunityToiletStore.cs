@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace OpenTransit.Api;
@@ -31,12 +33,34 @@ public sealed class CommunityToiletStore {
         Load();
     }
 
+    private static string HashClientId(string clientId) {
+        if (string.IsNullOrWhiteSpace(clientId)) return "h:anon";
+        string trimmed = clientId.Trim();
+        if (trimmed.StartsWith("h:", StringComparison.Ordinal) && trimmed.Length == 26) return trimmed;
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes("ot-wc-v1:" + trimmed));
+        return "h:" + Convert.ToHexString(hash, 0, 12).ToLowerInvariant();
+    }
+
     private void Load() {
         try {
             if (!File.Exists(_filePath)) return;
             string json = File.ReadAllText(_filePath);
             var loaded = JsonSerializer.Deserialize<List<CommunityToiletRecord>>(json);
-            if (loaded is not null) _items.AddRange(loaded);
+            if (loaded is not null) {
+                bool migrated = false;
+                foreach (var r in loaded) {
+                    if (r.ConfirmClients.Any(c => !c.StartsWith("h:", StringComparison.Ordinal))) {
+                        r.ConfirmClients = r.ConfirmClients.Select(HashClientId).ToHashSet(StringComparer.Ordinal);
+                        migrated = true;
+                    }
+                    if (r.GoneClients.Any(c => !c.StartsWith("h:", StringComparison.Ordinal))) {
+                        r.GoneClients = r.GoneClients.Select(HashClientId).ToHashSet(StringComparer.Ordinal);
+                        migrated = true;
+                    }
+                }
+                _items.AddRange(loaded);
+                if (migrated) SaveUnsafe();
+            }
         } catch { /* ignore corrupted file */ }
     }
 
@@ -98,6 +122,7 @@ public sealed class CommunityToiletStore {
         string? cleanFee = fee is "free" or "paid" ? fee : null;
         string? cleanWc = wheelchair is "yes" or "limited" or "no" ? wheelchair : null;
 
+        string hashedClient = HashClientId(clientId);
         lock (_lock) {
             // Merge if an active community WC already exists within 25m
             var existing = _items.FirstOrDefault(r =>
@@ -105,7 +130,7 @@ public sealed class CommunityToiletStore {
                 SharedMobilityService.FastMeters(lat, lon, r.Lat, r.Lon) < 25.0);
 
             if (existing is not null) {
-                existing.ConfirmClients.Add(clientId);
+                existing.ConfirmClients.Add(hashedClient);
                 if (!string.IsNullOrWhiteSpace(cleanName) && existing.Name == "Veřejné WC") existing.Name = cleanName;
                 if (cleanFee is not null) existing.Fee = cleanFee;
                 if (cleanCharge is not null) existing.Charge = cleanCharge;
@@ -130,7 +155,7 @@ public sealed class CommunityToiletStore {
                 Note = cleanNote,
                 CreatedAtUtc = DateTime.UtcNow
             };
-            rec.ConfirmClients.Add(clientId);
+            rec.ConfirmClients.Add(hashedClient);
             _items.Add(rec);
             SaveUnsafe();
             return ToItem(rec, 0);
@@ -138,16 +163,17 @@ public sealed class CommunityToiletStore {
     }
 
     public (PublicToiletItem? Item, bool Hidden) Vote(string id, string action, string clientId) {
+        string hashedClient = HashClientId(clientId);
         lock (_lock) {
             var rec = _items.FirstOrDefault(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             if (rec is null) return (null, false);
 
             if (string.Equals(action, "gone", StringComparison.OrdinalIgnoreCase)) {
-                rec.ConfirmClients.Remove(clientId);
-                rec.GoneClients.Add(clientId);
+                rec.ConfirmClients.Remove(hashedClient);
+                rec.GoneClients.Add(hashedClient);
             } else {
-                rec.GoneClients.Remove(clientId);
-                rec.ConfirmClients.Add(clientId);
+                rec.GoneClients.Remove(hashedClient);
+                rec.ConfirmClients.Add(hashedClient);
             }
             SaveUnsafe();
             bool hidden = rec.GoneClients.Count >= 3 && rec.GoneClients.Count > rec.ConfirmClients.Count;

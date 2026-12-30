@@ -21,11 +21,12 @@ public sealed record ExactSeatPoint(
 );
 
 public sealed record ExactFacilityRect(
-    string Type,   // "wc" | "service" | "table" | "rack" | "quiet" | "kids" | "wheelchair" | "luggage_zone" | "door_step"
-    float  X,
-    float  Y,
-    float  W,
-    float  H
+    string  Type,   // "wc" | "service" | "table" | "rack" | "quiet" | "kids" | "wheelchair" | "luggage_zone" | "door_step" | "class_business" | "class_relax"
+    float   X,
+    float   Y,
+    float   W,
+    float   H,
+    string? Label = null
 );
 
 public sealed record ExactDividerLine(
@@ -1255,7 +1256,7 @@ public sealed class TrainCompositionService {
                 if (allClassKeys.Count == 0) allClassKeys.Add(cand.FirstClassKey);
 
                 // Query freeSeats in parallel across all seatClasses so EVERY car gets true live free/occupied status
-                Task<string?>[] fsTasks = allClassKeys.Select(async scKey => {
+                Task<(string ScKey, string? Json)>[] fsTasks = allClassKeys.Select(async scKey => {
                     try {
                         string payload = JsonSerializer.Serialize(new {
                             sections = new[] { new { sectionId = secId, fromStationId = secDep, toStationId = secArr } },
@@ -1266,16 +1267,17 @@ public sealed class TrainCompositionService {
                             Content = new StringContent(payload, Encoding.UTF8, "application/json")
                         };
                         using HttpResponseMessage resp = await Http.SendAsync(req, ct);
-                        return resp.IsSuccessStatusCode ? await resp.Content.ReadAsStringAsync(ct) : null;
-                    } catch { return null; }
+                        return (scKey, resp.IsSuccessStatusCode ? await resp.Content.ReadAsStringAsync(ct) : null);
+                    } catch { return (scKey, (string?)null); }
                 }).ToArray();
-                string?[] fsJsons = await Task.WhenAll(fsTasks);
-                string? primaryFsJson = fsJsons.FirstOrDefault(j => !string.IsNullOrWhiteSpace(j));
+                (string ScKey, string? Json)[] fsResults = await Task.WhenAll(fsTasks);
+                string? primaryFsJson = fsResults.Select(x => x.Json).FirstOrDefault(j => !string.IsNullOrWhiteSpace(j));
                 if (primaryFsJson is null) continue;
 
-                // Merge free seat indices per car number across all seatClasses
+                // Merge free seat indices per car number across all seatClasses & track which class owns each free seat
                 Dictionary<int, HashSet<int>> mergedFreeByCar = new();
-                foreach (string? fj in fsJsons) {
+                Dictionary<int, Dictionary<int, string>> seatClassByCar = new();
+                foreach (var (scKey, fj) in fsResults) {
                     if (string.IsNullOrWhiteSpace(fj)) continue;
                     try {
                         using JsonDocument fdoc = JsonDocument.Parse(fj);
@@ -1288,10 +1290,17 @@ public sealed class TrainCompositionService {
                                 set = [];
                                 mergedFreeByCar[cnum] = set;
                             }
+                            if (!seatClassByCar.TryGetValue(cnum, out Dictionary<int, string>? scMap)) {
+                                scMap = new();
+                                seatClassByCar[cnum] = scMap;
+                            }
                             if (fv.TryGetProperty("decks", out JsonElement fdks) && fdks.ValueKind == JsonValueKind.Array && fdks.GetArrayLength() > 0) {
                                 if (fdks[0].TryGetProperty("freeSeats", out JsonElement fsArr) && fsArr.ValueKind == JsonValueKind.Array) {
                                     foreach (JsonElement fsItem in fsArr.EnumerateArray()) {
-                                        if (fsItem.TryGetProperty("index", out JsonElement ie) && ie.TryGetInt32(out int sidx)) set.Add(sidx);
+                                        if (fsItem.TryGetProperty("index", out JsonElement ie) && ie.TryGetInt32(out int sidx)) {
+                                            set.Add(sidx);
+                                            scMap[sidx] = scKey;
+                                        }
                                     }
                                 }
                             }
@@ -1398,6 +1407,56 @@ public sealed class TrainCompositionService {
                     ExactCoachPlan? exactPlan = await BuildExactPlanFromSvgAsync(layoutUrl, freeSet, ct);
 
                     string dnLow = deckName.ToLowerInvariant();
+                    // Visually divide combo Business / Relax (A 48) coaches along their real interior SVG divider
+                    bool isTrueBizRelax = classKeys.Contains("C2") && classKeys.Contains("C1");
+                    bool isComboA48 = isTrueBizRelax || ((classKeys.Contains("TRAIN_1ST_CLASS") || dnLow.Contains("business")) && dnLow.Contains("a (48)"));
+                    if (exactPlan is not null && isComboA48 && exactPlan.Seats.Count >= 16) {
+                        var midDiv = exactPlan.Dividers
+                            .Where(dv => MathF.Abs(dv.Y1 - dv.Y2) < 6f
+                                      && MathF.Abs(dv.X2 - dv.X1) > exactPlan.ViewW * 0.45f
+                                      && dv.Y1 > exactPlan.ViewH * 0.25f
+                                      && dv.Y1 < exactPlan.ViewH * 0.75f)
+                            .OrderBy(dv => MathF.Abs(((dv.Y1 + dv.Y2) / 2f) - exactPlan.ViewH * 0.5f))
+                            .FirstOrDefault();
+                        if (midDiv is not null) {
+                            float splitY = (midDiv.Y1 + midDiv.Y2) / 2f;
+                            var topSeats = exactPlan.Seats.Where(s => s.Y + s.H / 2f < splitY).ToList();
+                            var botSeats = exactPlan.Seats.Where(s => s.Y + s.H / 2f >= splitY).ToList();
+                            if (topSeats.Count >= 4 && botSeats.Count >= 4) {
+                                seatClassByCar.TryGetValue(carNum, out Dictionary<int, string>? scMap);
+                                int topBizVotes = scMap is null ? 0 : topSeats.Count(s => scMap.TryGetValue(s.Num, out string? k) && k == "C2");
+                                int botBizVotes = scMap is null ? 0 : botSeats.Count(s => scMap.TryGetValue(s.Num, out string? k) && k == "C2");
+                                bool topIsBiz = topBizVotes != botBizVotes
+                                    ? topBizVotes > botBizVotes
+                                    : topSeats.Average(s => s.Num) < botSeats.Average(s => s.Num);
+
+                                float topY1 = MathF.Max(14f, topSeats.Min(s => s.Y) - 6f);
+                                float topY2 = splitY - 2f;
+                                float botY1 = splitY + 2f;
+                                float botY2 = MathF.Min(exactPlan.ViewH - 14f, botSeats.Max(s => s.Y + s.H) + 6f);
+                                float secX = 12f;
+                                float secW = MathF.Max(40f, exactPlan.ViewW - 24f);
+
+                                string bizLbl = isTrueBizRelax ? "BUSINESS" : "BUSINESS KUPÉ";
+                                string relLbl = isTrueBizRelax ? "RELAX" : "RELAX VELKOPROSTOR";
+
+                                List<ExactFacilityRect> updatedFacs = [
+                                    new ExactFacilityRect(
+                                        topIsBiz ? "class_business" : "class_relax",
+                                        secX, topY1, secW, MathF.Max(10f, topY2 - topY1),
+                                        topIsBiz ? bizLbl : relLbl
+                                    ),
+                                    new ExactFacilityRect(
+                                        topIsBiz ? "class_relax" : "class_business",
+                                        secX, botY1, secW, MathF.Max(10f, botY2 - botY1),
+                                        topIsBiz ? relLbl : bizLbl
+                                    ),
+                                    ..exactPlan.Facilities
+                                ];
+                                exactPlan = exactPlan with { Facilities = updatedFacs };
+                            }
+                        }
+                    }
                     // Infer exact physical seating layout from the real RegioJet seat numbering pattern:
                     // - 6-seat compartments (e.g. Vuz AM (54), AB (42), BK (48)): every seat ends in 1..6 (max digit <= 6)
                     // - 4-seat Business compartments: every seat ends in 1..4

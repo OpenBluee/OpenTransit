@@ -2001,7 +2001,7 @@ app.MapGet("/api/trip-info", async (
                     viewW = c.ExactPlan.ViewW,
                     viewH = c.ExactPlan.ViewH,
                     seats = c.ExactPlan.Seats.Select(s => new { num = s.Num, label = s.Label, x = s.X, y = s.Y, w = s.W, h = s.H, isFree = s.IsFree, facing = s.Facing }),
-                    facilities = c.ExactPlan.Facilities.Select(f => new { type = f.Type, x = f.X, y = f.Y, w = f.W, h = f.H }),
+                    facilities = c.ExactPlan.Facilities.Select(f => new { type = f.Type, x = f.X, y = f.Y, w = f.W, h = f.H, label = f.Label }),
                     dividers = c.ExactPlan.Dividers.Select(dv => new { x1 = dv.X1, y1 = dv.Y1, x2 = dv.X2, y2 = dv.Y2, dashed = dv.Dashed })
                 }
             })
@@ -3789,10 +3789,14 @@ public sealed class LiveDelayStore {
     }
 
     public IReadOnlyList<LiveDelayReport> GetEvents(string? date, long? tripId) {
+        PruneExpired();
+        DateTime now = DateTime.UtcNow;
         return _events
-            .Where(e => (date is null || string.Equals(e.Date, date, StringComparison.Ordinal))
+            .Where(e => now - e.UpdatedAtUtc <= GpsTtl
+                     && (date is null || string.Equals(e.Date, date, StringComparison.Ordinal))
                      && (tripId is null || e.TripId == tripId.Value))
             .OrderByDescending(e => e.UpdatedAtUtc)
+            .Select(e => e with { Latitude = null, Longitude = null })
             .ToList();
     }
 
@@ -3801,6 +3805,9 @@ public sealed class LiveDelayStore {
         foreach (KeyValuePair<(string Country, string Date, long TripId), LiveDelayReport> kv in _items) {
             TimeSpan ttl = string.Equals(kv.Value.Source, "gps", StringComparison.OrdinalIgnoreCase) ? GpsTtl : FeedTtl;
             if (now - kv.Value.UpdatedAtUtc > ttl) _items.TryRemove(kv.Key, out _);
+        }
+        while (_events.TryPeek(out LiveDelayReport? head) && now - head.UpdatedAtUtc > GpsTtl) {
+            _events.TryDequeue(out _);
         }
     }
 }

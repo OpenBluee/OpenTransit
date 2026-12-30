@@ -765,7 +765,7 @@ class TripTrackingService : Service() {
         lon: Double
     ) {
         if (payload.tripId < 0) return
-        if (!getPrefs().getBoolean("share_live_delays", true)) return
+        if (!getPrefs().getBoolean("share_live_delays", false)) return
         serviceScope.launch {
             val ok = api.postLiveDelay(
                 tripId = payload.tripId,

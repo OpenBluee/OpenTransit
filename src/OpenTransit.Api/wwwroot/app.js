@@ -3401,14 +3401,43 @@ function renderExactSvgFloorplan(car) {
     parts.push(`<rect x="${(svgW - 10).toFixed(1)}" y="${(svgH / 2 - 22).toFixed(1)}" width="8" height="44" rx="2" fill="#252932" stroke="#3f4554" stroke-width="1"/>`);
     // Main hull
     parts.push(`<rect x="${hullX}" y="${hullY}" width="${hullW}" height="${hullH}" rx="12" fill="#171a21" stroke="#475063" stroke-width="1.8"/>`);
-    // Top & bottom accent stripes
-    parts.push(`<line x1="${hullX + 36}" y1="${hullY + 2}" x2="${hullX + hullW - 36}" y2="${hullY + 2}" stroke="${escapeHtml(accent)}" stroke-width="2.2" stroke-opacity="0.75"/>`);
-    parts.push(`<line x1="${hullX + 36}" y1="${hullY + hullH - 2}" x2="${hullX + hullW - 36}" y2="${hullY + hullH - 2}" stroke="${escapeHtml(accent)}" stroke-width="2.2" stroke-opacity="0.75"/>`);
-
     const facilities = Array.isArray(plan.facilities) ? plan.facilities : [];
-    // Zones, WCs, racks, doors
+    const hasClassSections = facilities.some(f => f.type === 'class_business' || f.type === 'class_relax');
+    // Top & bottom accent stripes (replaced by per-section rails when coach has split classes)
+    if (!hasClassSections) {
+        parts.push(`<line x1="${hullX + 36}" y1="${hullY + 2}" x2="${hullX + hullW - 36}" y2="${hullY + 2}" stroke="${escapeHtml(accent)}" stroke-width="2.2" stroke-opacity="0.75"/>`);
+        parts.push(`<line x1="${hullX + 36}" y1="${hullY + hullH - 2}" x2="${hullX + hullW - 36}" y2="${hullY + hullH - 2}" stroke="${escapeHtml(accent)}" stroke-width="2.2" stroke-opacity="0.75"/>`);
+    }
+
+    // 1. Class section zones (e.g. Business vs Relax in combo coaches) drawn underneath everything
+    const sectionBadges = [];
     for (const f of facilities) {
-        if (f.type === 'table') continue;
+        if (f.type !== 'class_business' && f.type !== 'class_relax') continue;
+        const r = toHRect(f.x, f.y, f.w, f.h);
+        if (!r) continue;
+        const isBiz = f.type === 'class_business';
+        const secCol = isBiz ? '#fbbf24' : '#fb923c';
+        const secFill = isBiz ? 'rgba(251,191,36,0.06)' : 'rgba(251,146,60,0.06)';
+        const secBorder = isBiz ? 'rgba(251,191,36,0.38)' : 'rgba(251,146,60,0.38)';
+        parts.push(`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" rx="6" fill="${secFill}" stroke="${secBorder}" stroke-width="1.1"/>`);
+        parts.push(`<line x1="${(r.x + 6).toFixed(1)}" y1="${hullY + 2}" x2="${(r.x + r.w - 6).toFixed(1)}" y2="${hullY + 2}" stroke="${secCol}" stroke-width="2.6" stroke-opacity="0.9"/>`);
+        parts.push(`<line x1="${(r.x + 6).toFixed(1)}" y1="${hullY + hullH - 2}" x2="${(r.x + r.w - 6).toFixed(1)}" y2="${hullY + hullH - 2}" stroke="${secCol}" stroke-width="2.6" stroke-opacity="0.9"/>`);
+        if (f.label) {
+            const lbl = String(f.label);
+            const pillW = Math.max(54, lbl.length * 6.2 + 16);
+            const pillX = r.x + (r.w - pillW) / 2;
+            const pillY = hullY - 5.5;
+            sectionBadges.push(
+                `<rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW.toFixed(1)}" height="14" rx="7" fill="#11151d" stroke="${secCol}" stroke-width="1.1"/>` +
+                `<text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 9.8).toFixed(1)}" text-anchor="middle" fill="${secCol}" font-size="8.2" font-weight="800" letter-spacing="0.5">${escapeHtml(lbl)}</text>`
+            );
+        }
+    }
+
+    // 2. Zones, WCs, racks, doors + coolicons vector icons
+    const facilityIcons = [];
+    for (const f of facilities) {
+        if (f.type === 'table' || f.type === 'class_business' || f.type === 'class_relax') continue;
         if (f.type === 'door_step') {
             const isTop = (f.x + f.w / 2) < vw / 2;
             const wallY = isTop ? hullY : (hullY + hullH);
@@ -3419,17 +3448,20 @@ function renderExactSvgFloorplan(car) {
         }
         const r = toHRect(f.x, f.y, f.w, f.h);
         if (!r) continue;
-        let fill = '#1f242e', stroke = '#3e4656', dash = '', label = '';
-        if (f.type === 'quiet') { fill = 'rgba(250,204,21,0.12)'; stroke = 'rgba(250,204,21,0.45)'; }
-        else if (f.type === 'kids') { fill = 'rgba(251,146,60,0.14)'; stroke = 'rgba(251,146,60,0.5)'; }
-        else if (f.type === 'luggage_zone') { fill = '#1f242e'; stroke = '#3e4656'; dash = ' stroke-dasharray="4 3"'; }
-        else if (f.type === 'service') { fill = '#131d30'; stroke = '#2b3c59'; }
-        else if (f.type === 'wc') { fill = '#1e293b'; stroke = '#475569'; label = 'WC'; }
-        else if (f.type === 'rack') { fill = '#162724'; stroke = 'rgba(52,211,153,0.6)'; }
-        else if (f.type === 'wheelchair') { fill = 'rgba(56,189,248,0.12)'; stroke = 'rgba(56,189,248,0.5)'; }
+        let fill = '#1f242e', stroke = '#3e4656', dash = '', iconId = null, iconCol = '#94a3b8', iconOpacity = 0.92;
+        if (f.type === 'quiet') { fill = 'rgba(250,204,21,0.12)'; stroke = 'rgba(250,204,21,0.48)'; iconId = 'volume_off'; iconCol = '#facc15'; }
+        else if (f.type === 'kids') { fill = 'rgba(251,146,60,0.14)'; stroke = 'rgba(251,146,60,0.52)'; iconId = 'baby'; iconCol = '#fb923c'; }
+        else if (f.type === 'luggage_zone') { fill = '#1f242e'; stroke = '#3e4656'; dash = ' stroke-dasharray="4 3"'; iconId = 'briefcase'; iconCol = '#94a3b8'; iconOpacity = 0.65; }
+        else if (f.type === 'service') { fill = '#131d30'; stroke = '#2b3c59'; iconId = 'utensils'; iconCol = '#64748b'; iconOpacity = 0.75; }
+        else if (f.type === 'wc') { fill = '#1e293b'; stroke = '#475569'; iconId = 'toilet'; iconCol = '#94a3b8'; }
+        else if (f.type === 'rack') { fill = '#162724'; stroke = 'rgba(52,211,153,0.6)'; iconId = 'briefcase'; iconCol = '#34d399'; }
+        else if (f.type === 'wheelchair') { fill = 'rgba(56,189,248,0.12)'; stroke = 'rgba(56,189,248,0.5)'; iconId = 'wheelchair'; iconCol = '#38bdf8'; }
         parts.push(`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1"${dash}/>`);
-        if (label) {
-            parts.push(`<text x="${(r.x + r.w / 2).toFixed(1)}" y="${(r.y + r.h / 2 + 3.5).toFixed(1)}" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700">${label}</text>`);
+        if (iconId) {
+            const icSz = Math.max(13, Math.min(24, Math.min(r.w, r.h) * 0.42));
+            const ix = r.x + (r.w - icSz) / 2;
+            const iy = r.y + (r.h - icSz) / 2;
+            facilityIcons.push(`<use href="coolicons.svg#ci-${iconId}" x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" width="${icSz.toFixed(1)}" height="${icSz.toFixed(1)}" style="color:${iconCol};opacity:${iconOpacity}" pointer-events="none"/>`);
         }
     }
     // Tables on top of zone fills
@@ -3439,6 +3471,10 @@ function renderExactSvgFloorplan(car) {
         if (!r) continue;
         parts.push(`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" rx="3" fill="#4b3726" stroke="#8b6745" stroke-width="1"/>`);
     }
+    // Facility & zone icons rendered above zone fills / tables
+    for (const ic of facilityIcons) parts.push(ic);
+    // Class section badges rendered cleanly along top rail
+    for (const b of sectionBadges) parts.push(b);
     // Dividers / compartment walls
     const dividers = Array.isArray(plan.dividers) ? plan.dividers : [];
     for (const dv of dividers) {

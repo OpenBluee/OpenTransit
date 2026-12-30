@@ -579,7 +579,8 @@ class OpenTransitApi(
                                     x = fo.optDouble("x", 0.0).toFloat(),
                                     y = fo.optDouble("y", 0.0).toFloat(),
                                     w = fo.optDouble("w", 20.0).toFloat(),
-                                    h = fo.optDouble("h", 20.0).toFloat()
+                                    h = fo.optDouble("h", 20.0).toFloat(),
+                                    label = fo.optString("label", "").ifBlank { null }
                                 )
                             }.filter { it.type.isNotBlank() }
                         } else emptyList()

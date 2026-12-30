@@ -398,16 +398,22 @@ class AutoDetectService : Service() {
             lastMatchQueryMs = nowMs
             isMatching = true
             val bearing = if (loc.hasBearing()) loc.bearing.toDouble() else anchor.bearingTo(loc).let { if (it < 0) it + 360.0 else it.toDouble() }
+            val shareAllowed = getSharedPreferences("opentransit_prefs", Context.MODE_PRIVATE)
+                .getBoolean("share_live_delays", false)
             serviceScope.launch {
                 try {
-                    val onlineCandidates = api.matchTrip(
-                        currentLat = loc.latitude,
-                        currentLon = loc.longitude,
-                        boardingLat = anchor.latitude,
-                        boardingLon = anchor.longitude,
-                        speedMps = speed.toDouble(),
-                        bearingDeg = bearing
-                    )
+                    val onlineCandidates = if (shareAllowed) {
+                        api.matchTrip(
+                            currentLat = loc.latitude,
+                            currentLon = loc.longitude,
+                            boardingLat = anchor.latitude,
+                            boardingLon = anchor.longitude,
+                            speedMps = speed.toDouble(),
+                            bearingDeg = bearing
+                        )
+                    } else {
+                        emptyList()
+                    }
                     val candidates = if (onlineCandidates.isNotEmpty()) {
                         onlineCandidates
                     } else if (OfflineTimetableEngine.isDownloaded(this@AutoDetectService)) {
