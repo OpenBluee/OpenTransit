@@ -1,0 +1,236 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="eu.openblue.transit.admin"
+4    android:versionCode="1"
+5    android:versionName="1.0.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="24"
+9        android:targetSdkVersion="35" />
+10
+11    <uses-permission android:name="android.permission.INTERNET" />
+11-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:4:5-67
+11-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:4:22-64
+12    <uses-permission android:name="android.permission.USE_BIOMETRIC" /> <!-- suppress DeprecatedClassUsageInspection -->
+12-->[androidx.biometric:biometric:1.1.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/c879509c8e2846cb5ac365db7939a230/transformed/biometric-1.1.0/AndroidManifest.xml:24:5-72
+12-->[androidx.biometric:biometric:1.1.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/c879509c8e2846cb5ac365db7939a230/transformed/biometric-1.1.0/AndroidManifest.xml:24:22-69
+13    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+13-->[androidx.biometric:biometric:1.1.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/c879509c8e2846cb5ac365db7939a230/transformed/biometric-1.1.0/AndroidManifest.xml:27:5-74
+13-->[androidx.biometric:biometric:1.1.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/c879509c8e2846cb5ac365db7939a230/transformed/biometric-1.1.0/AndroidManifest.xml:27:22-71
+14
+15    <permission
+15-->[androidx.core:core:1.18.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/23a2213dd5c31fce1d761dd9207f634b/transformed/core-1.18.0/AndroidManifest.xml:22:5-24:47
+16        android:name="eu.openblue.transit.admin.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+16-->[androidx.core:core:1.18.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/23a2213dd5c31fce1d761dd9207f634b/transformed/core-1.18.0/AndroidManifest.xml:23:9-81
+17        android:protectionLevel="signature" />
+17-->[androidx.core:core:1.18.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/23a2213dd5c31fce1d761dd9207f634b/transformed/core-1.18.0/AndroidManifest.xml:24:9-44
+18
+19    <uses-permission android:name="eu.openblue.transit.admin.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+19-->[androidx.core:core:1.18.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/23a2213dd5c31fce1d761dd9207f634b/transformed/core-1.18.0/AndroidManifest.xml:26:5-97
+19-->[androidx.core:core:1.18.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/23a2213dd5c31fce1d761dd9207f634b/transformed/core-1.18.0/AndroidManifest.xml:26:22-94
+20
+21    <application
+21-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:6:5-22:19
+22        android:allowBackup="false"
+22-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:7:9-36
+23        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+23-->[androidx.core:core:1.18.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/23a2213dd5c31fce1d761dd9207f634b/transformed/core-1.18.0/AndroidManifest.xml:28:18-86
+24        android:extractNativeLibs="false"
+25        android:icon="@drawable/ic_admin_launcher"
+25-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:8:9-51
+26        android:label="@string/app_name"
+26-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:10:9-41
+27        android:roundIcon="@drawable/ic_admin_launcher"
+27-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:9:9-56
+28        android:supportsRtl="true"
+28-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:11:9-35
+29        android:theme="@style/Theme.OpenTransitAdmin" >
+29-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:12:9-54
+30        <activity
+30-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:13:9-21:20
+31            android:name="eu.openblue.transit.admin.AdminMainActivity"
+31-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:14:13-46
+32            android:exported="true"
+32-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:15:13-36
+33            android:launchMode="singleTop" >
+33-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:16:13-43
+34            <intent-filter>
+34-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:17:13-20:29
+35                <action android:name="android.intent.action.MAIN" />
+35-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:18:17-69
+35-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:18:25-66
+36
+37                <category android:name="android.intent.category.LAUNCHER" />
+37-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:19:17-77
+37-->/home/itsteddy/Documents/03_Projects/OpenTransit/android/admin/src/main/AndroidManifest.xml:19:27-74
+38            </intent-filter>
+39        </activity>
+40
+41        <service
+41-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:24:9-32:19
+42            android:name="androidx.credentials.playservices.CredentialProviderMetadataHolder"
+42-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:25:13-94
+43            android:enabled="true"
+43-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:26:13-35
+44            android:exported="false" >
+44-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:27:13-37
+45            <meta-data
+45-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:29:13-31:104
+46                android:name="androidx.credentials.CREDENTIAL_PROVIDER_KEY"
+46-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:30:17-76
+47                android:value="androidx.credentials.playservices.CredentialProviderPlayServicesImpl" />
+47-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:31:17-101
+48        </service>
+49
+50        <activity
+50-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:34:9-41:20
+51            android:name="androidx.credentials.playservices.HiddenActivity"
+51-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:35:13-76
+52            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+52-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:36:13-87
+53            android:enabled="true"
+53-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:37:13-35
+54            android:exported="false"
+54-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:38:13-37
+55            android:fitsSystemWindows="true"
+55-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:39:13-45
+56            android:theme="@style/Theme.Hidden" >
+56-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:40:13-48
+57        </activity>
+58        <activity
+58-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:42:9-49:20
+59            android:name="androidx.credentials.playservices.IdentityCredentialApiHiddenActivity"
+59-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:43:13-97
+60            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+60-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:44:13-87
+61            android:enabled="true"
+61-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:45:13-35
+62            android:exported="false"
+62-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:46:13-37
+63            android:fitsSystemWindows="true"
+63-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:47:13-45
+64            android:theme="@style/Theme.Hidden" >
+64-->[androidx.credentials:credentials-play-services-auth:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/cca8be552499d141b9ab5f9c1098c2c3/transformed/credentials-play-services-auth-1.5.0/AndroidManifest.xml:48:13-48
+65        </activity>
+66        <activity
+66-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:23:9-27:75
+67            android:name="com.google.android.gms.auth.api.signin.internal.SignInHubActivity"
+67-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:24:13-93
+68            android:excludeFromRecents="true"
+68-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:25:13-46
+69            android:exported="false"
+69-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:26:13-37
+70            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+70-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:27:13-72
+71        <!--
+72            Service handling Google Sign-In user revocation. For apps that do not integrate with
+73            Google Sign-In, this service will never be started.
+74        -->
+75        <service
+75-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:33:9-37:51
+76            android:name="com.google.android.gms.auth.api.signin.RevocationBoundService"
+76-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:34:13-89
+77            android:exported="true"
+77-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:35:13-36
+78            android:permission="com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION"
+78-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:36:13-107
+79            android:visibleToInstantApps="true" />
+79-->[com.google.android.gms:play-services-auth:21.1.1] /home/itsteddy/.gradle/caches/9.1.0/transforms/7bb94679d71e49048f9a8d8b1c27686e/transformed/play-services-auth-21.1.1/AndroidManifest.xml:37:13-48
+80
+81        <activity
+81-->[com.google.android.gms:play-services-base:18.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/49a62bfb6de95f0c4731dd0ee55f7433/transformed/play-services-base-18.5.0/AndroidManifest.xml:5:9-173
+82            android:name="com.google.android.gms.common.api.GoogleApiActivity"
+82-->[com.google.android.gms:play-services-base:18.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/49a62bfb6de95f0c4731dd0ee55f7433/transformed/play-services-base-18.5.0/AndroidManifest.xml:5:19-85
+83            android:exported="false"
+83-->[com.google.android.gms:play-services-base:18.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/49a62bfb6de95f0c4731dd0ee55f7433/transformed/play-services-base-18.5.0/AndroidManifest.xml:5:146-170
+84            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+84-->[com.google.android.gms:play-services-base:18.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/49a62bfb6de95f0c4731dd0ee55f7433/transformed/play-services-base-18.5.0/AndroidManifest.xml:5:86-145
+85
+86        <meta-data
+86-->[com.google.android.gms:play-services-basement:18.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/fe4d9ba79527a4130e48e0f2d5b8284e/transformed/play-services-basement-18.4.0/AndroidManifest.xml:6:9-122
+87            android:name="com.google.android.gms.version"
+87-->[com.google.android.gms:play-services-basement:18.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/fe4d9ba79527a4130e48e0f2d5b8284e/transformed/play-services-basement-18.4.0/AndroidManifest.xml:6:20-65
+88            android:value="@integer/google_play_services_version" />
+88-->[com.google.android.gms:play-services-basement:18.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/fe4d9ba79527a4130e48e0f2d5b8284e/transformed/play-services-basement-18.4.0/AndroidManifest.xml:6:66-119
+89
+90        <uses-library
+90-->[androidx.window:window:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/d6c7d28ed5fdc326b9eb204e9957205c/transformed/window-1.5.0/AndroidManifest.xml:23:9-25:40
+91            android:name="androidx.window.extensions"
+91-->[androidx.window:window:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/d6c7d28ed5fdc326b9eb204e9957205c/transformed/window-1.5.0/AndroidManifest.xml:24:13-54
+92            android:required="false" />
+92-->[androidx.window:window:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/d6c7d28ed5fdc326b9eb204e9957205c/transformed/window-1.5.0/AndroidManifest.xml:25:13-37
+93        <uses-library
+93-->[androidx.window:window:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/d6c7d28ed5fdc326b9eb204e9957205c/transformed/window-1.5.0/AndroidManifest.xml:26:9-28:40
+94            android:name="androidx.window.sidecar"
+94-->[androidx.window:window:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/d6c7d28ed5fdc326b9eb204e9957205c/transformed/window-1.5.0/AndroidManifest.xml:27:13-51
+95            android:required="false" />
+95-->[androidx.window:window:1.5.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/d6c7d28ed5fdc326b9eb204e9957205c/transformed/window-1.5.0/AndroidManifest.xml:28:13-37
+96
+97        <provider
+97-->[androidx.emoji2:emoji2:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/6d5cd7ca99be128bf1532542cc2b12f2/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
+98            android:name="androidx.startup.InitializationProvider"
+98-->[androidx.emoji2:emoji2:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/6d5cd7ca99be128bf1532542cc2b12f2/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
+99            android:authorities="eu.openblue.transit.admin.androidx-startup"
+99-->[androidx.emoji2:emoji2:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/6d5cd7ca99be128bf1532542cc2b12f2/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
+100            android:exported="false" >
+100-->[androidx.emoji2:emoji2:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/6d5cd7ca99be128bf1532542cc2b12f2/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
+101            <meta-data
+101-->[androidx.emoji2:emoji2:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/6d5cd7ca99be128bf1532542cc2b12f2/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
+102                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+102-->[androidx.emoji2:emoji2:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/6d5cd7ca99be128bf1532542cc2b12f2/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
+103                android:value="androidx.startup" />
+103-->[androidx.emoji2:emoji2:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/6d5cd7ca99be128bf1532542cc2b12f2/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
+104            <meta-data
+104-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/8c1030c1b210eb3f416c71521803ef4c/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:29:13-31:52
+105                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+105-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/8c1030c1b210eb3f416c71521803ef4c/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:30:17-78
+106                android:value="androidx.startup" />
+106-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/8c1030c1b210eb3f416c71521803ef4c/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:31:17-49
+107            <meta-data
+107-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+108                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+108-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+109                android:value="androidx.startup" />
+109-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+110        </provider>
+111
+112        <receiver
+112-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+113            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+113-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+114            android:directBootAware="false"
+114-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+115            android:enabled="true"
+115-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+116            android:exported="true"
+116-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+117            android:permission="android.permission.DUMP" >
+117-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
+118            <intent-filter>
+118-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+119                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+119-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+119-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
+120            </intent-filter>
+121            <intent-filter>
+121-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+122                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+122-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+122-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+123            </intent-filter>
+124            <intent-filter>
+124-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+125                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+125-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+125-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+126            </intent-filter>
+127            <intent-filter>
+127-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+128                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+128-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+128-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/itsteddy/.gradle/caches/9.1.0/transforms/20b5f2fafa806d0c8c6d15ecd94c8149/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+129            </intent-filter>
+130        </receiver>
+131    </application>
+132
+133</manifest>

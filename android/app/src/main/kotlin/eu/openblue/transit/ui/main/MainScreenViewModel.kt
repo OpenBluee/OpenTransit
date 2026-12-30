@@ -127,6 +127,7 @@ data class MainUiState(
     val shareLiveDelays: Boolean = false,
     val contributeRouteShapes: Boolean = false,
     val mappedSegmentsCount: Int = 0,
+    val shareAnonStats: Boolean = false,
     val compensateExitTime: Boolean = true,
     val offlineEnabled: Boolean = false,
     val offlineInfo: OfflineLocalInfo = OfflineLocalInfo(false),
@@ -168,6 +169,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             shareLiveDelays = prefs.getBoolean("share_live_delays", false),
             contributeRouteShapes = prefs.getBoolean("contribute_route_shapes", false),
             mappedSegmentsCount = prefs.getInt("mapped_segments_count", 0),
+            shareAnonStats = prefs.getBoolean("share_anon_stats", false),
             compensateExitTime = prefs.getBoolean("compensate_exit_time", true),
             offlineEnabled = prefs.getBoolean("offline_enabled", false) && OfflineTimetableEngine.isDownloaded(application),
             offlineInfo = OfflineTimetableEngine.getLocalInfo(application),
@@ -187,6 +189,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
         api.countryCode = _uiState.value.selectedCountry
         ActiveCountryState.code = _uiState.value.selectedCountry
         loadHealth()
+        maybeSendAnonymousDailyPing()
         checkForAppUpdate()
     }
 
@@ -302,6 +305,49 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     fun refreshMappedSegmentsCount() {
         val count = prefs.getInt("mapped_segments_count", 0)
         _uiState.update { it.copy(mappedSegmentsCount = count) }
+    }
+
+    fun setShareAnonStats(enabled: Boolean) {
+        prefs.edit().putBoolean("share_anon_stats", enabled).apply()
+        _uiState.update { it.copy(shareAnonStats = enabled) }
+        if (enabled) maybeSendAnonymousDailyPing()
+    }
+
+    private fun maybeSendAnonymousDailyPing() {
+        if (!prefs.getBoolean("share_anon_stats", false)) return
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        val dayKey = java.lang.String.format(
+            java.util.Locale.US, "%04d-%02d-%02d",
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+        if (prefs.getString("last_anon_ping_day", "") == dayKey) return
+
+        val weekKey = java.lang.String.format(
+            java.util.Locale.US, "%04d-W%02d",
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.WEEK_OF_YEAR)
+        )
+        val monthKey = dayKey.take(7)
+        val seed = prefs.getString("anon_ping_seed", null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("anon_ping_seed", it).apply()
+        }
+        fun sha16(input: String): String {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            return md.digest(input.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
+        }
+        val dayHash = sha16("$seed:d:$dayKey")
+        val weekHash = sha16("$seed:w:$weekKey")
+        val monthHash = sha16("$seed:m:$monthKey")
+        val ver = eu.openblue.transit.BuildConfig.VERSION_NAME
+        val cc = _uiState.value.selectedCountry
+        viewModelScope.launch {
+            val ok = api.postAnonymousDailyPing(dayHash, weekHash, monthHash, ver, cc)
+            if (ok) {
+                prefs.edit().putString("last_anon_ping_day", dayKey).apply()
+            }
+        }
     }
 
     fun setCompensateExitTime(enabled: Boolean) {

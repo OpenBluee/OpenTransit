@@ -212,6 +212,7 @@
       <ul>
         <li><strong>Hlášení cestujících a komunitní veřejná WC:</strong> obsah hlášení (např. obsazenost, zpoždění, mimořádnost, revizor, volitelná poznámka) nebo přidaného/hodnoceného veřejného WC se uloží na server OpenTransit. Pro ochranu proti duplicitnímu hlasování používá aplikace náhodný anonymní identifikátor vygenerovaný na zařízení pro danou instalaci (nikoli trvalé hardwarové <code>ANDROID_ID</code>), který server před uložením jednosměrně zahashuje (SHA-256). Hlášení ze spojů automaticky expirují.</li>
         <li><strong>Sdílení naplánované cesty:</strong> pokud v plánovači cesty kliknete na sdílení, vybrané úseky cesty se uloží na server pod náhodným odkazem, aby je bylo možné otevřít na jiném zařízení.</li>
+        <li><strong>Anonymní denní statistika (volitelné — opt-in, ve výchozím stavu vypnuto):</strong> pokud v nastavení aplikace zapnete volbu <em>Anonymní denní statistika</em>, aplikace odešle nejvýše 1× denně rotující anonymní hash (měnící se každý den/týden/měsíc), verzi aplikace a zvolenou zemi. Slouží výhradně k orientačnímu počtu aktivních instalací bez jakéhokoli sledování polohy či identity.</li>
         <li>Do poznámek ani názvů nevkládejte osobní údaje (své ani cizí).</li>
         <li><strong>Právní základ:</strong> oprávněný zájem na poskytování funkce, kterou uživatel aktivně vyvolal (čl. 6 odst. 1 písm. f) GDPR).</li>
       </ul>
@@ -283,6 +284,7 @@
       <ul>
         <li><strong>Passenger reports &amp; community public toilets:</strong> submitted trip reports (e.g., crowding, delay, disruption, ticket inspector, optional note) or community-added/voted public toilets are stored on the OpenTransit server. To prevent duplicate votes, the app sends a random per-install anonymous UUID (never a hardware <code>ANDROID_ID</code>), which the server hashes with SHA-256 before storing. Trip reports expire automatically.</li>
         <li><strong>Shared planned trips:</strong> when you choose to share a planned trip, the selected legs are stored on the server under a random link so it can be opened on another device.</li>
+        <li><strong>Anonymous daily stats (optional opt-in, OFF by default):</strong> if you enable <em>Anonymous daily stats</em> in Settings, the app sends at most once per day a rotating anonymous hash (changing daily/weekly/monthly), the app version, and selected country. Used solely to estimate active installations without tracking location or identity.</li>
         <li>Please do not include personal data (yours or others') in notes or trip titles.</li>
         <li><strong>Legal basis:</strong> legitimate interest in providing the feature requested by the user (Art. 6(1)(f) GDPR).</li>
       </ul>

@@ -63,6 +63,8 @@ public sealed class RealtimeFeedService(
     public int LastIeMatched    { get; private set; }
     public DateTime? LastPollUtc { get; private set; }
 
+    public Task TriggerPollNowAsync(CancellationToken ct) => PollAllFeedsAsync(ct);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
         // Yield startup so Kestrel binds immediately
         await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);

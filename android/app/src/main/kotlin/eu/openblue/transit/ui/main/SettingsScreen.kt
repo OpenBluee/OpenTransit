@@ -365,6 +365,14 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(color = WebColors.Border)
                 SettingsToggleRow(
+                    icon = CoolIcons.CircleInfo,
+                    title = tr("Anonymní denní statistika", "Anonymous daily stats"),
+                    subtitle = tr("1× denně odešle jen verzi aplikace, zemi a rotující hash (bez ID zařízení či polohy)", "Sends app version, country, and a rotating daily hash once per day (no device ID or location)"),
+                    checked = state.shareAnonStats,
+                    onCheckedChange = vm::setShareAnonStats
+                )
+                HorizontalDivider(color = WebColors.Border)
+                SettingsToggleRow(
                     icon = CoolIcons.Gauge,
                     title = tr("Kompenzace výjezdu z geofencu", "Geofence exit compensation"),
                     subtitle = tr("Odečte čas výjezdu z 85m zóny zastávky pro přesnější odpočet", "Subtracts 85m stop-zone exit time for an accurate countdown"),

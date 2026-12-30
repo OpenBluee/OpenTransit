@@ -71,6 +71,32 @@ public sealed class CrowdsourcedShapeStore {
         }
     }
 
+    public List<object> GetAllForAdmin() {
+        lock (_lock) {
+            return _shapes.Values
+                .OrderByDescending(s => s.Samples)
+                .ThenBy(s => s.Key, StringComparer.Ordinal)
+                .Select(s => (object)new {
+                    key = s.Key,
+                    mode = s.Mode,
+                    mapMatched = s.MapMatched,
+                    samples = s.Samples,
+                    pointCount = s.Points.Count
+                })
+                .ToList();
+        }
+    }
+
+    public bool DeleteAdmin(string key) {
+        lock (_lock) {
+            if (_shapes.Remove(key)) {
+                SaveUnsafe();
+                return true;
+            }
+            return false;
+        }
+    }
+
     public List<RouteShapeSegmentDto> BuildSegmentShapes(
         string country,
         int routeType,

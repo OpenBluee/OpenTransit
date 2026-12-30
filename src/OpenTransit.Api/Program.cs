@@ -46,6 +46,8 @@ builder.Services.AddSingleton(new TripReportStore(cacheDirPath));
 builder.Services.AddSingleton(new CommunityToiletStore(cacheDirPath));
 builder.Services.AddSingleton(new LiveShareStore(cacheDirPath));
 builder.Services.AddSingleton(new CrowdsourcedShapeStore(cacheDirPath));
+builder.Services.AddSingleton(new AdminAuthService(cacheDirPath));
+builder.Services.AddSingleton(new AdminMetricsStore(cacheDirPath));
 
 WebApplication app = builder.Build();
 
@@ -53,6 +55,14 @@ if (app.Environment.IsDevelopment()) {
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
+
+app.Use(async (httpCtx, next) => {
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    await next();
+    sw.Stop();
+    var metrics = httpCtx.RequestServices.GetRequiredService<AdminMetricsStore>();
+    metrics.RecordRequest(httpCtx.Request.Path.Value ?? "", httpCtx.Response.StatusCode, sw.Elapsed.TotalMilliseconds);
+});
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -1711,6 +1721,217 @@ app.MapGet("/privacy", (IWebHostEnvironment env) => {
     string path = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "privacy.html");
     if (!File.Exists(path)) return Results.NotFound("Privacy policy not found.");
     return Results.File(path, "text/html; charset=utf-8");
+});
+
+app.MapGet("/admin", (IWebHostEnvironment env) => {
+    string path = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "admin.html");
+    if (!File.Exists(path)) return Results.NotFound("Admin dashboard not found.");
+    return Results.File(path, "text/html; charset=utf-8");
+});
+
+app.MapPost("/api/telemetry/ping", async (HttpRequest req, AdminMetricsStore metrics, CancellationToken ct) => {
+    try {
+        using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+        var root = doc.RootElement;
+        string dayHash = root.TryGetProperty("dayHash", out var dh) ? (dh.GetString() ?? "") : "";
+        string? weekHash = root.TryGetProperty("weekHash", out var wh) ? wh.GetString() : null;
+        string? monthHash = root.TryGetProperty("monthHash", out var mh) ? mh.GetString() : null;
+        string platform = root.TryGetProperty("platform", out var pf) ? (pf.GetString() ?? "android") : "android";
+        string appVersion = root.TryGetProperty("appVersion", out var av) ? (av.GetString() ?? "unknown") : "unknown";
+        string country = root.TryGetProperty("country", out var co) ? (co.GetString() ?? "cz") : "cz";
+        metrics.RecordAnonymousPing(dayHash, weekHash, monthHash, platform, appVersion, country);
+        return Results.Ok(new { ok = true });
+    } catch {
+        return Results.BadRequest(new { ok = false });
+    }
+});
+
+// ── Admin Auth & Management API (Google OAuth + Allowlist) ─────────────────────
+app.MapGet("/api/admin/auth-config", (AdminAuthService auth) => Results.Ok(new {
+    googleConfigured = auth.IsGoogleConfigured,
+    googleClientId = auth.PrimaryGoogleClientId
+}));
+
+app.MapPost("/api/admin/auth/google", async (HttpRequest req, HttpResponse resp, AdminAuthService auth, CancellationToken ct) => {
+    using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+    string idToken = doc.RootElement.TryGetProperty("idToken", out var tEl) ? (tEl.GetString() ?? "") : "";
+    var res = await auth.VerifyGoogleIdTokenAsync(idToken, ct);
+    if (!res.Ok || res.Session is null || res.Token is null) {
+        return Results.Json(new { ok = false, error = res.Error ?? "Unauthorized" }, statusCode: res.StatusCode);
+    }
+    resp.Cookies.Append(AdminAuthService.CookieName, res.Token, new CookieOptions {
+        HttpOnly = true,
+        Secure = req.IsHttps || string.Equals(req.Headers["X-Forwarded-Proto"].FirstOrDefault(), "https", StringComparison.OrdinalIgnoreCase),
+        SameSite = SameSiteMode.Strict,
+        Expires = res.Session.ExpiresAtUtc,
+        Path = "/"
+    });
+    return Results.Ok(new {
+        ok = true,
+        token = res.Token,
+        email = res.Session.Email,
+        name = res.Session.Name,
+        picture = res.Session.Picture,
+        expiresAtUtc = res.Session.ExpiresAtUtc
+    });
+});
+
+app.MapPost("/api/admin/auth/logout", (HttpResponse resp) => {
+    resp.Cookies.Delete(AdminAuthService.CookieName, new CookieOptions { Path = "/" });
+    return Results.Ok(new { ok = true });
+});
+
+app.MapGet("/api/admin/me", (HttpRequest req, AdminAuthService auth) => {
+    var session = auth.TryAuthenticateRequest(req);
+    if (session is null) return Results.Unauthorized();
+    return Results.Ok(new {
+        authenticated = true,
+        email = session.Email,
+        name = session.Name,
+        picture = session.Picture,
+        expiresAtUtc = session.ExpiresAtUtc
+    });
+});
+
+app.MapGet("/api/admin/overview", (
+    HttpRequest              req,
+    AdminAuthService         auth,
+    AdminMetricsStore        metrics,
+    TimetableContext         ctx,
+    RealtimeFeedService      rtSvc,
+    LiveDelayStore           liveDelays,
+    DisruptionService        disruptionsSvc,
+    CommunityToiletStore     toilets,
+    TripReportStore          reports,
+    CrowdsourcedShapeStore   shapes
+) => {
+    var session = auth.TryAuthenticateRequest(req);
+    if (session is null) return Results.Unauthorized();
+
+    var proc = System.Diagnostics.Process.GetCurrentProcess();
+    var shapeStats = shapes.GetStats();
+    return Results.Ok(new {
+        admin = new { email = session.Email, name = session.Name, picture = session.Picture },
+        metrics = metrics.BuildSummary(),
+        server = new {
+            startedAtUtc = metrics.StartedAtUtc,
+            uptimeSeconds = (long)(DateTime.UtcNow - metrics.StartedAtUtc).TotalSeconds,
+            memoryMb = Math.Round(proc.WorkingSet64 / (1024.0 * 1024.0), 1),
+            gcHeapMb = Math.Round(GC.GetTotalMemory(false) / (1024.0 * 1024.0), 1),
+            baseDate = new DateTime(ctx.Header.BaseDateUtcTicks, DateTimeKind.Utc).ToString("yyyy-MM-dd"),
+            stops = ctx.Header.StopCount,
+            trips = ctx.Header.TripCount,
+            connections = ctx.Header.ConnectionCount,
+            lastFeedPollUtc = rtSvc.LastPollUtc,
+            feeds = new {
+                activeTotal = liveDelays.ActiveCount,
+                czptt = rtSvc.LastCzpttMatched,
+                pid = rtSvc.LastPidMatched,
+                jdf = rtSvc.LastJdfMatched,
+                idzk = rtSvc.LastIdzkMatched,
+                idsJmk = rtSvc.LastIdsJmkMatched,
+                duk = rtSvc.LastDukMatched,
+                nl = rtSvc.LastNlMatched,
+                sk = rtSvc.LastSkMatched,
+                ch = rtSvc.LastChMatched,
+                ie = rtSvc.LastIeMatched,
+                disruptions = disruptionsSvc.ActiveCount
+            }
+        },
+        community = new {
+            toiletsCount = toilets.Count,
+            reportsCount = reports.ActiveCount,
+            shapesTotal = shapeStats.TotalSegments,
+            shapesRoadMatched = shapeStats.RoadMatchedSegments,
+            shapesRail = shapeStats.RailSegments,
+            liveDelaysCount = liveDelays.ActiveCount
+        }
+    });
+});
+
+app.MapPost("/api/admin/feeds/reload", async (
+    HttpRequest         req,
+    AdminAuthService    auth,
+    RealtimeFeedService rtSvc,
+    CancellationToken   ct
+) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    await rtSvc.TriggerPollNowAsync(ct);
+    return Results.Ok(new { ok = true, lastPollUtc = rtSvc.LastPollUtc });
+});
+
+app.MapGet("/api/admin/community/toilets", (HttpRequest req, AdminAuthService auth, CommunityToiletStore toilets) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    return Results.Ok(toilets.GetAllForAdmin());
+});
+
+app.MapPost("/api/admin/community/toilets", async (HttpRequest req, AdminAuthService auth, CommunityToiletStore toilets, CancellationToken ct) => {
+    var session = auth.TryAuthenticateRequest(req);
+    if (session is null) return Results.Unauthorized();
+    using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+    var root = doc.RootElement;
+    double lat = root.TryGetProperty("lat", out var la) ? la.GetDouble() : 0;
+    double lon = root.TryGetProperty("lon", out var lo) ? lo.GetDouble() : 0;
+    if (lat == 0 && lon == 0) return Results.BadRequest(new { error = "lat and lon required" });
+    string name = root.TryGetProperty("name", out var nEl) ? (nEl.GetString() ?? "Veřejné WC") : "Veřejné WC";
+    string? fee = root.TryGetProperty("fee", out var fEl) ? fEl.GetString() : null;
+    string? charge = root.TryGetProperty("charge", out var cEl) ? cEl.GetString() : null;
+    string? wc = root.TryGetProperty("wheelchair", out var wEl) ? wEl.GetString() : null;
+    string? hours = root.TryGetProperty("openingHours", out var hEl) ? hEl.GetString() : null;
+    bool changing = root.TryGetProperty("changingTable", out var chEl) && chEl.ValueKind == System.Text.Json.JsonValueKind.True;
+    string? note = root.TryGetProperty("note", out var noEl) ? noEl.GetString() : null;
+    var item = toilets.Add(name, lat, lon, fee, charge, wc, hours, changing, note, "admin:" + session.Email);
+    return Results.Ok(new { ok = true, item });
+});
+
+app.MapPut("/api/admin/community/toilets/{id}", async (string id, HttpRequest req, AdminAuthService auth, CommunityToiletStore toilets, CancellationToken ct) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+    var root = doc.RootElement;
+    string? name = root.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
+    string? fee = root.TryGetProperty("fee", out var fEl) ? fEl.GetString() : null;
+    string? charge = root.TryGetProperty("charge", out var cEl) ? cEl.GetString() : null;
+    string? wc = root.TryGetProperty("wheelchair", out var wEl) ? wEl.GetString() : null;
+    string? hours = root.TryGetProperty("openingHours", out var hEl) ? hEl.GetString() : null;
+    bool? changing = root.TryGetProperty("changingTable", out var chEl) && (chEl.ValueKind == System.Text.Json.JsonValueKind.True || chEl.ValueKind == System.Text.Json.JsonValueKind.False) ? chEl.GetBoolean() : null;
+    string? note = root.TryGetProperty("note", out var noEl) ? noEl.GetString() : null;
+    bool ok = toilets.UpdateAdmin(id, name, fee, charge, wc, hours, changing, note);
+    return ok ? Results.Ok(new { ok = true }) : Results.NotFound();
+});
+
+app.MapDelete("/api/admin/community/toilets/{id}", (string id, HttpRequest req, AdminAuthService auth, CommunityToiletStore toilets) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    return toilets.DeleteAdmin(id) ? Results.Ok(new { ok = true }) : Results.NotFound();
+});
+
+app.MapGet("/api/admin/community/reports", (HttpRequest req, AdminAuthService auth, TripReportStore reports) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    return Results.Ok(reports.GetAllForAdmin());
+});
+
+app.MapDelete("/api/admin/community/reports/{id}", (string id, HttpRequest req, AdminAuthService auth, TripReportStore reports) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    return reports.DeleteAdmin(id) ? Results.Ok(new { ok = true }) : Results.NotFound();
+});
+
+app.MapGet("/api/admin/community/shapes", (HttpRequest req, AdminAuthService auth, CrowdsourcedShapeStore shapes) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    return Results.Ok(shapes.GetAllForAdmin());
+});
+
+app.MapDelete("/api/admin/community/shapes", (string key, HttpRequest req, AdminAuthService auth, CrowdsourcedShapeStore shapes) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    return shapes.DeleteAdmin(key) ? Results.Ok(new { ok = true }) : Results.NotFound();
+});
+
+app.MapGet("/api/admin/live-delays", (HttpRequest req, AdminAuthService auth, LiveDelayStore liveDelays) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    return Results.Ok(liveDelays.GetActive(null, null).Where(d => string.Equals(d.Source, "gps", StringComparison.OrdinalIgnoreCase)).Take(200).ToList());
+});
+
+app.MapDelete("/api/admin/live-delays", (string country, string date, long tripId, HttpRequest req, AdminAuthService auth, LiveDelayStore liveDelays) => {
+    if (auth.TryAuthenticateRequest(req) is null) return Results.Unauthorized();
+    return liveDelays.Remove(country, date, tripId) ? Results.Ok(new { ok = true }) : Results.NotFound();
 });
 
 app.MapGet("/terms", (IWebHostEnvironment env) => {
@@ -3848,6 +4069,11 @@ public sealed class LiveDelayStore {
             .OrderByDescending(e => e.UpdatedAtUtc)
             .Select(e => e with { Latitude = null, Longitude = null })
             .ToList();
+    }
+
+    public bool Remove(string country, string date, long tripId) {
+        string cc = string.IsNullOrWhiteSpace(country) ? "cz" : country.Trim().ToLowerInvariant();
+        return _items.TryRemove((cc, date, tripId), out _);
     }
 
     void PruneExpired() {

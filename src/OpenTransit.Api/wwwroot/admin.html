@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenTransit Admin</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#0044ff" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0b0c10;
+      --s1: #13151c;
+      --s2: #1b1e28;
+      --s3: #242836;
+      --border: #272c3a;
+      --text: #f3f5fa;
+      --text2: #a5aec2;
+      --text3: #6e778c;
+      --blue: #0066ff;
+      --sky: #38bdf8;
+      --green: #22c55e;
+      --orange: #fb923c;
+      --red: #ef4444;
+      --yellow: #facc15;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+    }
+    .brand-bar { height: 3px; background: linear-gradient(90deg, #0044ff 0%, #008cff 65%, #ff5514 100%); }
+    .hidden { display: none !important; }
+
+    /* Auth Gate */
+    .auth-wrap {
+      min-height: calc(100vh - 3px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--s1);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px 28px;
+      text-align: center;
+    }
+    .auth-card img { width: 42px; height: 42px; margin-bottom: 12px; }
+    .auth-card h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 6px; }
+    .auth-card p { font-size: 13.5px; color: var(--text2); margin-bottom: 22px; line-height: 1.5; }
+    .gsi-slot { display: flex; justify-content: center; min-height: 44px; margin-bottom: 14px; }
+    .auth-err {
+      background: rgba(239,68,68,0.12);
+      border: 1px solid rgba(239,68,68,0.4);
+      color: #fca5a5;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      margin-top: 10px;
+      text-align: left;
+    }
+    .auth-hint {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--text3);
+      line-height: 1.5;
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(11, 12, 16, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 15.5px; }
+    .brand img { width: 24px; height: 24px; }
+    .badge-admin {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(0, 102, 255, 0.18);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--sky);
+    }
+    .user-box { display: flex; align-items: center; gap: 10px; }
+    .user-avatar { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); object-fit: cover; }
+    .user-email { font-size: 12.5px; color: var(--text2); }
+    .btn {
+      background: var(--s2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 650;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: var(--s3); border-color: #3a4256; }
+    .btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .btn-primary:hover { background: #1a75ff; }
+    .btn-danger { background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+    .btn-danger:hover { background: rgba(239,68,68,0.24); }
+    .btn-sm { padding: 4px 9px; font-size: 11.5px; border-radius: 7px; }
+
+    /* Tabs */
+    .tabs {
+      max-width: 1240px;
+      margin: 18px auto 0;
+      padding: 0 20px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--s1);
+      color: var(--text2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+
+    main { max-width: 1240px; margin: 0 auto; padding: 18px 20px 60px; }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--s1);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .kpi-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text3); margin-bottom: 6px; }
+    .kpi-val { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 12px; color: var(--text2); margin-top: 4px; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .panel {
+      background: var(--s1);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .panel-title { font-size: 15px; font-weight: 750; }
+    .panel-sub { font-size: 12px; color: var(--text3); }
+
+    .chart-svg { width: 100%; height: 150px; display: block; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 7px; }
+    .stat-pill {
+      background: var(--s2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .stat-pill strong { color: var(--sky); }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text3); font-weight: 700; }
+    tr:hover td { background: rgba(255,255,255,0.02); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--s2);
+      border: 1px solid var(--border);
+      color: var(--text2);
+    }
+    .tag-green { background: rgba(34,197,94,0.14); border-color: rgba(34,197,94,0.4); color: #86efac; }
+    .tag-orange { background: rgba(251,146,60,0.14); border-color: rgba(251,146,60,0.4); color: #fdba74; }
+    .tag-blue { background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.4); color: #7dd3fc; }
+
+    /* Forms */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11.5px; color: var(--text2); font-weight: 600; }
+    .field input, .field select {
+      background: var(--s2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--s2);
+      border: 1px solid var(--sky);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 60;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+  </style>
+</head>
+<body>
+  <div class="brand-bar"></div>
+
+  <!-- Login Gate -->
+  <section id="auth-view" class="auth-wrap">
+    <div class="auth-card">
+      <img src="/logo.svg" alt="OpenTransit" />
+      <h1>OpenTransit Admin</h1>
+      <p>Přístup je povolen pouze pro schválené administrátorské Google účty.</p>
+      <div id="gsi-slot" class="gsi-slot"></div>
+      <div id="auth-err" class="auth-err hidden"></div>
+      <div id="auth-hint" class="auth-hint hidden"></div>
+    </div>
+  </section>
+
+  <!-- Main Dashboard -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="/logo.svg" alt="OpenTransit" />
+          <span>OpenTransit</span>
+          <span class="badge-admin">ADMIN</span>
+        </div>
+        <div class="user-box">
+          <button type="button" class="btn" id="btn-refresh">Obnovit</button>
+          <button type="button" class="btn btn-primary" id="btn-reload-feeds">Reload feedů</button>
+          <img id="admin-avatar" class="user-avatar hidden" alt="" />
+          <span id="admin-email" class="user-email"></span>
+          <button type="button" class="btn btn-danger" id="btn-logout">Odhlásit</button>
+        </div>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button type="button" class="tab-btn active" data-tab="overview">Přehled</button>
+      <button type="button" class="tab-btn" data-tab="toilets">Komunitní WC (<span id="cnt-toilets">0</span>)</button>
+      <button type="button" class="tab-btn" data-tab="reports">Hlášení &amp; Zpoždění (<span id="cnt-reports">0</span>)</button>
+      <button type="button" class="tab-btn" data-tab="shapes">Zmapované trasy (<span id="cnt-shapes">0</span>)</button>
+    </nav>
+
+    <main>
+      <!-- Tab 1: Overview -->
+      <section id="tab-overview">
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Uživatelé (DAU / WAU / MAU)</div>
+            <div class="kpi-val" id="kpi-users">0 / 0 / 0</div>
+            <div class="kpi-sub">Volitelný anonymní denní ping</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">API dotazy (24h)</div>
+            <div class="kpi-val" id="kpi-req24">0</div>
+            <div class="kpi-sub" id="kpi-req-sub">Poslední hodina: 0 • 7 dní: 0</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Latence &amp; Chybovost</div>
+            <div class="kpi-val" id="kpi-lat">0 ms</div>
+            <div class="kpi-sub" id="kpi-err-sub">Chybovost 24h: 0 %</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Server RAM &amp; Uptime</div>
+            <div class="kpi-val" id="kpi-ram">0 MB</div>
+            <div class="kpi-sub" id="kpi-uptime">Uptime: —</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Živá vozidla (RT feedy)</div>
+            <div class="kpi-val" id="kpi-rt">0</div>
+            <div class="kpi-sub" id="kpi-rt-sub">Výluky: 0</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">API provoz za posledních 24 hodin</div>
+                <div class="panel-sub">Počet dotazů za hodinu (UTC)</div>
+              </div>
+            </div>
+            <svg id="chart-hourly" class="chart-svg" viewBox="0 0 600 150"></svg>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Aktivní uživatelé (14 dní)</div>
+                <div class="panel-sub">Unikátní anonymní DAU za den</div>
+              </div>
+            </div>
+            <svg id="chart-dau" class="chart-svg" viewBox="0 0 600 150"></svg>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><div class="panel-title">Verze aplikace &amp; Země (7 dní)</div></div>
+            <div style="margin-bottom:10px;font-size:12px;color:var(--text3)">Verze</div>
+            <div id="pills-versions" class="pill-row" style="margin-bottom:14px"></div>
+            <div style="margin-bottom:10px;font-size:12px;color:var(--text3)">Země</div>
+            <div id="pills-countries" class="pill-row"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><div class="panel-title">Kategorie API dotazů (dnes) &amp; GTFS/RT feedy</div></div>
+            <div style="margin-bottom:10px;font-size:12px;color:var(--text3)">Kategorie dotazů</div>
+            <div id="pills-cats" class="pill-row" style="margin-bottom:14px"></div>
+            <div style="margin-bottom:10px;font-size:12px;color:var(--text3)" id="feeds-meta">Stav feedů</div>
+            <div id="pills-feeds" class="pill-row"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Community Toilets -->
+      <section id="tab-toilets" class="hidden">
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">Přidat veřejné WC</div></div>
+          <form id="form-add-wc">
+            <div class="form-grid">
+              <div class="field"><label>Název</label><input id="wc-name" placeholder="Veřejné WC nádraží" required /></div>
+              <div class="field"><label>Latitude</label><input id="wc-lat" type="number" step="any" placeholder="50.5610" required /></div>
+              <div class="field"><label>Longitude</label><input id="wc-lon" type="number" step="any" placeholder="15.9127" required /></div>
+              <div class="field">
+                <label>Poplatek</label>
+                <select id="wc-fee"><option value="">Neznámý</option><option value="free">Zdarma</option><option value="paid">Placené</option></select>
+              </div>
+              <div class="field"><label>Cena</label><input id="wc-charge" placeholder="10 Kč" /></div>
+              <div class="field"><label>Otevírací doba</label><input id="wc-hours" placeholder="06:00–22:00" /></div>
+              <div class="field"><label>Poznámka</label><input id="wc-note" placeholder="U pokladen" /></div>
+            </div>
+            <button type="submit" class="btn btn-primary">Přidat WC</button>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">Seznam komunitních WC</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Název</th><th>Poloha</th><th>Poplatek / Hodiny</th><th>Hlasy</th><th>Akce</th></tr>
+              </thead>
+              <tbody id="tbody-toilets"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: Reports & GPS Live Delays -->
+      <section id="tab-reports" class="hidden">
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">Aktivní hlášení cestujících</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Spoj</th><th>Kategorie</th><th>Poznámka</th><th>Vytvořeno</th><th>Akce</th></tr>
+              </thead>
+              <tbody id="tbody-reports"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">Živá crowdsourced GPS zpoždění</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Linka / Spoj</th><th>Zastávka</th><th>Zpoždění</th><th>Aktualizace</th><th>Akce</th></tr>
+              </thead>
+              <tbody id="tbody-delays"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 4: Mapped Route Shapes -->
+      <section id="tab-shapes" class="hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">Komunitně zmapované úseky tras</div>
+              <div class="panel-sub" id="shapes-summary">Celkem: 0</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Klíč úseku</th><th>Typ</th><th>Napojeno (OSRM)</th><th>Body</th><th>Vzorky</th><th>Akce</th></tr>
+              </thead>
+              <tbody id="tbody-shapes"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function showAuthError(msg) {
+      const el = $('auth-err');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function renderBarChart(svgId, items, valKey, labelKey, color) {
+      const svg = $(svgId);
+      if (!items || !items.length) {
+        svg.innerHTML = `<text x="300" y="80" text-anchor="middle" fill="#6e778c" font-size="13">Zatím žádná data</text>`;
+        return;
+      }
+      const maxVal = Math.max(1, ...items.map(x => Number(x[valKey]) || 0));
+      const W = 600, H = 150, padB = 24, padT = 16;
+      const bw = Math.max(6, (W - 20) / items.length - 4);
+      const step = (W - 20) / items.length;
+      const parts = [];
+      items.forEach((it, idx) => {
+        const v = Number(it[valKey]) || 0;
+        const h = Math.max(2, ((H - padB - padT) * v) / maxVal);
+        const x = 10 + idx * step + (step - bw) / 2;
+        const y = H - padB - h;
+        parts.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${color}" fill-opacity="${v > 0 ? '0.9' : '0.2'}"><title>${esc(it[labelKey])}: ${v}</title></rect>`);
+        if (idx % Math.max(1, Math.ceil(items.length / 7)) === 0 || idx === items.length - 1) {
+          const lbl = String(it[labelKey] || '').slice(-5);
+          parts.push(`<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#6e778c" font-size="10">${esc(lbl)}</text>`);
+        }
+      });
+      parts.push(`<text x="10" y="12" fill="#a5aec2" font-size="10.5">max: ${maxVal}</text>`);
+      svg.innerHTML = parts.join('');
+    }
+
+    function fmtUptime(sec) {
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return d > 0 ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
+    }
+
+    async function apiFetch(url, opts = {}) {
+      const res = await fetch(url, { credentials: 'include', ...opts });
+      if (res.status === 401) {
+        $('app-view').classList.add('hidden');
+        $('auth-view').classList.remove('hidden');
+        throw new Error('Unauthorized');
+      }
+      return res;
+    }
+
+    async function loadAll() {
+      const [ovRes, wcRes, repRes, delRes, shRes] = await Promise.all([
+        apiFetch('/api/admin/overview'),
+        apiFetch('/api/admin/community/toilets'),
+        apiFetch('/api/admin/community/reports'),
+        apiFetch('/api/admin/live-delays'),
+        apiFetch('/api/admin/community/shapes')
+      ]);
+      const ov = await ovRes.json();
+      const toilets = await wcRes.json();
+      const reports = await repRes.json();
+      const delays = await delRes.json();
+      const shapes = await shRes.json();
+
+      // Header user
+      $('admin-email').textContent = ov.admin.email;
+      if (ov.admin.picture) {
+        $('admin-avatar').src = ov.admin.picture;
+        $('admin-avatar').classList.remove('hidden');
+      }
+
+      // KPIs
+      const u = ov.metrics.users;
+      const tr = ov.metrics.traffic;
+      const sv = ov.server;
+      $('kpi-users').textContent = `${u.dau} / ${u.wau} / ${u.mau}`;
+      $('kpi-req24').textContent = tr.requests24h.toLocaleString('cs-CZ');
+      $('kpi-req-sub').textContent = `Poslední hodina: ${tr.requests1h} • 7 dní: ${tr.requests7d.toLocaleString('cs-CZ')}`;
+      $('kpi-lat').textContent = `${tr.avgLatencyMs} ms`;
+      $('kpi-err-sub').textContent = `Chybovost 24h: ${tr.errorRatePct} % (${tr.errors24h} chyb)`;
+      $('kpi-ram').textContent = `${sv.memoryMb} MB`;
+      $('kpi-uptime').textContent = `Uptime: ${fmtUptime(sv.uptimeSeconds)} • JŘ od ${sv.baseDate}`;
+      $('kpi-rt').textContent = sv.feeds.activeTotal.toLocaleString('cs-CZ');
+      $('kpi-rt-sub').textContent = `Výluky: ${sv.feeds.disruptions} • Zastávky: ${sv.stops.toLocaleString('cs-CZ')}`;
+
+      $('cnt-toilets').textContent = toilets.length;
+      $('cnt-reports').textContent = reports.length + delays.length;
+      $('cnt-shapes').textContent = shapes.length;
+
+      // Charts
+      renderBarChart('chart-hourly', tr.hourlySeries, 'requests', 'hour', '#0066ff');
+      renderBarChart('chart-dau', u.dailySeries, 'dau', 'date', '#22c55e');
+
+      // Pills
+      $('pills-versions').innerHTML = (u.versions.length ? u.versions : [{ version: 'zatím bez dat', count: 0 }])
+        .map(v => `<span class="stat-pill">${esc(v.version)} <strong>${v.count}</strong></span>`).join('');
+      $('pills-countries').innerHTML = (u.countries.length ? u.countries : [{ country: '—', count: 0 }])
+        .map(c => `<span class="stat-pill">${esc(c.country.toUpperCase())} <strong>${c.count}</strong></span>`).join('');
+      $('pills-cats').innerHTML = (tr.categoriesToday.length ? tr.categoriesToday : [{ category: '—', count: 0 }])
+        .map(c => `<span class="stat-pill">${esc(c.category)} <strong>${c.count}</strong></span>`).join('');
+
+      const fd = sv.feeds;
+      $('feeds-meta').textContent = `Stav RT feedů (poslední poll: ${sv.lastFeedPollUtc ? new Date(sv.lastFeedPollUtc).toLocaleTimeString('cs-CZ') : '—'})`;
+      const feedPairs = [
+        ['ČD/CZPTT', fd.czptt], ['PID', fd.pid], ['JDF', fd.jdf], ['IDZK', fd.idzk],
+        ['IDS JMK', fd.idsJmk], ['DÚK', fd.duk], ['NL', fd.nl], ['SK', fd.sk], ['CH', fd.ch], ['IE', fd.ie]
+      ];
+      $('pills-feeds').innerHTML = feedPairs.map(([k, v]) => `<span class="stat-pill">${k} <strong>${v}</strong></span>`).join('');
+
+      // Toilets table
+      $('tbody-toilets').innerHTML = toilets.length ? toilets.map(w => `
+        <tr>
+          <td><strong>${esc(w.name)}</strong>${w.note ? `<div class="panel-sub">${esc(w.note)}</div>` : ''}</td>
+          <td class="mono">${w.lat.toFixed(5)}, ${w.lon.toFixed(5)}</td>
+          <td>${esc(w.fee || '—')} ${w.charge ? `(${esc(w.charge)})` : ''}<div class="panel-sub">${esc(w.openingHours || '')}</div></td>
+          <td><span class="tag tag-green">+${w.confirms}</span> <span class="tag tag-orange">-${w.goneVotes}</span></td>
+          <td>
+            <button class="btn btn-sm" onclick="editToilet('${esc(w.id)}','${esc(w.name)}','${esc(w.note || '')}')">Upravit</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteToilet('${esc(w.id)}')">Smazat</button>
+          </td>
+        </tr>`).join('') : `<tr><td colspan="5" style="color:var(--text3)">Žádná komunitní WC</td></tr>`;
+
+      // Reports table
+      $('tbody-reports').innerHTML = reports.length ? reports.map(r => `
+        <tr>
+          <td class="mono">${esc(r.country)} #${r.tripId} (${esc(r.date)})</td>
+          <td><span class="tag tag-orange">${esc(r.category)}</span></td>
+          <td>${esc(r.note || '—')}</td>
+          <td class="panel-sub">${new Date(r.createdAtUtc).toLocaleString('cs-CZ')}</td>
+          <td><button class="btn btn-sm btn-danger" onclick="deleteReport('${esc(r.id)}')">Smazat</button></td>
+        </tr>`).join('') : `<tr><td colspan="5" style="color:var(--text3)">Žádná aktivní hlášení</td></tr>`;
+
+      // Live GPS delays table
+      $('tbody-delays').innerHTML = delays.length ? delays.map(d => `
+        <tr>
+          <td><strong>${esc(d.lineLabel || ('#' + d.tripId))}</strong> <span class="mono">(${esc(d.country)})</span></td>
+          <td>${esc(d.stopName || '—')}</td>
+          <td><span class="tag tag-blue">${Math.round(d.delaySeconds / 60)} min</span></td>
+          <td class="panel-sub">${new Date(d.updatedAtUtc).toLocaleTimeString('cs-CZ')}</td>
+          <td><button class="btn btn-sm btn-danger" onclick="deleteDelay('${esc(d.country)}','${esc(d.date)}',${d.tripId})">Smazat</button></td>
+        </tr>`).join('') : `<tr><td colspan="5" style="color:var(--text3)">Žádná aktivní GPS zpoždění</td></tr>`;
+
+      // Shapes table
+      $('shapes-summary').textContent = `Celkem: ${ov.community.shapesTotal} • OSRM silnice: ${ov.community.shapesRoadMatched} • Železnice/tram: ${ov.community.shapesRail}`;
+      $('tbody-shapes').innerHTML = shapes.length ? shapes.map(s => `
+        <tr>
+          <td class="mono">${esc(s.key)}</td>
+          <td><span class="tag">${esc(s.mode)}</span></td>
+          <td>${s.mapMatched ? '<span class="tag tag-green">OSRM</span>' : '<span class="tag">GPS</span>'}</td>
+          <td>${s.pointCount}</td>
+          <td>${s.samples}</td>
+          <td><button class="btn btn-sm btn-danger" onclick="deleteShape('${esc(s.key)}')">Smazat</button></td>
+        </tr>`).join('') : `<tr><td colspan="6" style="color:var(--text3)">Zatím žádné zmapované úseky</td></tr>`;
+    }
+
+    window.deleteToilet = async id => {
+      if (!confirm('Smazat toto komunitní WC?')) return;
+      await apiFetch(`/api/admin/community/toilets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      showToast('WC smazáno');
+      loadAll();
+    };
+    window.editToilet = async (id, curName, curNote) => {
+      const name = prompt('Nový název WC:', curName);
+      if (name === null) return;
+      const note = prompt('Poznámka:', curNote);
+      if (note === null) return;
+      await apiFetch(`/api/admin/community/toilets/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, note })
+      });
+      showToast('WC upraveno');
+      loadAll();
+    };
+    window.deleteReport = async id => {
+      await apiFetch(`/api/admin/community/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      showToast('Hlášení smazáno');
+      loadAll();
+    };
+    window.deleteDelay = async (country, date, tripId) => {
+      await apiFetch(`/api/admin/live-delays?country=${encodeURIComponent(country)}&date=${encodeURIComponent(date)}&tripId=${tripId}`, { method: 'DELETE' });
+      showToast('GPS zpoždění smazáno');
+      loadAll();
+    };
+    window.deleteShape = async key => {
+      if (!confirm('Smazat tento zmapovaný úsek trasy?')) return;
+      await apiFetch(`/api/admin/community/shapes?key=${encodeURIComponent(key)}`, { method: 'DELETE' });
+      showToast('Úsek trasy smazán');
+      loadAll();
+    };
+
+    $('form-add-wc').addEventListener('submit', async e => {
+      e.preventDefault();
+      const body = {
+        name: $('wc-name').value.trim(),
+        lat: parseFloat($('wc-lat').value),
+        lon: parseFloat($('wc-lon').value),
+        fee: $('wc-fee').value || null,
+        charge: $('wc-charge').value.trim() || null,
+        openingHours: $('wc-hours').value.trim() || null,
+        note: $('wc-note').value.trim() || null
+      };
+      const res = await apiFetch('/api/admin/community/toilets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (res.ok) {
+        e.target.reset();
+        showToast('WC přidáno');
+        loadAll();
+      }
+    });
+
+    $('btn-refresh').addEventListener('click', () => loadAll().then(() => showToast('Data obnovena')));
+    $('btn-reload-feeds').addEventListener('click', async () => {
+      const btn = $('btn-reload-feeds');
+      btn.disabled = true;
+      btn.textContent = 'Načítám…';
+      try {
+        await apiFetch('/api/admin/feeds/reload', { method: 'POST' });
+        showToast('RT feedy úspěšně obnoveny');
+        await loadAll();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Reload feedů';
+      }
+    });
+    $('btn-logout').addEventListener('click', async () => {
+      await fetch('/api/admin/auth/logout', { method: 'POST', credentials: 'include' });
+      location.reload();
+    });
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        ['overview', 'toilets', 'reports', 'shapes'].forEach(t => {
+          $('tab-' + t).classList.toggle('hidden', t !== tab);
+        });
+      });
+    });
+
+    async function handleGoogleCredential(response) {
+      $('auth-err').classList.add('hidden');
+      try {
+        const res = await fetch('/api/admin/auth/google', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: response.credential })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          showAuthError(data.error || 'Přihlášení odmítnuto.');
+          return;
+        }
+        $('auth-view').classList.add('hidden');
+        $('app-view').classList.remove('hidden');
+        await loadAll();
+      } catch (err) {
+        showAuthError('Chyba komunikace se serverem.');
+      }
+    }
+
+    async function boot() {
+      // Check existing cookie session first
+      try {
+        const me = await fetch('/api/admin/me', { credentials: 'include' });
+        if (me.ok) {
+          $('auth-view').classList.add('hidden');
+          $('app-view').classList.remove('hidden');
+          await loadAll();
+          return;
+        }
+      } catch {}
+
+      const cfgRes = await fetch('/api/admin/auth-config');
+      const cfg = await cfgRes.json();
+      if (!cfg.googleConfigured || !cfg.googleClientId) {
+        showAuthError('Na serveru ještě není nastavená proměnná OPENTRANSIT_GOOGLE_CLIENT_ID.');
+        $('auth-hint').textContent = 'Nastav OPENTRANSIT_GOOGLE_CLIENT_ID v systemd službě OpenTransit.Api a restartuj ji.';
+        $('auth-hint').classList.remove('hidden');
+        return;
+      }
+
+      const waitGsi = setInterval(() => {
+        if (window.google?.accounts?.id) {
+          clearInterval(waitGsi);
+          google.accounts.id.initialize({
+            client_id: cfg.googleClientId,
+            callback: handleGoogleCredential
+          });
+          google.accounts.id.renderButton($('gsi-slot'), {
+            theme: 'filled_black',
+            size: 'large',
+            shape: 'pill',
+            text: 'signin_with',
+            width: 300
+          });
+        }
+      }, 100);
+    }
+
+    boot();
+  </script>
+</body>
+</html>
+

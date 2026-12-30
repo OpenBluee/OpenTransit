@@ -313,6 +313,39 @@ class OpenTransitApi(
         return result
     }
 
+    suspend fun postAnonymousDailyPing(
+        dayHash: String,
+        weekHash: String,
+        monthHash: String,
+        appVersion: String,
+        country: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val url = URL("$baseUrl/api/telemetry/ping")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 6000
+            readTimeout = 8000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            val body = JSONObject().apply {
+                put("dayHash", dayHash)
+                put("weekHash", weekHash)
+                put("monthHash", monthHash)
+                put("platform", "android")
+                put("appVersion", appVersion)
+                put("country", country)
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     suspend fun getHealth(): HealthInfo {
         val obj = JSONObject(getString("/api/health"))
         return HealthInfo(

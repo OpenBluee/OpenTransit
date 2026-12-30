@@ -81,6 +81,28 @@ public sealed class TripReportStore {
     public static bool IsValidCategory(string? cat) =>
         !string.IsNullOrWhiteSpace(cat) && AllowedCategories.Contains(cat.Trim());
 
+    public List<TripReportDto> GetAllForAdmin() {
+        lock (_lock) {
+            PruneLocked();
+            return _reports
+                .OrderByDescending(r => r.CreatedAtUtc)
+                .Select(ToDto)
+                .ToList();
+        }
+    }
+
+    public int ActiveCount {
+        get { lock (_lock) { PruneLocked(); return _reports.Count; } }
+    }
+
+    public bool DeleteAdmin(string id) {
+        lock (_lock) {
+            int removed = _reports.RemoveAll(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (removed > 0) SaveToDiskLocked();
+            return removed > 0;
+        }
+    }
+
     public List<TripReportDto> GetForTrip(string country, int tripId, string date) {
         string cc = NormalizeCountry(country);
         string d = NormalizeDate(date);

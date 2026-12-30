@@ -33,3 +33,4 @@ plugins {
 rootProject.name = "OpenTransit"
 
 include(":app")
+include(":admin")

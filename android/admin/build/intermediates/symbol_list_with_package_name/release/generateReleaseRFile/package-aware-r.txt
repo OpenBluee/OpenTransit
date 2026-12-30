@@ -1,0 +1,4 @@
+eu.openblue.transit.admin
+drawable ic_admin_launcher
+string app_name
+style Theme_OpenTransitAdmin

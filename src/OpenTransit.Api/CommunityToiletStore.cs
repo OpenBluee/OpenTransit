@@ -181,6 +181,57 @@ public sealed class CommunityToiletStore {
         }
     }
 
+    public List<object> GetAllForAdmin() {
+        lock (_lock) {
+            return _items
+                .OrderByDescending(r => r.CreatedAtUtc)
+                .Select(r => (object)new {
+                    id = r.Id,
+                    name = r.Name,
+                    lat = r.Lat,
+                    lon = r.Lon,
+                    fee = r.Fee,
+                    charge = r.Charge,
+                    wheelchair = r.Wheelchair,
+                    openingHours = r.OpeningHours,
+                    changingTable = r.ChangingTable,
+                    note = r.Note,
+                    createdAtUtc = r.CreatedAtUtc,
+                    confirms = r.ConfirmClients.Count,
+                    goneVotes = r.GoneClients.Count
+                })
+                .ToList();
+        }
+    }
+
+    public int Count {
+        get { lock (_lock) { return _items.Count; } }
+    }
+
+    public bool UpdateAdmin(string id, string? name, string? fee, string? charge, string? wheelchair, string? openingHours, bool? changingTable, string? note) {
+        lock (_lock) {
+            var rec = _items.FirstOrDefault(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (rec is null) return false;
+            if (!string.IsNullOrWhiteSpace(name)) rec.Name = name.Trim().Length > 80 ? name.Trim()[..80] : name.Trim();
+            if (fee is "free" or "paid" or "") rec.Fee = string.IsNullOrEmpty(fee) ? null : fee;
+            if (charge is not null) rec.Charge = string.IsNullOrWhiteSpace(charge) ? null : charge.Trim();
+            if (wheelchair is "yes" or "limited" or "no" or "") rec.Wheelchair = string.IsNullOrEmpty(wheelchair) ? null : wheelchair;
+            if (openingHours is not null) rec.OpeningHours = string.IsNullOrWhiteSpace(openingHours) ? null : openingHours.Trim();
+            if (changingTable.HasValue) rec.ChangingTable = changingTable.Value;
+            if (note is not null) rec.Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+            SaveUnsafe();
+            return true;
+        }
+    }
+
+    public bool DeleteAdmin(string id) {
+        lock (_lock) {
+            int removed = _items.RemoveAll(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (removed > 0) SaveUnsafe();
+            return removed > 0;
+        }
+    }
+
     private static PublicToiletItem ToItem(CommunityToiletRecord r, int dist) => new(
         Id: Math.Abs((long)r.Id.GetHashCode()) + 900_000_000_000L,
         Name: r.Name,
