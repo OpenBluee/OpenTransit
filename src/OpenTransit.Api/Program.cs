@@ -76,6 +76,17 @@ app.MapGet("/download/OpenTransit.apk", (HttpContext httpCtx, IWebHostEnvironmen
     return Results.File(apkPath, "application/vnd.android.package-archive", "OpenTransit.apk");
 });
 
+IResult ServeAdminApk(HttpContext httpCtx, IWebHostEnvironment env) {
+    string apkPath = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "downloads", "OpenTransitAdmin.apk");
+    if (!File.Exists(apkPath)) {
+        return Results.NotFound("Admin APK soubor nebyl nalezen.");
+    }
+    httpCtx.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+    return Results.File(apkPath, "application/vnd.android.package-archive", "OpenTransitAdmin.apk");
+}
+app.MapGet("/download/OpenTransitAdmin.apk", ServeAdminApk);
+app.MapGet("/downloads/OpenTransitAdmin.apk", ServeAdminApk);
+
 app.MapGet("/api/app/version", (IWebHostEnvironment env) => {
     string downloadsDir = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "downloads");
     string apkPath = Path.Combine(downloadsDir, "OpenTransit.apk");
