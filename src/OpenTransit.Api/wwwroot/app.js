@@ -3826,6 +3826,19 @@ function renderInlineComposition(container, composition) {
             ${renderZoneHighlightPill(car.zoneHighlight)}
         `;
 
+        const hasRealPlan = (car.exactPlan && Array.isArray(car.exactPlan.seats) && car.exactPlan.seats.length > 0)
+            || (car.layoutType || '').startsWith('metro_');
+        if (!hasRealPlan) {
+            mapEl.innerHTML = '';
+            mapEl.style.display = 'none';
+            inspectorEl.innerHTML = `<span class="comp-seat-hint">${ci('info')}<span>${escapeHtml(
+                currentLang === 'en'
+                    ? 'Seat map is not provided by the carrier for this coach.'
+                    : 'Plánek sedadel pro tento vůz dopravce neposkytuje.'
+            )}</span></span>`;
+            return;
+        }
+        mapEl.style.display = '';
         mapEl.innerHTML = renderCarriageFloorplanSvg(car);
         inspectorEl.innerHTML = `<span class="comp-seat-hint">${ci('armchair')}<span>${escapeHtml(t('comp_seat_hint'))}</span></span>`;
 

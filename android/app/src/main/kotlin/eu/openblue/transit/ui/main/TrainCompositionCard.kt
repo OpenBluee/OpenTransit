@@ -902,21 +902,22 @@ fun TrainCompositionCard(
                     }
                 }
 
-                // Right column: Exact 90° CCW rotated Web SVG floorplan (186 : 680 aspect ratio)
+                // Right column: Real SVG floorplan when available, or clean coach overview (never estimated seats)
+                val exact = activeCar.exactPlan
+                val hasRealSeatMap = (exact != null && exact.seats.isNotEmpty()) || activeCar.layoutType.startsWith("metro_")
                 Surface(
                     color = Color(0xFF12151B),
                     border = BorderStroke(1.dp, WebColors.Border),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    BoxWithConstraints(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp, horizontal = 4.dp)
-                    ) {
-                        val exact = activeCar.exactPlan
-                        if (exact != null && exact.seats.isNotEmpty()) {
+                    if (exact != null && exact.seats.isNotEmpty()) {
+                        BoxWithConstraints(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                        ) {
                             val canvasW = minOf(maxWidth, 236.dp)
                             val scale = canvasW.value / exact.viewW.coerceAtLeast(100f)
                             val canvasH = (exact.viewH * scale).dp
@@ -937,7 +938,14 @@ fun TrainCompositionCard(
                                 scale = scale,
                                 modifier = Modifier.size(width = canvasW, height = canvasH)
                             )
-                        } else {
+                        }
+                    } else if (activeCar.layoutType.startsWith("metro_")) {
+                        BoxWithConstraints(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                        ) {
                             val canvasW = minOf(maxWidth, 236.dp)
                             val scale = canvasW.value / WEB_H
                             val canvasH = (WEB_W * scale).dp
@@ -952,11 +960,102 @@ fun TrainCompositionCard(
                                 modifier = Modifier.size(width = canvasW, height = canvasH)
                             )
                         }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    color = activeAccent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = tr("Vůz ${activeCar.number}", "Coach ${activeCar.number}"),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = activeAccent,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                                if (activeCar.series.isNotBlank()) {
+                                    Text(
+                                        text = activeCar.series,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = WebColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = activeCar.classLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = WebColors.TextSecondary
+                            )
+
+                            if (activeCar.amenities.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    activeCar.amenities.distinct().forEach { key ->
+                                        val label = when (key) {
+                                            "tally_1" -> tr("1. třída", "1st class")
+                                            "tally_2" -> tr("2. třída", "2nd class")
+                                            "wifi" -> "Wi-Fi"
+                                            "power" -> tr("Zásuvky 230 V", "230 V power sockets")
+                                            "volume_off" -> tr("Tichý oddíl", "Quiet zone")
+                                            "child_care" -> tr("Dětský oddíl / kino", "Kids zone / cinema")
+                                            "pedal_bike" -> tr("Přeprava kol", "Bicycle storage")
+                                            "accessible" -> tr("Bezbariérový přístup", "Wheelchair accessible")
+                                            "restaurant", "utensils" -> tr("Bistro / občerstvení", "Bistro / dining")
+                                            "wc" -> "WC"
+                                            else -> key
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(carAmenityIcon(key)),
+                                                contentDescription = null,
+                                                tint = carAmenityTint(key),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = label,
+                                                fontSize = 12.5.sp,
+                                                color = WebColors.TextPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = WebColors.Border)
+
+                            Text(
+                                text = tr(
+                                    "Plánek sedadel pro tento vůz dopravce neposkytuje.",
+                                    "Seat map is not provided by the carrier for this coach."
+                                ),
+                                fontSize = 11.5.sp,
+                                color = WebColors.TextTertiary
+                            )
+                        }
                     }
                 }
             }
 
-            // Compact seat inspector bar matching Web .comp-seat-inspector
+            // Compact seat inspector bar matching Web .comp-seat-inspector (only shown when a real floorplan exists)
+            if ((activeCar.exactPlan != null && activeCar.exactPlan.seats.isNotEmpty()) || activeCar.layoutType.startsWith("metro_")) {
             Surface(
                 color = WebColors.Surface2,
                 border = BorderStroke(1.dp, if (selectedSeat != null) WebColors.AccentBorder else WebColors.Border),
@@ -1051,6 +1150,7 @@ fun TrainCompositionCard(
                         )
                     }
                 }
+            }
             }
         }
     }
