@@ -47,7 +47,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-    <link rel="stylesheet" href="styles.css?v=20261230b">
+    <link rel="stylesheet" href="styles.css?v=20261230c">
 </head>
 
 <body>
@@ -227,6 +227,22 @@
         <div id="search-mode-view">
         <div id="planner-picking-banner" class="planner-picking-banner hidden"></div>
         <section class="search-card card">
+            <div class="search-mode-tabs" id="search-mode-tabs" role="tablist" aria-label="Typ vyhledávání">
+                <div class="search-mode-pill" id="search-mode-pill"></div>
+                <button type="button" class="search-mode-btn active" data-search-tab="routes" role="tab" aria-selected="true">
+                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-search"></use></svg>
+                    <span data-i18n="tab_connections">Spojení</span>
+                </button>
+                <button type="button" class="search-mode-btn" data-search-tab="departures" role="tab" aria-selected="false">
+                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-clock"></use></svg>
+                    <span class="web-dep-tab-label">Odjezdy</span>
+                </button>
+                <button type="button" class="search-mode-btn" data-search-tab="trips" role="tab" aria-selected="false">
+                    <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-train"></use></svg>
+                    <span class="web-trips-tab-label">Spoj</span>
+                </button>
+            </div>
+
             <form id="search-form" autocomplete="off">
                 <div class="stops-row">
                     <div class="field-group autocomplete-wrap">
@@ -420,6 +436,54 @@
                             <button type="button" id="reset-filters-btn" class="reset-filters-btn hidden" data-i18n="reset_filters">Obnovit filtry</button>
                         </div>
                     </div>
+                </div>
+            </form>
+
+            <form id="departures-form" class="hidden" autocomplete="off">
+                <div class="dep-form-row">
+                    <div class="field-group autocomplete-wrap" style="flex:1.6">
+                        <label for="dep-stop-input" class="web-dep-stop-label">Zastávka / stanice</label>
+                        <div class="input-with-icon">
+                            <svg class="icon input-icon" aria-hidden="true">
+                                <use href="coolicons.svg#ci-map_pin"></use>
+                            </svg>
+                            <input id="dep-stop-input" type="text" placeholder="Např. Praha hlavní nádraží, Brno, Miletín…">
+                        </div>
+                        <div id="dep-stop-dropdown" class="autocomplete-dropdown hidden"></div>
+                    </div>
+                    <div class="field-group datetime-field">
+                        <label for="dep-time-input" data-i18n="date_time">Datum a čas</label>
+                        <div class="datetime-wrap">
+                            <input id="dep-time-input" type="datetime-local">
+                            <button type="button" id="dep-now-btn" class="btn-secondary" data-i18n="now">Nyní</button>
+                        </div>
+                    </div>
+                    <button type="submit" id="dep-search-btn" class="btn-primary" style="align-self:flex-end;height:42px">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-clock"></use></svg>
+                        <span class="web-dep-btn-label">Zobrazit odjezdy</span>
+                    </button>
+                </div>
+            </form>
+
+            <form id="trips-form" class="hidden" autocomplete="off">
+                <div class="dep-form-row">
+                    <div class="field-group" style="flex:1.8">
+                        <label for="trip-query-input" class="web-trip-query-label">Číslo vlaku, linka nebo kód spoje</label>
+                        <div class="input-with-icon">
+                            <svg class="icon input-icon" aria-hidden="true">
+                                <use href="coolicons.svg#ci-train"></use>
+                            </svg>
+                            <input id="trip-query-input" type="text" placeholder="Např. RJ 1037, EC 173, FlixBus 860, OT-CZ-317656…">
+                        </div>
+                    </div>
+                    <div class="field-group" style="min-width:155px">
+                        <label for="trip-date-input" class="web-trip-date-label">Datum</label>
+                        <input id="trip-date-input" type="date">
+                    </div>
+                    <button type="submit" id="trip-search-btn" class="btn-primary" style="align-self:flex-end;height:42px">
+                        <svg class="icon" aria-hidden="true"><use href="coolicons.svg#ci-search"></use></svg>
+                        <span class="web-trip-btn-label">Vyhledat spoj</span>
+                    </button>
                 </div>
             </form>
 
@@ -637,7 +701,7 @@
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-    <script src="app.js?v=20261230e"></script>
+    <script src="app.js?v=20261230f"></script>
     <script src="trip-planner.js?v=20261216e"></script>
 </body>
 

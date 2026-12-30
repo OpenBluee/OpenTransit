@@ -5091,3 +5091,390 @@ function openWazeReportModal(trip, cc, onCreated) {
     document.body.appendChild(backdrop);
     renderModal();
 }
+
+// ===== Web Search Tabs: Spojení | Odjezdy | Spoj =====
+(function initWebDeparturesAndTrips() {
+    const tabsWrap = document.getElementById('search-mode-tabs');
+    const pill = document.getElementById('search-mode-pill');
+    const searchForm = document.getElementById('search-form');
+    const depForm = document.getElementById('departures-form');
+    const tripsForm = document.getElementById('trips-form');
+    const quickPlaces = document.getElementById('quick-places-wrap');
+    const depStopInput = document.getElementById('dep-stop-input');
+    const depStopDropdown = document.getElementById('dep-stop-dropdown');
+    const depTimeInput = document.getElementById('dep-time-input');
+    const depNowBtn = document.getElementById('dep-now-btn');
+    const tripQueryInput = document.getElementById('trip-query-input');
+    const tripDateInput = document.getElementById('trip-date-input');
+    const resultsList = document.getElementById('results-list');
+    const resultsMeta = document.getElementById('results-meta');
+    const earlierWrap = document.getElementById('earlier-wrap');
+    const laterWrap = document.getElementById('later-wrap');
+    if (!tabsWrap || !pill || !depForm || !tripsForm) return;
+
+    let activeSearchTab = 'routes';
+    let selectedDepStop = null;
+    let depAcTimer = null;
+
+    const toLocalDateTimeValue = (d) => {
+        const p = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+    const toLocalDateValue = (d) => {
+        const p = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    };
+
+    const setNowDefaults = () => {
+        const now = new Date();
+        if (depTimeInput && !depTimeInput.value) depTimeInput.value = toLocalDateTimeValue(now);
+        if (tripDateInput && !tripDateInput.value) tripDateInput.value = toLocalDateValue(now);
+    };
+    setNowDefaults();
+
+    const updateTabLabels = () => {
+        const isEn = currentLang === 'en';
+        const setTxt = (sel, cs, en) => { const el = document.querySelector(sel); if (el) el.textContent = isEn ? en : cs; };
+        setTxt('.web-dep-tab-label', 'Odjezdy', 'Departures');
+        setTxt('.web-trips-tab-label', 'Spoj', 'Trips');
+        setTxt('.web-dep-stop-label', 'Zastávka / stanice', 'Stop / station');
+        setTxt('.web-dep-btn-label', 'Zobrazit odjezdy', 'Show departures');
+        setTxt('.web-trip-query-label', 'Číslo vlaku, linka nebo kód spoje', 'Train number, line or trip code');
+        setTxt('.web-trip-date-label', 'Datum', 'Date');
+        setTxt('.web-trip-btn-label', 'Vyhledat spoj', 'Find trip');
+    };
+    updateTabLabels();
+
+    const switchTab = (tab) => {
+        activeSearchTab = tab;
+        const idx = tab === 'departures' ? 1 : (tab === 'trips' ? 2 : 0);
+        pill.style.transform = `translateX(${idx * 100}%)`;
+        tabsWrap.querySelectorAll('.search-mode-btn').forEach(b => {
+            const act = b.dataset.searchTab === tab;
+            b.classList.toggle('active', act);
+            b.setAttribute('aria-selected', act ? 'true' : 'false');
+        });
+        searchForm.classList.toggle('hidden', tab !== 'routes');
+        depForm.classList.toggle('hidden', tab !== 'departures');
+        tripsForm.classList.toggle('hidden', tab !== 'trips');
+        if (quickPlaces) quickPlaces.classList.toggle('hidden', tab !== 'routes');
+        if (tab !== 'routes') {
+            earlierWrap?.classList.add('hidden');
+            laterWrap?.classList.add('hidden');
+            setNowDefaults();
+        }
+        updateTabLabels();
+    };
+
+    tabsWrap.querySelectorAll('.search-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.searchTab));
+    });
+
+    depNowBtn?.addEventListener('click', () => {
+        depTimeInput.value = toLocalDateTimeValue(new Date());
+    });
+
+    // Stop autocomplete for Departures tab
+    depStopInput?.addEventListener('input', () => {
+        selectedDepStop = null;
+        clearTimeout(depAcTimer);
+        const q = depStopInput.value.trim();
+        if (q.length < 2) {
+            depStopDropdown.classList.add('hidden');
+            depStopDropdown.innerHTML = '';
+            return;
+        }
+        depAcTimer = setTimeout(async () => {
+            try {
+                const cc = selectedCountry || 'cz';
+                const res = await fetch(`/api/stops/search?q=${encodeURIComponent(q)}&limit=8&country=${encodeURIComponent(cc)}`);
+                if (!res.ok) return;
+                const stops = await res.json();
+                if (!Array.isArray(stops) || stops.length === 0) {
+                    depStopDropdown.classList.add('hidden');
+                    return;
+                }
+                depStopDropdown.innerHTML = stops.map((s, i) => `
+                    <div class="autocomplete-item" data-idx="${i}">
+                        <span>${escapeHtml(s.name)}</span>
+                        ${s.stopCount > 1 ? `<span style="font-size:11px;color:var(--text-tertiary)">${s.stopCount}</span>` : ''}
+                    </div>
+                `).join('');
+                depStopDropdown.classList.remove('hidden');
+                depStopDropdown.querySelectorAll('.autocomplete-item').forEach(item => {
+                    item.addEventListener('mousedown', (e) => {
+                        e.preventDefault();
+                        const s = stops[Number(item.dataset.idx)];
+                        selectedDepStop = s;
+                        depStopInput.value = s.name;
+                        depStopDropdown.classList.add('hidden');
+                        depForm.requestSubmit();
+                    });
+                });
+            } catch { }
+        }, 160);
+    });
+
+    document.addEventListener('click', (e) => {
+        if (depStopDropdown && !depStopDropdown.contains(e.target) && e.target !== depStopInput) {
+            depStopDropdown.classList.add('hidden');
+        }
+    });
+
+    const loadTripDetailIntoPanel = async (panelEl, tripId, dateStr) => {
+        if (panelEl.dataset.loaded === '1') {
+            panelEl.classList.toggle('hidden');
+            return;
+        }
+        const isEn = currentLang === 'en';
+        panelEl.classList.remove('hidden');
+        panelEl.innerHTML = `<div style="font-size:12.5px;color:var(--text-secondary)">${isEn ? 'Loading stops & vehicle plan…' : 'Načítám zastávky a plánek spoje…'}</div>`;
+        const cc = selectedCountry || 'cz';
+        try {
+            const [stopsRes, infoRes] = await Promise.all([
+                fetch(`/api/trips/${tripId}/stops?country=${encodeURIComponent(cc)}`),
+                fetch(`/api/trip-info?tripId=${tripId}&country=${encodeURIComponent(cc)}${dateStr ? `&date=${encodeURIComponent(dateStr)}` : ''}`)
+            ]);
+            const stopsData = stopsRes.ok ? await stopsRes.json() : null;
+            const infoData = infoRes.ok ? await infoRes.json() : null;
+            const stops = stopsData?.stops || [];
+
+            const stopsHtml = stops.length ? `
+                <div class="leg-full-stops" style="border-top:none;padding-top:0">
+                    ${stops.map((st, idx) => `
+                        <div class="leg-stop-row${idx === 0 ? '' : (idx === stops.length - 1 ? ' arrival' : ' intermediate')}">
+                            <span class="leg-stop-time">${escapeHtml(st.time || '')}</span>
+                            <span class="leg-dot"></span>
+                            <span class="leg-stop-name">
+                                <span>${escapeHtml(st.name)}</span>
+                                <span class="stop-badges">
+                                    ${st.platformCode ? `<span class="platform-chip">${isEn ? 'plat.' : 'nást.'} ${escapeHtml(st.platformCode)}</span>` : ''}
+                                    ${st.zoneId ? `<span class="stop-zone-chip">${escapeHtml(st.zoneId)}</span>` : ''}
+                                </span>
+                            </span>
+                        </div>
+                    `).join('')}
+                </div>
+            ` : `<div style="font-size:12.5px;color:var(--text-tertiary)">${isEn ? 'No stop list available.' : 'Zastávky nejsou k dispozici.'}</div>`;
+
+            panelEl.innerHTML = `<div class="dep-comp-wrap hidden"></div>${stopsHtml}`;
+            const compWrap = panelEl.querySelector('.dep-comp-wrap');
+            if (compWrap && infoData?.composition) {
+                renderInlineComposition(compWrap, infoData.composition);
+            }
+            panelEl.dataset.loaded = '1';
+        } catch {
+            panelEl.innerHTML = `<div style="font-size:12.5px;color:#f87171">${isEn ? 'Failed to load trip details.' : 'Nepodařilo se načíst detail spoje.'}</div>`;
+        }
+    };
+
+    const renderDelayPillHtml = (delayMin, delaySec) => {
+        if (delayMin == null && delaySec == null) return '';
+        const m = delayMin != null ? delayMin : Math.round(delaySec / 60);
+        if (m >= 5) return `<span class="delay-pill very-late">+${m} min</span>`;
+        if (m >= 1) return `<span class="delay-pill late">+${m} min</span>`;
+        if (m <= -1) return `<span class="delay-pill early">${m} min</span>`;
+        return `<span class="delay-pill ontime">${currentLang === 'en' ? 'On time' : 'Včas'}</span>`;
+    };
+
+    // Submit Departures board
+    depForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const isEn = currentLang === 'en';
+        const cc = selectedCountry || 'cz';
+        const q = depStopInput.value.trim();
+        if (!q) return;
+
+        resultsList.innerHTML = `<div class="card" style="padding:18px;text-align:center;color:var(--text-secondary)">${isEn ? 'Loading departures…' : 'Načítám odjezdy…'}</div>`;
+        resultsMeta?.classList.add('hidden');
+        earlierWrap?.classList.add('hidden');
+        laterWrap?.classList.add('hidden');
+
+        try {
+            let stop = selectedDepStop;
+            if (!stop) {
+                const sRes = await fetch(`/api/stops/search?q=${encodeURIComponent(q)}&limit=1&country=${encodeURIComponent(cc)}`);
+                const sArr = sRes.ok ? await sRes.json() : [];
+                if (!sArr.length) {
+                    resultsList.innerHTML = `<div class="card" style="padding:18px;color:var(--text-secondary)">${isEn ? 'Stop not found.' : 'Zastávka nebyla nalezena.'}</div>`;
+                    return;
+                }
+                stop = sArr[0];
+                selectedDepStop = stop;
+                depStopInput.value = stop.name;
+            }
+            const timeVal = depTimeInput.value || toLocalDateTimeValue(new Date());
+            const res = await fetch(`/api/stops/${stop.index}/departures?time=${encodeURIComponent(timeVal)}&limit=35&country=${encodeURIComponent(cc)}`);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            const deps = data.departures || [];
+
+            if (!deps.length) {
+                resultsList.innerHTML = `<div class="card" style="padding:18px;color:var(--text-secondary)">${isEn ? 'No upcoming departures found.' : 'Žádné nejbližší odjezdy nebyly nalezeny.'}</div>`;
+                return;
+            }
+
+            resultsList.innerHTML = `
+                <div class="dep-board-card">
+                    <div class="dep-board-head">
+                        <div>
+                            <div class="dep-board-title">${escapeHtml(data.stopName || stop.name)}</div>
+                            <div class="dep-board-sub">${deps.length} ${isEn ? 'departures' : 'odjezdů'} • ${escapeHtml((data.queryTime || timeVal).replace('T', ' '))}</div>
+                        </div>
+                    </div>
+                    <div class="dep-board-list">
+                        ${deps.map((d, i) => {
+                            const lineLbl = d.shortName && !(d.line || '').includes(d.shortName)
+                                ? `${d.line || d.routeShortName || ''} ${d.shortName}`.trim()
+                                : (d.line || d.routeShortName || d.shortName || '');
+                            const inStr = d.inMinutes <= 0 ? (isEn ? 'now' : 'teď') : (d.inMinutes < 60 ? (isEn ? `in ${d.inMinutes}m` : `za ${d.inMinutes} min`) : '');
+                            return `
+                                <div class="dep-row" data-dep-idx="${i}">
+                                    <div class="dep-row-main">
+                                        <div class="dep-time-col">
+                                            <span class="dep-time-main">${escapeHtml(d.departureTime || '')}</span>
+                                            ${inStr ? `<span class="dep-in-min">${escapeHtml(inStr)}</span>` : ''}
+                                        </div>
+                                        <div class="dep-mid-col">
+                                            <div class="dep-line-row">
+                                                <span class="meta-pill" style="background:var(--accent-primary);color:#fff;font-weight:700">${escapeHtml(lineLbl)}</span>
+                                                ${renderDelayPillHtml(d.liveDelayMinutes, d.liveDelaySeconds)}
+                                                <span class="dep-headsign">→ ${escapeHtml(d.headsign || '')}</span>
+                                            </div>
+                                            ${d.agencyName ? `<div class="dep-agency">${escapeHtml(d.agencyName)}</div>` : ''}
+                                        </div>
+                                        <div class="dep-right-col">
+                                            ${d.platformCode ? `<span class="platform-chip">${isEn ? 'plat.' : 'nást.'} ${escapeHtml(d.platformCode)}</span>` : ''}
+                                        </div>
+                                    </div>
+                                    <div class="dep-expand-panel hidden"></div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+
+            resultsList.querySelectorAll('.dep-row').forEach(row => {
+                const d = deps[Number(row.dataset.depIdx)];
+                const main = row.querySelector('.dep-row-main');
+                const panel = row.querySelector('.dep-expand-panel');
+                main.addEventListener('click', () => loadTripDetailIntoPanel(panel, d.tripId, d.date));
+            });
+        } catch {
+            resultsList.innerHTML = `<div class="card" style="padding:18px;color:#f87171">${isEn ? 'Failed to load departures.' : 'Nepodařilo se načíst odjezdy.'}</div>`;
+        }
+    });
+
+    // Submit Trips search
+    tripsForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const isEn = currentLang === 'en';
+        const cc = selectedCountry || 'cz';
+        const rawQ = tripQueryInput.value.trim();
+        if (!rawQ) return;
+
+        resultsList.innerHTML = `<div class="card" style="padding:18px;text-align:center;color:var(--text-secondary)">${isEn ? 'Searching trips…' : 'Hledám spoje…'}</div>`;
+        resultsMeta?.classList.add('hidden');
+        earlierWrap?.classList.add('hidden');
+        laterWrap?.classList.add('hidden');
+
+        try {
+            const dateStr = tripDateInput.value || toLocalDateValue(new Date());
+            // Support direct OT-XX-123456 connection code lookup!
+            const otMatch = rawQ.match(/^OT-([A-Za-z]{2})-(\d+)$/i);
+            if (otMatch) {
+                const codeCc = otMatch[1].toLowerCase();
+                const tid = Number(otMatch[2]);
+                const stopsRes = await fetch(`/api/trips/${tid}/stops?country=${encodeURIComponent(codeCc)}`);
+                if (!stopsRes.ok) {
+                    resultsList.innerHTML = `<div class="card" style="padding:18px;color:var(--text-secondary)">${isEn ? 'Trip code not found.' : 'Kód spoje nebyl nalezen.'}</div>`;
+                    return;
+                }
+                const sData = await stopsRes.json();
+                const first = sData.stops?.[0];
+                const last = sData.stops?.[sData.stops.length - 1];
+                const lbl = [sData.routeShortName, sData.shortName].filter(Boolean).join(' ') || rawQ;
+                resultsList.innerHTML = `
+                    <div class="dep-board-card">
+                        <div class="dep-row">
+                            <div class="dep-row-main">
+                                <div class="dep-time-col">
+                                    <span class="dep-time-main">${escapeHtml(first?.time || '')}</span>
+                                    <span class="dep-in-min">${escapeHtml(last?.time || '')}</span>
+                                </div>
+                                <div class="dep-mid-col">
+                                    <div class="dep-line-row">
+                                        <span class="meta-pill" style="background:var(--accent-primary);color:#fff;font-weight:700">${escapeHtml(lbl)}</span>
+                                        <span class="dep-headsign">${escapeHtml(first?.name || '')} → ${escapeHtml(last?.name || sData.headsign || '')}</span>
+                                    </div>
+                                    <div class="dep-agency">${escapeHtml(rawQ.toUpperCase())}</div>
+                                </div>
+                            </div>
+                            <div class="dep-expand-panel"></div>
+                        </div>
+                    </div>
+                `;
+                const panel = resultsList.querySelector('.dep-expand-panel');
+                await loadTripDetailIntoPanel(panel, tid, dateStr);
+                return;
+            }
+
+            const res = await fetch(`/api/trips/search?q=${encodeURIComponent(rawQ)}&date=${encodeURIComponent(dateStr)}&limit=25&country=${encodeURIComponent(cc)}`);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            const trips = data.trips || [];
+
+            if (!trips.length) {
+                resultsList.innerHTML = `<div class="card" style="padding:18px;color:var(--text-secondary)">${isEn ? 'No matching trips found.' : 'Žádné odpovídající spoje nebyly nalezeny.'}</div>`;
+                return;
+            }
+
+            resultsList.innerHTML = `
+                <div class="dep-board-card">
+                    <div class="dep-board-head">
+                        <div>
+                            <div class="dep-board-title">${isEn ? 'Trips matching' : 'Nalezené spoje pro'} „${escapeHtml(rawQ)}“</div>
+                            <div class="dep-board-sub">${trips.length} ${isEn ? 'trips' : 'spojů'} • ${escapeHtml(dateStr)}</div>
+                        </div>
+                    </div>
+                    <div class="dep-board-list">
+                        ${trips.map((tr, i) => {
+                            const lineLbl = tr.shortName && !(tr.line || '').includes(tr.shortName)
+                                ? `${tr.line || tr.routeShortName || ''} ${tr.shortName}`.trim()
+                                : (tr.line || tr.routeShortName || tr.shortName || '');
+                            return `
+                                <div class="dep-row" data-trip-idx="${i}">
+                                    <div class="dep-row-main">
+                                        <div class="dep-time-col">
+                                            <span class="dep-time-main">${escapeHtml(tr.firstDepartureTime || '')}</span>
+                                            <span class="dep-in-min">${escapeHtml(tr.lastArrivalTime || '')}</span>
+                                        </div>
+                                        <div class="dep-mid-col">
+                                            <div class="dep-line-row">
+                                                <span class="meta-pill" style="background:var(--accent-primary);color:#fff;font-weight:700">${escapeHtml(lineLbl)}</span>
+                                                ${renderDelayPillHtml(tr.liveDelayMinutes, tr.liveDelaySeconds)}
+                                                <span class="dep-headsign">${escapeHtml(tr.firstStop?.name || '')} → ${escapeHtml(tr.lastStop?.name || tr.headsign || '')}</span>
+                                            </div>
+                                            <div class="dep-agency">${escapeHtml(tr.agencyName || '')} • OT-${cc.toUpperCase()}-${tr.tripId}</div>
+                                        </div>
+                                    </div>
+                                    <div class="dep-expand-panel hidden"></div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+
+            resultsList.querySelectorAll('.dep-row').forEach(row => {
+                const tr = trips[Number(row.dataset.tripIdx)];
+                const main = row.querySelector('.dep-row-main');
+                const panel = row.querySelector('.dep-expand-panel');
+                main.addEventListener('click', () => loadTripDetailIntoPanel(panel, tr.tripId, tr.date || dateStr));
+            });
+        } catch {
+            resultsList.innerHTML = `<div class="card" style="padding:18px;color:#f87171">${isEn ? 'Failed to search trips.' : 'Nepodařilo se vyhledat spoje.'}</div>`;
+        }
+    });
+})();
