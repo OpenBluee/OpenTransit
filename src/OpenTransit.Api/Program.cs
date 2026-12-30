@@ -2000,7 +2000,7 @@ app.MapGet("/api/trip-info", async (
                 exactPlan = c.ExactPlan is null ? null : new {
                     viewW = c.ExactPlan.ViewW,
                     viewH = c.ExactPlan.ViewH,
-                    seats = c.ExactPlan.Seats.Select(s => new { num = s.Num, x = s.X, y = s.Y, w = s.W, h = s.H, isFree = s.IsFree, facing = s.Facing }),
+                    seats = c.ExactPlan.Seats.Select(s => new { num = s.Num, label = s.Label, x = s.X, y = s.Y, w = s.W, h = s.H, isFree = s.IsFree, facing = s.Facing }),
                     facilities = c.ExactPlan.Facilities.Select(f => new { type = f.Type, x = f.X, y = f.Y, w = f.W, h = f.H }),
                     dividers = c.ExactPlan.Dividers.Select(dv => new { x1 = dv.X1, y1 = dv.Y1, x2 = dv.X2, y2 = dv.Y2, dashed = dv.Dashed })
                 }

@@ -1795,9 +1795,10 @@ private fun ExactSvgCarriageFloorplan(
                         .clip(RoundedCornerShape(2.dp))
                         .background(headCol.copy(alpha = 0.85f))
                 )
+                val seatText = seat.label?.takeIf { it.isNotBlank() } ?: seat.num.toString()
                 Text(
-                    text = seat.num.toString(),
-                    fontSize = (minOf(seat.w, seat.h) * 0.40f * scale).coerceIn(7.5f, 11.5f).sp,
+                    text = seatText,
+                    fontSize = (minOf(seat.w, seat.h) * (if (seatText.length >= 3) 0.34f else 0.40f) * scale).coerceIn(7.0f, 11.5f).sp,
                     fontWeight = FontWeight.Bold,
                     color = txtCol,
                     textAlign = TextAlign.Center,

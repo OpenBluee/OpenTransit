@@ -10,13 +10,14 @@ using OpenTransit.Core;
 namespace OpenTransit.Api;
 
 public sealed record ExactSeatPoint(
-    int    Num,
-    float  X,
-    float  Y,
-    float  W,
-    float  H,
-    bool   IsFree,
-    string Facing = "up" // "up" (facing front/top y=0) | "down" (facing rear/bottom y=vh)
+    int     Num,
+    float   X,
+    float   Y,
+    float   W,
+    float   H,
+    bool    IsFree,
+    string  Facing = "up", // "up" (facing front/top y=0) | "down" (facing rear/bottom y=vh)
+    string? Label = null   // alphanumeric label e.g. "22A" for FlixBus; null falls back to Num
 );
 
 public sealed record ExactFacilityRect(
@@ -142,6 +143,7 @@ public sealed class TrainCompositionService {
         string combined = $"{agency} {line} {num}".ToLowerInvariant();
 
         bool isRegioJet = combined.Contains("regiojet") || Regex.IsMatch(line, @"^RJ\b", RegexOptions.IgnoreCase);
+        bool isFlixBus  = combined.Contains("flixbus") || combined.Contains("flixtrain") || agency.Contains("flix", StringComparison.OrdinalIgnoreCase);
         bool isCd = isRail && (combined.Contains("české dráhy") || combined.Contains("ceske drahy") || agency.Equals("ČD", StringComparison.OrdinalIgnoreCase) || combined.Contains("cd, a.s"));
 
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
@@ -176,6 +178,31 @@ public sealed class TrainCompositionService {
             }
 
             Cache[cacheKey] = (DateTime.UtcNow.AddMinutes(result is not null ? 30 : 5), result);
+            return result;
+        }
+
+        if (isFlixBus) {
+            string cacheKey = $"flix:{NormalizeCityKey(firstStopName ?? "")}:{NormalizeCityKey(lastStopName ?? "")}:{firstDepTime}:{targetDate:yyyy-MM-dd}";
+            if (Cache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow) {
+                return cached.Value;
+            }
+
+            TrainCompositionInfo? result = null;
+            try {
+                string label = !string.IsNullOrWhiteSpace(line) ? line : "FlixBus";
+                result = await FetchFlixBusLiveCompositionAsync(
+                    label, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, targetDate, ct
+                );
+                if (result is null && targetDate == today) {
+                    result = await FetchFlixBusLiveCompositionAsync(
+                        label, firstStopName ?? "", lastStopName ?? trip.Headsign ?? "", firstDepTime, today.AddDays(1), ct
+                    );
+                }
+            } catch {
+                result = null;
+            }
+
+            Cache[cacheKey] = (DateTime.UtcNow.AddMinutes(result is not null ? 20 : 5), result);
             return result;
         }
 
@@ -294,6 +321,255 @@ public sealed class TrainCompositionService {
             Direction: lastStopName ?? "",
             HasLocomotive: hasLoco,
             LocomotiveLabel: locoLabel,
+            IsEstimated: false,
+            Cars: cars
+        );
+    }
+
+    private static readonly ConcurrentDictionary<string, string?> FlixCityIdCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string CleanFlixCityQuery(string stopName) {
+        if (string.IsNullOrWhiteSpace(stopName)) return "";
+        string s = stopName.Trim();
+        int paren = s.IndexOf('(');
+        if (paren > 1) s = s[..paren].Trim();
+        int comma = s.IndexOf(',');
+        if (comma > 1) s = s[..comma].Trim();
+        s = Regex.Replace(s, @"\s+(?:hl\.?\s*n\.?|hl\.?\s*st\.?|hlavní nádraží|hlavná stanica|AS|ÚAN|AN|Hbf|central.*|bus station.*|train station.*|Busbahnhof.*|Flughafen|Airport)$", "", RegexOptions.IgnoreCase).Trim();
+        return s;
+    }
+
+    private static async Task<string?> ResolveFlixCityIdAsync(string stopName, CancellationToken ct) {
+        string q = CleanFlixCityQuery(stopName);
+        if (string.IsNullOrWhiteSpace(q)) return null;
+        if (FlixCityIdCache.TryGetValue(q, out string? cached)) return cached;
+        try {
+            string url = $"https://global.api.flixbus.com/search/autocomplete/cities?q={Uri.EscapeDataString(q)}&lang=cs&country=cz&flixbus_cities_only=false";
+            string json = await Http.GetStringAsync(url, ct);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            string? id = doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0
+                && doc.RootElement[0].TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String
+                ? idEl.GetString()
+                : null;
+            FlixCityIdCache[q] = id;
+            return id;
+        } catch {
+            return null;
+        }
+    }
+
+    private static async Task<TrainCompositionInfo?> FetchFlixBusLiveCompositionAsync(
+        string lineLabel,
+        string fromStopName,
+        string toStopName,
+        string? firstDepTime,
+        DateOnly date,
+        CancellationToken ct
+    ) {
+        var tFrom = ResolveFlixCityIdAsync(fromStopName, ct);
+        var tTo   = ResolveFlixCityIdAsync(toStopName, ct);
+        await Task.WhenAll(tFrom, tTo);
+        string? fromCityId = await tFrom;
+        string? toCityId   = await tTo;
+        if (string.IsNullOrEmpty(fromCityId) || string.IsNullOrEmpty(toCityId)) return null;
+
+        string flixDate = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+        string searchUrl = $"https://global.api.flixbus.com/search/service/v4/search?from_city_id={Uri.EscapeDataString(fromCityId)}&to_city_id={Uri.EscapeDataString(toCityId)}&departure_date={Uri.EscapeDataString(flixDate)}&products=%7B%22adult%22%3A1%7D&currency=CZK&locale=cs&search_by=cities&include_after_midnight_rides=1";
+        string searchJson = await Http.GetStringAsync(searchUrl, ct);
+        using JsonDocument searchDoc = JsonDocument.Parse(searchJson);
+
+        if (!searchDoc.RootElement.TryGetProperty("trips", out var tripsEl) || tripsEl.ValueKind != JsonValueKind.Array || tripsEl.GetArrayLength() == 0) return null;
+        if (!tripsEl[0].TryGetProperty("results", out var resultsEl) || resultsEl.ValueKind != JsonValueKind.Object) return null;
+
+        int targetMin = -1;
+        if (!string.IsNullOrWhiteSpace(firstDepTime) && firstDepTime.Length >= 5
+            && int.TryParse(firstDepTime.AsSpan(0, 2), out int th) && int.TryParse(firstDepTime.AsSpan(3, 2), out int tm)) {
+            targetMin = th * 60 + tm;
+        }
+
+        string? bestRideId = null, bestFromSt = null, bestToSt = null;
+        HashSet<string> amenities = ["wc"];
+        int bestDiff = int.MaxValue;
+
+        foreach (JsonProperty prop in resultsEl.EnumerateObject()) {
+            JsonElement r = prop.Value;
+            if (!r.TryGetProperty("legs", out var legsEl) || legsEl.ValueKind != JsonValueKind.Array || legsEl.GetArrayLength() == 0) continue;
+            JsonElement leg = legsEl[0];
+            string? rid = leg.TryGetProperty("ride_id", out var ridEl) ? ridEl.GetString() : null;
+            string? fst = leg.TryGetProperty("departure", out var depObj) && depObj.TryGetProperty("station_id", out var fstEl) ? fstEl.GetString() : null;
+            string? tst = leg.TryGetProperty("arrival", out var arrObj) && arrObj.TryGetProperty("station_id", out var tstEl) ? tstEl.GetString() : null;
+            string depIso = depObj.ValueKind == JsonValueKind.Object && depObj.TryGetProperty("date", out var dEl) ? (dEl.GetString() ?? "") : "";
+            if (string.IsNullOrEmpty(rid) || string.IsNullOrEmpty(fst) || string.IsNullOrEmpty(tst)) continue;
+
+            int depMin = -1;
+            int tIdx = depIso.IndexOf('T');
+            if (tIdx >= 0 && tIdx + 6 <= depIso.Length
+                && int.TryParse(depIso.AsSpan(tIdx + 1, 2), out int dh) && int.TryParse(depIso.AsSpan(tIdx + 4, 2), out int dm)) {
+                depMin = dh * 60 + dm;
+            }
+            int diff = (targetMin >= 0 && depMin >= 0) ? Math.Abs(depMin - targetMin) : 0;
+            if (diff > 720) diff = 1440 - diff;
+
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                bestRideId = rid;
+                bestFromSt = fst;
+                bestToSt = tst;
+                amenities = ["wc"];
+                if (leg.TryGetProperty("amenities", out var amEl) && amEl.ValueKind == JsonValueKind.Array) {
+                    foreach (var a in amEl.EnumerateArray()) {
+                        string av = (a.GetString() ?? "").ToUpperInvariant();
+                        if (av.Contains("WIFI")) amenities.Add("wifi");
+                        if (av.Contains("POWER") || av.Contains("SOCKET")) amenities.Add("power");
+                    }
+                }
+                if (r.TryGetProperty("remaining", out var remEl) && remEl.ValueKind == JsonValueKind.Object
+                    && remEl.TryGetProperty("bike_slots", out var bkEl) && bkEl.ValueKind == JsonValueKind.Number && bkEl.GetInt32() > 0) {
+                    amenities.Add("pedal_bike");
+                }
+            }
+        }
+
+        if (string.IsNullOrEmpty(bestRideId) || (targetMin >= 0 && bestDiff > 45)) return null;
+
+        string seatReqJson = JsonSerializer.Serialize(new {
+            passengersWithoutSeats = new[] { new { type = "adult", gender = "UNKNOWN" } },
+            passengers = new[] { new { type = "adult", gender = "UNKNOWN" } },
+            companions = Array.Empty<object>(),
+            query = new { limit = new { vehicles = 1 }, sort = new { vehicleAvailableCapacity = "DESC" } },
+            currency = "CZK",
+            legs = new[] { new { fromId = bestFromSt, toId = bestToSt, rideId = bestRideId } },
+            fromId = bestFromSt,
+            toId = bestToSt
+        });
+        using HttpRequestMessage seatReq = new(HttpMethod.Post, $"https://shop.flixbus.cz/ancillaries/proxy/seat-map/by-ride/{Uri.EscapeDataString(bestRideId)}") {
+            Content = new StringContent(seatReqJson, Encoding.UTF8, "application/json")
+        };
+        using HttpResponseMessage seatResp = await Http.SendAsync(seatReq, ct);
+        if (!seatResp.IsSuccessStatusCode) return null;
+        string seatJson = await seatResp.Content.ReadAsStringAsync(ct);
+
+        using JsonDocument seatDoc = JsonDocument.Parse(seatJson);
+        if (!seatDoc.RootElement.TryGetProperty("vehicleLayout", out var vlEl)
+            || !vlEl.TryGetProperty("result", out var resEl)
+            || !resEl.TryGetProperty("vehicles", out var vehsEl)
+            || vehsEl.ValueKind != JsonValueKind.Array || vehsEl.GetArrayLength() == 0) {
+            return null;
+        }
+        if (!vehsEl[0].TryGetProperty("decks", out var decksEl) || decksEl.ValueKind != JsonValueKind.Array || decksEl.GetArrayLength() == 0) {
+            return null;
+        }
+
+        const float unitScale = 10f;
+        const float pad = 12f;
+        int deckCount = decksEl.GetArrayLength();
+        List<TrainCarriageInfo> cars = [];
+
+        int deckIdx = 0;
+        foreach (JsonElement dk in decksEl.EnumerateArray()) {
+            deckIdx++;
+            string dkLabel = dk.TryGetProperty("label", out var dlEl) ? (dlEl.GetString() ?? deckIdx.ToString()) : deckIdx.ToString();
+            if (!dk.TryGetProperty("elements", out var elemsEl) || elemsEl.ValueKind != JsonValueKind.Object) continue;
+
+            float maxX = 22f;
+            float maxY = 48f;
+            List<ExactSeatPoint> seatPoints = [];
+            List<ExactFacilityRect> facilities = [];
+            List<int> seatNums = [];
+
+            if (elemsEl.TryGetProperty("others", out var othersEl) && othersEl.ValueKind == JsonValueKind.Array) {
+                foreach (JsonElement o in othersEl.EnumerateArray()) {
+                    string oType = (o.TryGetProperty("type", out var otEl) ? (otEl.GetString() ?? "") : "").ToLowerInvariant();
+                    if (!o.TryGetProperty("dimensions", out var dimEl) || dimEl.ValueKind != JsonValueKind.Object) continue;
+                    float ox = dimEl.TryGetProperty("x", out var xe) ? (float)xe.GetDouble() : 0f;
+                    float oy = dimEl.TryGetProperty("y", out var ye) ? (float)ye.GetDouble() : 0f;
+                    float ow = dimEl.TryGetProperty("w", out var we) ? (float)we.GetDouble() : 0f;
+                    float oh = dimEl.TryGetProperty("h", out var he) ? (float)he.GetDouble() : 0f;
+                    if (ox + ow > maxX) maxX = ox + ow;
+                    if (oy + oh > maxY) maxY = oy + oh;
+                    if (ow <= 0f || oh <= 0f) continue;
+
+                    string? mapped = oType switch {
+                        "toilet" => "wc",
+                        "table" => "table",
+                        "driver" => "service",
+                        "left-stairs" or "right-stairs" => "rack",
+                        "door" => "door_step",
+                        _ => null
+                    };
+                    if (mapped is not null) {
+                        facilities.Add(new ExactFacilityRect(
+                            mapped,
+                            MathF.Round(ox * unitScale + pad, 1),
+                            MathF.Round(oy * unitScale + pad, 1),
+                            MathF.Round(ow * unitScale, 1),
+                            MathF.Round(oh * unitScale, 1)
+                        ));
+                    }
+                }
+            }
+
+            if (elemsEl.TryGetProperty("seats", out var seatsEl) && seatsEl.ValueKind == JsonValueKind.Array) {
+                int seq = 0;
+                foreach (JsonElement s in seatsEl.EnumerateArray()) {
+                    if (!s.TryGetProperty("dimensions", out var dimEl) || dimEl.ValueKind != JsonValueKind.Object) continue;
+                    float sx = dimEl.TryGetProperty("x", out var xe) ? (float)xe.GetDouble() : 0f;
+                    float sy = dimEl.TryGetProperty("y", out var ye) ? (float)ye.GetDouble() : 0f;
+                    float sw = dimEl.TryGetProperty("w", out var we) ? (float)we.GetDouble() : 4f;
+                    float sh = dimEl.TryGetProperty("h", out var he) ? (float)he.GetDouble() : 4f;
+                    if (sx + sw > maxX) maxX = sx + sw;
+                    if (sy + sh > maxY) maxY = sy + sh;
+
+                    seq++;
+                    string sLabel = s.TryGetProperty("label", out var lblEl) ? (lblEl.GetString() ?? seq.ToString()) : seq.ToString();
+                    bool isFree = s.TryGetProperty("availability", out var avEl) && avEl.ValueKind == JsonValueKind.Object
+                        && avEl.TryGetProperty("available", out var avBool) && avBool.ValueKind == JsonValueKind.True;
+                    bool isRev = s.TryGetProperty("isReverse", out var revEl) && revEl.ValueKind == JsonValueKind.True;
+
+                    seatNums.Add(seq);
+                    seatPoints.Add(new ExactSeatPoint(
+                        Num: seq,
+                        X: MathF.Round(sx * unitScale + pad + 1.5f, 1),
+                        Y: MathF.Round(sy * unitScale + pad + 1.5f, 1),
+                        W: MathF.Round(MathF.Max(16f, sw * unitScale - 3f), 1),
+                        H: MathF.Round(MathF.Max(16f, sh * unitScale - 3f), 1),
+                        IsFree: isFree,
+                        Facing: isRev ? "down" : "up",
+                        Label: sLabel
+                    ));
+                }
+            }
+
+            if (seatPoints.Count == 0) continue;
+
+            float viewW = MathF.Round(maxX * unitScale + pad * 2f, 1);
+            float viewH = MathF.Round(maxY * unitScale + pad * 2f, 1);
+            string deckTitle = deckCount > 1
+                ? (dkLabel == "0" ? "Přízemí" : "Horní patro")
+                : "FlixBus";
+
+            cars.Add(new TrainCarriageInfo(
+                Number: deckCount > 1 ? $"P{deckIdx}" : "Bus",
+                Series: deckCount > 1 ? $"Dvoupatrový FlixBus ({deckTitle})" : "FlixBus",
+                ClassLabel: deckTitle,
+                ClassLevel: 2,
+                Accent: "#73D700",
+                LayoutType: "open_2plus2",
+                ZoneHighlight: null,
+                Sector: "",
+                SeatCount: seatPoints.Count,
+                Amenities: amenities.ToList(),
+                SeatNumbers: seatNums,
+                ExactPlan: new ExactCoachPlan(viewW, viewH, seatPoints, facilities, [])
+            ));
+        }
+
+        if (cars.Count == 0) return null;
+        return new TrainCompositionInfo(
+            UnitName: lineLabel,
+            Direction: toStopName,
+            HasLocomotive: false,
+            LocomotiveLabel: null,
             IsEstimated: false,
             Cars: cars
         );

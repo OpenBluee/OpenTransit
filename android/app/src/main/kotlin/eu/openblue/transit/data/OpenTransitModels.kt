@@ -89,7 +89,8 @@ data class ExactSeatPoint(
     val w: Float,
     val h: Float,
     val isFree: Boolean = true,
-    val facing: String = "up"
+    val facing: String = "up",
+    val label: String? = null
 )
 
 data class ExactFacilityRect(

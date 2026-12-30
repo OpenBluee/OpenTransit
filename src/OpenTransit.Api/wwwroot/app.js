@@ -3460,7 +3460,8 @@ function renderExactSvgFloorplan(car) {
         const stroke = s.isFree ? '#22c55e' : '#3b4354';
         const headCol = s.isFree ? '#4ade80' : '#64748b';
         const txtCol = s.isFree ? '#e2fbe8' : '#8b95a8';
-        const fs = Math.max(8, Math.min(11.5, Math.min(rw, rh) * 0.40));
+        const seatLabel = s.label || String(s.num);
+        const fs = Math.max(8, Math.min(11.5, Math.min(rw, rh) * (seatLabel.length >= 3 ? 0.34 : 0.40)));
         const posAttr = s.isFree ? 'free' : 'occupied';
         const facing = s.facing === 'down' ? 'down' : 'up';
         // Horizontal view has front of train on RIGHT (x=vh).
@@ -3471,10 +3472,10 @@ function renderExactSvgFloorplan(car) {
         const hrY = ry + (rh - hrH) / 2;
         const txtShift = facing === 'up' ? (hrW * 0.35) : (-hrW * 0.35);
         parts.push(`
-            <g class="seat-node" tabindex="0" role="button" data-seat="${s.num}" data-pos="${posAttr}" data-facing="${facing === 'up' ? 'forward' : 'backward'}" data-feats="${escapeHtml(car.classLabel || '')}">
+            <g class="seat-node" tabindex="0" role="button" data-seat="${escapeHtml(seatLabel)}" data-pos="${posAttr}" data-facing="${facing === 'up' ? 'forward' : 'backward'}" data-feats="${escapeHtml(car.classLabel || '')}">
                 <rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>
                 <rect x="${hrX.toFixed(1)}" y="${hrY.toFixed(1)}" width="${hrW.toFixed(1)}" height="${hrH.toFixed(1)}" rx="2" fill="${headCol}" fill-opacity="0.85" pointer-events="none"/>
-                <text x="${(rx + rw / 2 + txtShift).toFixed(1)}" y="${(ry + rh / 2 + fs * 0.35).toFixed(1)}" text-anchor="middle" fill="${txtCol}" font-size="${fs.toFixed(1)}" font-weight="700" pointer-events="none">${s.num}</text>
+                <text x="${(rx + rw / 2 + txtShift).toFixed(1)}" y="${(ry + rh / 2 + fs * 0.35).toFixed(1)}" text-anchor="middle" fill="${txtCol}" font-size="${fs.toFixed(1)}" font-weight="700" pointer-events="none">${escapeHtml(seatLabel)}</text>
             </g>
         `);
     }
