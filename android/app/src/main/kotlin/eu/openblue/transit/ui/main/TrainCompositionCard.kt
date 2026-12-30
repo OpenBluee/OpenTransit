@@ -1742,7 +1742,7 @@ private fun ExactSvgCarriageFloorplan(
             }
         }
 
-        // Exact clickable seats converted from carrier SVG + live availability + reserved highlight
+        // Exact clickable seats converted from carrier SVG + live availability + directional headrest bar
         for (seat in plan.seats) {
             val isReserved = reservedSeatNum != null && seat.num == reservedSeatNum
             val isSel = selectedSeatNum == seat.num
@@ -1758,30 +1758,54 @@ private fun ExactSvgCarriageFloorplan(
                 seat.isFree -> Color(0xFF22C55E)
                 else -> Color(0xFF3B4354)
             }
+            val headCol = when {
+                isReserved -> Color(0xFF052E16)
+                isSel -> Color.White.copy(alpha = 0.85f)
+                seat.isFree -> Color(0xFF4ADE80)
+                else -> Color(0xFF64748B)
+            }
             val txtCol = when {
                 isReserved -> Color.Black
                 isSel -> Color.White
                 seat.isFree -> Color(0xFFE2FBE8)
                 else -> Color(0xFF8B95A8)
             }
-            val shape = RoundedCornerShape((4f * scale).coerceIn(3f, 6f).dp)
+            val facingUp = seat.facing != "down"
+            val shape = RoundedCornerShape((5f * scale).coerceIn(3.5f, 6.5f).dp)
+            val seatW = (seat.w * scale).dp
+            val seatH = (seat.h * scale).dp
+            val hrH = (seat.h * 0.17f * scale).coerceIn(2.5f, 4.5f).dp
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .offset(x = (seat.x * scale).dp, y = (seat.y * scale).dp)
-                    .size(width = (seat.w * scale).dp, height = (seat.h * scale).dp)
+                    .size(width = seatW, height = seatH)
                     .clip(shape)
                     .background(bg)
                     .border(width = (if (isReserved || isSel) 1.5f else 1f).dp, color = borderCol, shape = shape)
                     .clickable { onSelectSeat(seat) }
             ) {
+                // Directional headrest/backrest bar (bottom edge when facing UP ↑, top edge when facing DOWN ↓)
+                Box(
+                    modifier = Modifier
+                        .align(if (facingUp) Alignment.BottomCenter else Alignment.TopCenter)
+                        .padding(horizontal = 3.dp, vertical = 1.5.dp)
+                        .fillMaxWidth()
+                        .height(hrH)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(headCol.copy(alpha = 0.85f))
+                )
                 Text(
                     text = seat.num.toString(),
-                    fontSize = (minOf(seat.w, seat.h) * 0.44f * scale).coerceIn(7.5f, 11.5f).sp,
+                    fontSize = (minOf(seat.w, seat.h) * 0.40f * scale).coerceIn(7.5f, 11.5f).sp,
                     fontWeight = FontWeight.Bold,
                     color = txtCol,
                     textAlign = TextAlign.Center,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = Modifier.padding(
+                        top = if (!facingUp) hrH * 0.5f else 0.dp,
+                        bottom = if (facingUp) hrH * 0.5f else 0.dp
+                    )
                 )
             }
         }

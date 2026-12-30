@@ -3450,7 +3450,7 @@ function renderExactSvgFloorplan(car) {
         const dash = dv.dashed ? ' stroke-dasharray="4 3"' : '';
         parts.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${stroke}" stroke-width="1.5"${dash}/>`);
     }
-    // Exact clickable seats with live free/occupied status
+    // Exact clickable seats with live free/occupied status + directional headrest bar
     for (const s of plan.seats) {
         const rx = vh - (s.y + s.h);
         const ry = s.x;
@@ -3458,13 +3458,23 @@ function renderExactSvgFloorplan(car) {
         const rh = s.w;
         const fill = s.isFree ? '#1e3228' : '#232732';
         const stroke = s.isFree ? '#22c55e' : '#3b4354';
+        const headCol = s.isFree ? '#4ade80' : '#64748b';
         const txtCol = s.isFree ? '#e2fbe8' : '#8b95a8';
-        const fs = Math.max(8, Math.min(11, Math.min(rw, rh) * 0.44));
+        const fs = Math.max(8, Math.min(11.5, Math.min(rw, rh) * 0.40));
         const posAttr = s.isFree ? 'free' : 'occupied';
+        const facing = s.facing === 'down' ? 'down' : 'up';
+        // Horizontal view has front of train on RIGHT (x=vh).
+        // facing === 'up' (toward front/right) -> headrest on LEFT edge; facing === 'down' (toward rear/left) -> headrest on RIGHT edge.
+        const hrW = Math.max(3.2, Math.min(5.0, rw * 0.17));
+        const hrH = Math.max(8, rh - 6);
+        const hrX = facing === 'up' ? (rx + 1.5) : (rx + rw - hrW - 1.5);
+        const hrY = ry + (rh - hrH) / 2;
+        const txtShift = facing === 'up' ? (hrW * 0.35) : (-hrW * 0.35);
         parts.push(`
-            <g class="seat-node" tabindex="0" role="button" data-seat="${s.num}" data-pos="${posAttr}" data-dir="forward" data-feats="${escapeHtml(car.classLabel || '')}">
-                <rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1.1"/>
-                <text x="${(rx + rw / 2).toFixed(1)}" y="${(ry + rh / 2 + fs * 0.35).toFixed(1)}" text-anchor="middle" fill="${txtCol}" font-size="${fs.toFixed(1)}" font-weight="700" pointer-events="none">${s.num}</text>
+            <g class="seat-node" tabindex="0" role="button" data-seat="${s.num}" data-pos="${posAttr}" data-facing="${facing === 'up' ? 'forward' : 'backward'}" data-feats="${escapeHtml(car.classLabel || '')}">
+                <rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>
+                <rect x="${hrX.toFixed(1)}" y="${hrY.toFixed(1)}" width="${hrW.toFixed(1)}" height="${hrH.toFixed(1)}" rx="2" fill="${headCol}" fill-opacity="0.85" pointer-events="none"/>
+                <text x="${(rx + rw / 2 + txtShift).toFixed(1)}" y="${(ry + rh / 2 + fs * 0.35).toFixed(1)}" text-anchor="middle" fill="${txtCol}" font-size="${fs.toFixed(1)}" font-weight="700" pointer-events="none">${s.num}</text>
             </g>
         `);
     }
@@ -3896,10 +3906,14 @@ function formatSeatInspectorHtml(seatEl) {
         const availTxt = pos === 'free'
             ? (currentLang === 'en' ? 'Available seat' : 'Volné sedadlo')
             : (currentLang === 'en' ? 'Occupied seat' : 'Obsazené sedadlo');
+        const dirTxt = seatEl.dataset.facing === 'backward'
+            ? (currentLang === 'en' ? 'Backward ←' : 'Proti směru ←')
+            : (currentLang === 'en' ? 'Forward →' : 'Po směru →');
         const cls = seatEl.dataset.feats || '';
         const chips = [
             `<span class="comp-seat-badge">${escapeHtml(t('comp_seat_selected', { num }))}</span>`,
-            `<span class="comp-seat-detail" style="color:${pos === 'free' ? '#4ade80' : '#94a3b8'}">${escapeHtml(availTxt)}</span>`
+            `<span class="comp-seat-detail" style="color:${pos === 'free' ? '#4ade80' : '#94a3b8'}">${escapeHtml(availTxt)}</span>`,
+            `<span class="comp-seat-detail">${escapeHtml(dirTxt)}</span>`
         ];
         if (cls) chips.push(`<span class="comp-seat-detail muted">${escapeHtml(cls)}</span>`);
         return chips.join('<span class="comp-seat-sep">•</span>');

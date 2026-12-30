@@ -10,12 +10,13 @@ using OpenTransit.Core;
 namespace OpenTransit.Api;
 
 public sealed record ExactSeatPoint(
-    int   Num,
-    float X,
-    float Y,
-    float W,
-    float H,
-    bool  IsFree
+    int    Num,
+    float  X,
+    float  Y,
+    float  W,
+    float  H,
+    bool   IsFree,
+    string Facing = "up" // "up" (facing front/top y=0) | "down" (facing rear/bottom y=vh)
 );
 
 public sealed record ExactFacilityRect(
@@ -301,7 +302,7 @@ public sealed class TrainCompositionService {
     private sealed record CachedSvgTemplate(
         float ViewW,
         float ViewH,
-        List<(int Num, float X, float Y, float W, float H)> Seats,
+        List<(int Num, float X, float Y, float W, float H, string Facing)> Seats,
         List<ExactFacilityRect> Facilities,
         List<ExactDividerLine> Dividers
     );
@@ -338,7 +339,7 @@ public sealed class TrainCompositionService {
         }
         if (tmpl is null || tmpl.Seats.Count == 0) return null;
         List<ExactSeatPoint> seats = tmpl.Seats
-            .Select(s => new ExactSeatPoint(s.Num, s.X, s.Y, s.W, s.H, freeSet.Contains(s.Num)))
+            .Select(s => new ExactSeatPoint(s.Num, s.X, s.Y, s.W, s.H, freeSet.Contains(s.Num), s.Facing))
             .ToList();
         return new ExactCoachPlan(tmpl.ViewW, tmpl.ViewH, seats, tmpl.Facilities, tmpl.Dividers);
     }
@@ -397,6 +398,7 @@ public sealed class TrainCompositionService {
         }
 
         Dictionary<int, (float X, float Y, float W, float H)> seatBoxes = new();
+        List<(float X, float Y, float W, float H, string Facing)> seatGraphics = [];
         List<ExactFacilityRect> facilities = [];
         List<ExactDividerLine> dividers = [];
 
@@ -471,8 +473,19 @@ public sealed class TrainCompositionService {
                         AddUniqueDivider(dividers, new ExactDividerLine(x0c, y1c, x1c, y1c, false));
                         AddUniqueDivider(dividers, new ExactDividerLine(x0c, y0c, x0c, y1c, false));
                     }
-                    if (sLow is "bumper" or "window" or "windows" or "seat-blue" or "seat-grey" or "seat-gray" or "seat-gray-double" or "seat-grey-business") {
-                        return; // already handled by s{num} seats or outer hull
+                    if (sLow is "seat-blue" or "seat-grey" or "seat-gray" or "seat-grey-business") {
+                        if (TryGetSubtreeBBox(symEl, um, out float gx, out float gy, out float gw, out float gh)
+                            && gw is >= 18f and <= 70f && gh is >= 18f and <= 70f) {
+                            // In RegioJet seat symbols, the headrest/backrest bar sits at +Y in local coords.
+                            // When um.D > 0, backrest is at bottom (+Y) -> passenger faces UP (front).
+                            // When um.D < 0, backrest is at top (-Y) -> passenger faces DOWN (rear).
+                            string facing = um.D >= 0f ? "up" : "down";
+                            seatGraphics.Add((MathF.Round(gx - vbX, 1), MathF.Round(gy - vbY, 1), MathF.Round(gw, 1), MathF.Round(gh, 1), facing));
+                        }
+                        return;
+                    }
+                    if (sLow is "bumper" or "window" or "windows") {
+                        return; // already handled by outer hull
                     }
                     foreach (XElement child in symEl.Elements()) {
                         Walk(child, um, depth + 1);
@@ -568,7 +581,59 @@ public sealed class TrainCompositionService {
         Walk(root, Affine2D.Identity, 0);
 
         if (seatBoxes.Count == 0) return null;
-        var orderedSeats = seatBoxes.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value.X, kv.Value.Y, kv.Value.W, kv.Value.H)).ToList();
+
+        // Upgrade tiny clickable seat badges (c{num} circles) to full rectangular seat graphic boxes + exact orientation
+        var usedGraphics = new HashSet<int>();
+        var tables = facilities.Where(f => f.Type == "table").ToList();
+        var orderedSeats = new List<(int Num, float X, float Y, float W, float H, string Facing)>(seatBoxes.Count);
+
+        foreach (var kv in seatBoxes.OrderBy(k => k.Key)) {
+            int num = kv.Key;
+            var (sx, sy, sw, sh) = kv.Value;
+            float scx = sx + sw / 2f;
+            float scy = sy + sh / 2f;
+
+            int bestG = -1;
+            float bestDist = 34f;
+            for (int gi = 0; gi < seatGraphics.Count; gi++) {
+                if (usedGraphics.Contains(gi)) continue;
+                var g = seatGraphics[gi];
+                float gcx = g.X + g.W / 2f;
+                float gcy = g.Y + g.H / 2f;
+                float dx = scx - gcx, dy = scy - gcy;
+                float d = MathF.Sqrt(dx * dx + dy * dy);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestG = gi;
+                }
+            }
+
+            if (bestG >= 0) {
+                usedGraphics.Add(bestG);
+                var g = seatGraphics[bestG];
+                // Subtle 1.5px inset so adjacent full-width seats have a crisp visual seam
+                float inset = 1.5f;
+                float fw = MathF.Max(14f, g.W - inset * 2f);
+                float fh = MathF.Max(14f, g.H - inset * 2f);
+                orderedSeats.Add((num, MathF.Round(g.X + inset, 1), MathF.Round(g.Y + inset, 1), MathF.Round(fw, 1), MathF.Round(fh, 1), g.Facing));
+            } else {
+                // Non-symbol flat SVGs (e.g. Relax Bm3xx): infer orientation from nearest table
+                string facing = "up";
+                float nearestTableDist = 48f;
+                foreach (var t in tables) {
+                    bool xOverlap = (sx + sw) > t.X - 6f && sx < (t.X + t.W + 6f);
+                    if (!xOverlap) continue;
+                    float tcy = t.Y + t.H / 2f;
+                    float dy = MathF.Abs(scy - tcy);
+                    if (dy < nearestTableDist) {
+                        nearestTableDist = dy;
+                        facing = scy > tcy ? "up" : "down";
+                    }
+                }
+                orderedSeats.Add((num, sx, sy, sw, sh, facing));
+            }
+        }
+
         return new CachedSvgTemplate(MathF.Round(vbW, 1), MathF.Round(vbH, 1), orderedSeats, facilities, dividers);
     }
 

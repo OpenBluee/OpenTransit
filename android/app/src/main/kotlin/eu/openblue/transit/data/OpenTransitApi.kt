@@ -564,7 +564,8 @@ class OpenTransitApi(
                                     y = so.optDouble("y", 0.0).toFloat(),
                                     w = so.optDouble("w", 20.0).toFloat(),
                                     h = so.optDouble("h", 20.0).toFloat(),
-                                    isFree = so.optBoolean("isFree", true)
+                                    isFree = so.optBoolean("isFree", true),
+                                    facing = so.optString("facing", "up").ifBlank { "up" }
                                 )
                             }.filter { it.num > 0 }
                         } else emptyList()
