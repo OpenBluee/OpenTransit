@@ -18,7 +18,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -26,6 +29,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -41,11 +48,14 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -90,8 +100,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import eu.openblue.transit.R
@@ -123,9 +136,15 @@ import eu.openblue.transit.data.TripMatchCandidate
 import eu.openblue.transit.data.TripStopItem
 import eu.openblue.transit.service.AutoDetectController
 import eu.openblue.transit.service.TripTrackingController
+import eu.openblue.transit.ui.theme.AppleModalScreen
+import eu.openblue.transit.ui.theme.AppleMotion
+import eu.openblue.transit.ui.theme.ApplePopoverBloom
+import eu.openblue.transit.ui.theme.ApplePushOverlay
+import eu.openblue.transit.ui.theme.ApplePushScreen
 import eu.openblue.transit.ui.theme.CoolIcons
 import eu.openblue.transit.ui.theme.LocalIsEnglish
 import eu.openblue.transit.ui.theme.WebColors
+import eu.openblue.transit.ui.theme.applePressable
 import eu.openblue.transit.ui.theme.formatDurationLocalized
 import eu.openblue.transit.ui.theme.formatTransfersLocalized
 import eu.openblue.transit.ui.theme.tr
@@ -202,8 +221,31 @@ fun MainScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val hasOverlayScreen = state.showResultsScreen ||
+        state.showDepartureBoard ||
+        state.showSettings ||
+        state.showOnboarding ||
+        activeDetail != null ||
+        activeConnectionInfo != null ||
+        autoDetectState.exitPickerCandidate != null
+    val baseScale by animateFloatAsState(
+        targetValue = if (hasOverlayScreen) 0.965f else 1f,
+        animationSpec = AppleMotion.DepthScaleSpec,
+        label = "appleBaseDepthScale"
+    )
+    val baseAlpha by animateFloatAsState(
+        targetValue = if (hasOverlayScreen) 0.72f else 1f,
+        animationSpec = AppleMotion.FastFadeSpec,
+        label = "appleBaseDepthAlpha"
+    )
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         Scaffold(
+            modifier = Modifier.graphicsLayer {
+                scaleX = baseScale
+                scaleY = baseScale
+                alpha = baseAlpha
+            },
             containerColor = WebColors.MainBg,
             topBar = {
                 WebNavbar(
@@ -225,7 +267,15 @@ fun MainScreen(
                 )
             }
         ) { innerPadding ->
-            if (activeBottomTab == 2 && trackedTrip != null) {
+            AnimatedContent(
+                targetState = activeBottomTab,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(210)) + scaleIn(initialScale = 0.985f, animationSpec = tween(210)))
+                        .togetherWith(fadeOut(animationSpec = tween(150)))
+                },
+                label = "appleTabSwitch"
+            ) { currentTab ->
+            if (currentTab == 2 && trackedTrip != null) {
                 ActiveTripScreen(
                     trip = trackedTrip!!,
                     status = trackedStatus,
@@ -234,7 +284,7 @@ fun MainScreen(
                         .fillMaxSize()
                         .padding(innerPadding)
                 )
-            } else if (activeBottomTab == 3) {
+            } else if (currentTab == 3) {
                 LiveMapScreen(
                     countryCode = ActiveCountryState.code,
                     onOpenTrip = { leg -> vm.openTripDetail(leg) },
@@ -242,7 +292,7 @@ fun MainScreen(
                         .fillMaxSize()
                         .padding(innerPadding)
                 )
-            } else if (activeBottomTab == 4) {
+            } else if (currentTab == 4) {
                 TicketsScreen(
                     modifier = Modifier
                         .fillMaxSize()
@@ -411,6 +461,7 @@ fun MainScreen(
                 }
             }
             }
+            }
 
             plannerMapJourney?.let { mj ->
                 JourneyMapDialog(
@@ -475,7 +526,7 @@ fun MainScreen(
         }
     }
 
-        if (state.showResultsScreen) {
+        ApplePushScreen(visible = state.showResultsScreen) {
             ResultsScreen(
                 state = state,
                 vm = vm,
@@ -492,7 +543,7 @@ fun MainScreen(
             )
         }
 
-        if (state.showDepartureBoard) {
+        ApplePushScreen(visible = state.showDepartureBoard) {
             DepartureBoardScreen(
                 board = state.departureBoard,
                 queryIso = state.departureIso,
@@ -512,7 +563,7 @@ fun MainScreen(
             )
         }
 
-        if (state.showSettings) {
+        AppleModalScreen(visible = state.showSettings) {
             SettingsScreen(
                 state = state,
                 vm = vm,
@@ -520,13 +571,14 @@ fun MainScreen(
             )
         }
 
-        if (state.showOnboarding) {
+        AppleModalScreen(visible = state.showOnboarding) {
             OnboardingScreen(
                 state = state,
                 vm = vm,
                 onFinish = vm::completeOnboarding
             )
-        } else if (!legalAccepted) {
+        }
+        if (!state.showOnboarding && !legalAccepted) {
             LegalConsentDialog(
                 onAccept = {
                     legalPrefs.edit().putInt("legal_accepted_version", 1).apply()
@@ -535,11 +587,11 @@ fun MainScreen(
             )
         }
 
-        if (activeDetail != null) {
-            val tid = activeDetail.leg.trip?.tripId ?: -1L
+        ApplePushOverlay(targetState = activeDetail) { detail ->
+            val tid = detail.leg.trip?.tripId ?: -1L
             TripDetailScreen(
-                leg = activeDetail.leg,
-                baseDateStr = activeDetail.baseDateStr,
+                leg = detail.leg,
+                baseDateStr = detail.baseDateStr,
                 nowMillis = nowMillis,
                 isLoadingStops = tid >= 0 && tid in state.loadingTrips,
                 tripStops = if (tid >= 0) state.tripStopsCache[tid] else null,
@@ -548,17 +600,17 @@ fun MainScreen(
             )
         }
 
-        if (activeConnectionInfo != null) {
+        ApplePushOverlay(targetState = activeConnectionInfo) { connInfo ->
             ConnectionInfoScreen(
-                trip = activeConnectionInfo,
+                trip = connInfo,
                 onBack = vm::closeConnectionInfo
             )
         }
 
         val exitPickerCand = autoDetectState.exitPickerCandidate
-        if (exitPickerCand != null) {
+        ApplePushOverlay(targetState = exitPickerCand) { cand ->
             AutoDetectExitPickerScreen(
-                candidate = exitPickerCand,
+                candidate = cand,
                 onSelectExitStop = { stopPos ->
                     AutoDetectController.confirmCandidateWithExitStop(context, stopPos)
                 },
@@ -1283,7 +1335,9 @@ private fun SearchCard(state: MainUiState, vm: MainScreenViewModel) {
         color = WebColors.Surface1,
         border = BorderStroke(1.dp, WebColors.BorderStrong),
         shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = AppleMotion.SizeSpringSpec)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(3.dp).background(WebColors.Accent))
@@ -2760,12 +2814,35 @@ private fun FloatingStopSuggestionsPopup(
     onSelect: (StopItem) -> Unit
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val yOffsetPx = with(density) { 48.dp.roundToPx() }
+    var anchorTopPx by remember { mutableIntStateOf(0) }
+
+    // Measure exact window Y of this input so the popup NEVER overlaps the soft keyboard (IME).
+    Box(
+        modifier = Modifier
+            .size(0.dp)
+            .onGloballyPositioned { coords ->
+                anchorTopPx = coords.positionInWindow().y.toInt()
+            }
+    )
+
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val bottomObstaclePx = maxOf(imeBottomPx, navBottomPx)
+    val marginPx = with(density) { 12.dp.roundToPx() }
+    val rootHeightPx = view.rootView.height.takeIf { it > 0 }
+        ?: with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.roundToPx() }
+    val availablePx = (rootHeightPx - bottomObstaclePx - (anchorTopPx + yOffsetPx) - marginPx)
+        .coerceAtLeast(with(density) { 104.dp.roundToPx() })
+    val maxPopupHeight = with(density) { availablePx.toDp() }.coerceAtMost(320.dp)
+
     Popup(
         alignment = Alignment.TopStart,
         offset = IntOffset(0, yOffsetPx),
         properties = PopupProperties(focusable = false, clippingEnabled = true)
     ) {
+        ApplePopoverBloom {
         Surface(
             color = WebColors.Surface1,
             border = BorderStroke(1.dp, WebColors.Border),
@@ -2775,7 +2852,12 @@ private fun FloatingStopSuggestionsPopup(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxPopupHeight)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 suggestions.forEachIndexed { i, stop ->
                     val (typeIcon, typeTint) = when (stop.stopType) {
                         "city" -> CoolIcons.City to WebColors.Accent
@@ -2821,6 +2903,7 @@ private fun FloatingStopSuggestionsPopup(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -3273,7 +3356,9 @@ internal fun JourneyCard(
         color = WebColors.Surface1,
         border = BorderStroke(1.dp, WebColors.BorderStrong),
         shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = AppleMotion.SizeSpringSpec)
     ) {
         Column {
             // Dark uncolored header bar with crisp border
@@ -6298,13 +6383,28 @@ private fun MainBottomNavBar(
             }
             items.forEach { (idx, label, iconRes) ->
                 val selected = activeTab == idx
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) WebColors.Accent else Color.Transparent,
+                    animationSpec = tween(220),
+                    label = "tabBg"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.12f else 1f,
+                    animationSpec = AppleMotion.TabBounceSpec,
+                    label = "tabIconScale"
+                )
+                val tintColor by animateColorAsState(
+                    targetValue = if (selected) Color.White else WebColors.TextSecondary,
+                    animationSpec = tween(200),
+                    label = "tabTint"
+                )
                 Surface(
-                    color = if (selected) WebColors.Accent else Color.Transparent,
+                    color = pillBg,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(54.dp)
-                        .clickable { onSelectTab(idx) }
+                        .applePressable(pressedScale = 0.92f) { onSelectTab(idx) }
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -6315,6 +6415,7 @@ private fun MainBottomNavBar(
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
+                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
                                     .clip(CircleShape)
                                     .background(Color(0xFF00FF66))
                             )
@@ -6322,8 +6423,10 @@ private fun MainBottomNavBar(
                             Icon(
                                 painter = painterResource(iconRes),
                                 contentDescription = label,
-                                tint = if (selected) Color.White else WebColors.TextSecondary,
-                                modifier = Modifier.size(18.dp)
+                                tint = tintColor,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
                             )
                         }
                         Spacer(Modifier.height(3.dp))

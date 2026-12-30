@@ -962,10 +962,71 @@ internal fun CountryFlag(countryCode: String) {
             drawRect(color = Color(0xFF0044FF), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
         } else if (countryCode == "sk") {
             val stripe = h / 3f
+            val skBlue = Color(0xFF0B4EA2)
+            val skRed = Color(0xFFEE1C25)
             drawRect(color = Color.White, topLeft = Offset(0f, 0f), size = Size(w, stripe))
-            drawRect(color = Color(0xFF0044FF), topLeft = Offset(0f, stripe), size = Size(w, stripe))
-            drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
-            drawRect(color = Color(0xFFFF002B), topLeft = Offset(w * 0.21f, h * 0.26f), size = Size(w * 0.22f, h * 0.44f))
+            drawRect(color = skBlue, topLeft = Offset(0f, stripe), size = Size(w, stripe))
+            drawRect(color = skRed, topLeft = Offset(0f, stripe * 2f), size = Size(w, stripe))
+
+            // Proper Slovak coat-of-arms shield (white border + red shield + blue triple peak + white double cross)
+            val cx = w * 0.31f
+            val top = h * 0.21f
+            val shW = w * 0.27f
+            val shH = h * 0.58f
+            fun shieldPath(pad: Float): Path {
+                val l = cx - shW / 2f - pad
+                val r = cx + shW / 2f + pad
+                val t = top - pad
+                val midY = top + shH * 0.56f
+                val b = top + shH + pad
+                return Path().apply {
+                    moveTo(l, t)
+                    lineTo(r, t)
+                    lineTo(r, midY)
+                    quadraticTo(r, b - shH * 0.08f, cx, b)
+                    quadraticTo(l, b - shH * 0.08f, l, midY)
+                    close()
+                }
+            }
+            // White outline
+            drawPath(path = shieldPath(w * 0.022f), color = Color.White)
+            // Red shield interior
+            drawPath(path = shieldPath(0f), color = skRed)
+            // Blue triple mountain at base of shield
+            val hillsTop = top + shH * 0.68f
+            val hillsBot = top + shH
+            val hills = Path().apply {
+                moveTo(cx - shW * 0.44f, top + shH * 0.78f)
+                quadraticTo(cx - shW * 0.28f, hillsTop + shH * 0.04f, cx - shW * 0.14f, top + shH * 0.78f)
+                quadraticTo(cx, hillsTop - shH * 0.08f, cx + shW * 0.14f, top + shH * 0.78f)
+                quadraticTo(cx + shW * 0.28f, hillsTop + shH * 0.04f, cx + shW * 0.44f, top + shH * 0.78f)
+                quadraticTo(cx + shW * 0.34f, hillsBot - shH * 0.05f, cx, hillsBot)
+                quadraticTo(cx - shW * 0.34f, hillsBot - shH * 0.05f, cx - shW * 0.44f, top + shH * 0.78f)
+                close()
+            }
+            drawPath(path = hills, color = skBlue)
+            // White double cross
+            val stemW = (shW * 0.13f).coerceAtLeast(1.2f)
+            val barH = (shH * 0.10f).coerceAtLeast(1.1f)
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(cx - stemW / 2f, top + shH * 0.10f),
+                size = Size(stemW, shH * 0.56f)
+            )
+            // Upper shorter crossbar
+            val upperW = shW * 0.42f
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(cx - upperW / 2f, top + shH * 0.21f),
+                size = Size(upperW, barH)
+            )
+            // Lower wider crossbar
+            val lowerW = shW * 0.62f
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(cx - lowerW / 2f, top + shH * 0.40f),
+                size = Size(lowerW, barH)
+            )
         } else if (countryCode == "lu") {
             val stripe = h / 3f
             drawRect(color = Color(0xFFFF002B), topLeft = Offset(0f, 0f), size = Size(w, stripe))
