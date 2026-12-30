@@ -45,6 +45,7 @@ builder.Services.AddSingleton(new PlannedTripStore(cacheDirPath));
 builder.Services.AddSingleton(new TripReportStore(cacheDirPath));
 builder.Services.AddSingleton(new CommunityToiletStore(cacheDirPath));
 builder.Services.AddSingleton(new LiveShareStore(cacheDirPath));
+builder.Services.AddSingleton(new CrowdsourcedShapeStore(cacheDirPath));
 
 WebApplication app = builder.Build();
 
@@ -1581,7 +1582,7 @@ app.MapGet("/api/trips/{tripId:long}/passthrough-stops", (long tripId, string? c
     return Results.Ok(anchors);
 });
 
-app.MapGet("/api/trips/{tripId:long}/stops", (long tripId, string? country, CountryTimetableRegistry reg) => {
+app.MapGet("/api/trips/{tripId:long}/stops", (long tripId, string? country, CountryTimetableRegistry reg, CrowdsourcedShapeStore shapeStore) => {
     CountryDataset dataset = reg.Get(country);
     TimetableContext ctx = dataset.Context;
     MetadataContext? meta = ctx.Metadata;
@@ -1605,6 +1606,7 @@ app.MapGet("/api/trips/{tripId:long}/stops", (long tripId, string? country, Coun
     tripConns.Sort((a, b) => a.DepartureTime.CompareTo(b.DepartureTime));
 
     List<object> stops = new(tripConns.Count + 1);
+    List<(int Index, double Lat, double Lon)> stopCoords = new(tripConns.Count + 1);
     StopMetadata first = meta.GetStop(tripConns[0].DepartureStopId);
     dataset.StopFlags.TryGetValue((targetTripId, first.Index), out byte firstFlags);
     stops.Add(new {
@@ -1617,6 +1619,7 @@ app.MapGet("/api/trips/{tripId:long}/stops", (long tripId, string? country, Coun
         time = FormatMinutes(tripConns[0].DepartureTime),
         stopFlags = (int)firstFlags
     });
+    stopCoords.Add(((int)first.Index, (double)first.Latitude, (double)first.Longitude));
 
     for (int i = 0; i < tripConns.Count; i++) {
         Connection c = tripConns[i];
@@ -1632,17 +1635,64 @@ app.MapGet("/api/trips/{tripId:long}/stops", (long tripId, string? country, Coun
             time = FormatMinutes(c.ArrivalTime),
             stopFlags = (int)sFlags
         });
+        stopCoords.Add(((int)s.Index, (double)s.Latitude, (double)s.Longitude));
     }
 
     TripMetadata tr = meta.GetTrip(targetTripId);
+    var segmentShapes = shapeStore.BuildSegmentShapes(dataset.Code, tr.RouteType, stopCoords);
     return Results.Ok(new {
         tripId,
         shortName = tr.ShortName,
         routeShortName = tr.RouteShortName,
         routeType = tr.RouteType,
         headsign = tr.Headsign,
-        stops
+        stops,
+        segmentShapes = segmentShapes.Select(s => new {
+            fromIndex = s.FromIndex,
+            toIndex = s.ToIndex,
+            points = s.Points,
+            mapMatched = s.MapMatched,
+            samples = s.Samples
+        })
     });
+});
+
+app.MapPost("/api/route-shapes/segment", async (
+    HttpRequest            req,
+    CrowdsourcedShapeStore shapeStore,
+    CancellationToken      ct
+) => {
+    using var doc = await System.Text.Json.JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+    var root = doc.RootElement;
+    string country = root.TryGetProperty("country", out var cEl) ? (cEl.GetString() ?? "cz") : "cz";
+    int routeType = root.TryGetProperty("routeType", out var rtEl) ? rtEl.GetInt32() : 3;
+    double fromLat = root.TryGetProperty("fromLat", out var fla) ? fla.GetDouble() : 0;
+    double fromLon = root.TryGetProperty("fromLon", out var flo) ? flo.GetDouble() : 0;
+    double toLat = root.TryGetProperty("toLat", out var tla) ? tla.GetDouble() : 0;
+    double toLon = root.TryGetProperty("toLon", out var tlo) ? tlo.GetDouble() : 0;
+
+    List<double[]> pts = [];
+    if (root.TryGetProperty("points", out var pArr) && pArr.ValueKind == System.Text.Json.JsonValueKind.Array) {
+        foreach (var item in pArr.EnumerateArray()) {
+            if (item.ValueKind == System.Text.Json.JsonValueKind.Array && item.GetArrayLength() >= 2) {
+                pts.Add([item[0].GetDouble(), item[1].GetDouble()]);
+            }
+        }
+    }
+
+    var res = await shapeStore.SubmitSegmentAsync(country, routeType, fromLat, fromLon, toLat, toLon, pts, ct);
+    return Results.Ok(new {
+        accepted = res.Accepted,
+        reason = res.Reason,
+        mapMatched = res.MapMatched,
+        pointCount = res.PointCount,
+        samples = res.Samples
+    });
+});
+
+app.MapGet("/api/route-shapes/stats", (CrowdsourcedShapeStore shapeStore) => {
+    var (total, roadMatched, rail) = shapeStore.GetStats();
+    return Results.Ok(new { totalSegments = total, roadMatchedSegments = roadMatched, railSegments = rail });
 });
 
 app.MapGet("/about", (IWebHostEnvironment env) => {

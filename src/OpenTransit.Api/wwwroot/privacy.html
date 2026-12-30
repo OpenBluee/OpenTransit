@@ -203,6 +203,7 @@
       <ul>
         <li><strong>Poloha při používání (popředí):</strong> slouží k vyhledání nejbližších zastávek, zobrazení vaší pozice na mapě, vyhledání trasy nebo veřejných WC a rozpoznání spoje, kterým jedete. Souřadnice se odešlou na server OpenTransit pouze pro vyřízení dotazu a <strong>neukládají se</strong> s vazbou na vaši osobu.</li>
         <li><strong>Poloha na pozadí a anonymní živé sledování (volitelné — opt-in, ve výchozím stavu vypnuto):</strong> pokud při prvním spuštění nebo v nastavení aplikace výslovně povolíte sdílení živých zpoždění, aplikace při sledování spoje odešle na server anonymní údaje o zpoždění a přibližné poloze spoje (ID spoje, přibližné souřadnice, zpoždění v sekundách, nejbližší zastávka). Pokud ponecháte sdílení vypnuté („nechat GPS jen v telefonu“), aplikace neodesílá polohu na server ani při automatické detekci jízdy (používá pouze stažené offline jízdní řády). Sdílené údaje slouží k zobrazení aktuální polohy vozidel ostatním cestujícím, <strong>nejsou svázány s žádným účtem ani trvalým identifikátorem zařízení</strong> a po uplynutí platnosti (max. 45 minut) se automaticky mažou z paměti. Veřejný přehled nedávných událostí souřadnice nezobrazuje.</li>
+        <li><strong>Komunitní mapování tras spojů podle silnic/tratí (volitelné — samostatný opt-in, ve výchozím stavu vypnuto):</strong> pokud v nastavení aplikace výslovně zapnete volbu <em>Mapovat trasy spojů (GPS)</em>, aplikace během aktivně sledované jízdy zaznamená GPS body <strong>výhradně v úseku mezi dvěma veřejnými zastávkami</strong> (nikdy mimo trasu spoje ani u vašeho bydliště). Po dojezdu na další zastávku odešle tento úsek na server <strong>zcela anonymně bez ID uživatele, bez ID zařízení a bez časového razítka</strong>. Server u autobusových spojů trasu zprostředkovaně napojí na silniční síť přes OSRM (u vlaků/tramvají křivku zjednoduší) a uloží výslednou anonymizovanou geometrii trasy mezi zastávkami tak, aby se ostatním uživatelům na mapě zobrazovala přesná cesta místo přímé čáry. Lokální počítadlo zmapovaných úseků zůstává pouze ve vašem telefonu.</li>
         <li><strong>Právní základ:</strong> váš souhlas (čl. 6 odst. 1 písm. a) GDPR), který můžete kdykoli odvolat v nastavení aplikace nebo v oprávněních systému Android.</li>
       </ul>
 
@@ -233,7 +234,8 @@
       <h2>3. Doba uchovávání údajů</h2>
       <ul>
         <li><strong>Provozní logy:</strong> po nezbytně nutnou dobu pro diagnostiku a zabezpečení (obvykle max. 14–30 dní).</li>
-        <li><strong>Živá poloha / zpoždění spoje:</strong> pouze dočasně v paměti po dobu jízdy spoje.</li>
+        <li><strong>Živá poloha / zpoždění spoje:</strong> pouze dočasně v paměti po dobu jízdy spoje (max. 45 minut).</li>
+        <li><strong>Anonymizovaná geometrie tras spojů mezi zastávkami:</strong> trvale jako anonymní veřejná mapová data bez vazby na uživatele či čas jízdy.</li>
         <li><strong>Komunitní hlášení:</strong> do automatické expirace po skončení spoje / události.</li>
         <li><strong>Sdílené cesty:</strong> po dobu provozu služby nebo do jejich smazání.</li>
       </ul>
@@ -273,6 +275,7 @@
       <ul>
         <li><strong>Foreground location:</strong> used to find nearby stops, show your position on the map, plan walking/cycling routes, locate public toilets, and match the transit trip you are riding. Coordinates are sent solely to fulfill the query and are <strong>not stored</strong> with any link to your identity.</li>
         <li><strong>Background location &amp; anonymous live tracking (optional opt-in, OFF by default):</strong> if you explicitly enable live delay sharing during onboarding or in settings, the app sends anonymous vehicle delay and approximate coordinate pings while tracking a trip (trip ID, approximate coordinates, delay in seconds, nearest stop). When kept off ("keep GPS strictly on device"), the app never sends location pings to the server — including during auto-detection (which falls back to downloaded offline timetables only). Shared pings help show live vehicle positions to other riders, <strong>are never linked to an account or persistent device identifier</strong>, and are automatically pruned from memory after expiration (max 45 minutes). Public recent-event endpoints strip coordinates.</li>
+        <li><strong>Community road/rail route mapping (optional separate opt-in, OFF by default):</strong> if you explicitly enable <em>Map transit routes (GPS)</em> in Settings, the app records GPS breadcrumbs <strong>strictly between two public transit stops during an actively tracked ride</strong> (never outside stops or near your home/work). Upon reaching the next stop, the segment is sent <strong>completely anonymously with no user ID, no device ID, and no timestamp</strong>. For road vehicles, our server map-matches the segment onto roads via OSRM server-side (for rail/tram, it simplifies the track curve) and stores only the resulting anonymous public stop-to-stop geometry so other riders see accurate road/rail paths instead of straight lines. Your personal mapped-segment counter is stored locally on your device only.</li>
         <li><strong>Legal basis:</strong> your consent (Art. 6(1)(a) GDPR), which you may revoke at any time in app settings or Android permissions.</li>
       </ul>
 
@@ -297,7 +300,8 @@
       <h2>3. Data Retention</h2>
       <ul>
         <li><strong>Server logs:</strong> kept only as long as needed for diagnostics and security (typically 14–30 days max).</li>
-        <li><strong>Live vehicle position / delay pings:</strong> held temporarily in memory only while the trip is active.</li>
+        <li><strong>Live vehicle position / delay pings:</strong> held temporarily in memory only while the trip is active (max 45 minutes).</li>
+        <li><strong>Anonymized stop-to-stop route geometries:</strong> kept permanently as anonymous public map data with no link to any user or ride time.</li>
         <li><strong>Community reports:</strong> removed automatically upon expiration.</li>
         <li><strong>Shared trips:</strong> kept while the service operates or until deleted.</li>
       </ul>

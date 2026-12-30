@@ -217,6 +217,8 @@ class TripTrackingService : Service() {
     private var lastReportedStopName: String? = null
     private var reportsSent = 0
     private val eventLog = mutableListOf<TrackingLogEntry>()
+    private var shapeFromStopIdx = -1
+    private val shapeBreadcrumbs = mutableListOf<Pair<Double, Double>>()
 
     private val locationListener = LocationListener { loc ->
         onLocationUpdate(loc)
@@ -498,12 +500,49 @@ class TripTrackingService : Service() {
 
             // 3. When en route (not inside a geofence), check next stop + GPS dropout recovery
             if (activeGeofenceStopIdx !in stops.indices) {
+                // Optional opt-in crowdsourced route shape recording (strictly between tracked stops, NEVER outside)
+                if (lastReachedStopIdx in 0 until stops.lastIndex) {
+                    if (getPrefs().getBoolean("contribute_route_shapes", false) && loc.accuracy <= 38f) {
+                        if (shapeFromStopIdx != lastReachedStopIdx) {
+                            shapeBreadcrumbs.clear()
+                            shapeFromStopIdx = lastReachedStopIdx
+                            val s0 = stops[lastReachedStopIdx]
+                            if (s0.lat != 0.0 || s0.lon != 0.0) {
+                                shapeBreadcrumbs.add(s0.lat to s0.lon)
+                            }
+                        }
+                        if (shapeBreadcrumbs.size < 260) {
+                            val lastPt = shapeBreadcrumbs.lastOrNull()
+                            if (lastPt == null || distanceMeters(lastPt.first, lastPt.second, loc.latitude, loc.longitude) >= 15f) {
+                                shapeBreadcrumbs.add(loc.latitude to loc.longitude)
+                            }
+                        }
+                    } else if (shapeBreadcrumbs.isNotEmpty()) {
+                        shapeBreadcrumbs.clear()
+                        shapeFromStopIdx = -1
+                    }
+                }
+
                 val expectedNextIdx = lastReachedStopIdx + 1
                 if (expectedNextIdx in stops.indices) {
                     val expectedStop = stops[expectedNextIdx]
                     val distExpected = distanceMeters(loc.latitude, loc.longitude, expectedStop.lat, expectedStop.lon)
 
                     if (distExpected <= GEOFENCE_ENTER_M) {
+                        // Submit completed stop-to-stop segment shape if opt-in enabled
+                        if (getPrefs().getBoolean("contribute_route_shapes", false)
+                            && shapeFromStopIdx == expectedNextIdx - 1
+                            && shapeBreadcrumbs.size >= 3
+                        ) {
+                            val prevStop = stops[expectedNextIdx - 1]
+                            val snapshot = shapeBreadcrumbs.toList() + (loc.latitude to loc.longitude)
+                            shapeBreadcrumbs.clear()
+                            shapeFromStopIdx = -1
+                            submitRouteShapeSegmentAsync(payload, prevStop, expectedStop, snapshot)
+                        } else {
+                            shapeBreadcrumbs.clear()
+                            shapeFromStopIdx = -1
+                        }
                         // Normal sequential ENTER at the expected next stop
                         activeGeofenceStopIdx = expectedNextIdx
                         recordGeofenceEvent(payload, expectedStop, "enter", nowMs, loc.latitude, loc.longitude, updateDelay = false)
@@ -753,6 +792,49 @@ class TripTrackingService : Service() {
         Log.i(TAG, "[$logType] ${payload.lineLabel} @ ${stop.name} (delay=${delaySec}s, comp=-${exitCompSec}s)")
         if (reportToApi) {
             reportDelayAsync(payload, stop, eventType, delaySec, lat, lon)
+        }
+    }
+
+    private fun inferRouteType(payload: TrackedTripPayload): Int {
+        val lbl = payload.lineLabel.trim().uppercase(Locale.ROOT)
+        val ag = payload.agencyName.lowercase(Locale.ROOT)
+        if (ag.contains("dráhy") || ag.contains("drahy") || ag.contains("regiojet") && !lbl.startsWith("BUS")
+            || ag.contains("leo express") || ag.contains("arriva vlaky") || ag.contains("gw train")
+            || ag.contains("trilex") || ag.contains("die länderbahn") || ag.contains("zssk")
+            || ag.contains("sbb") || ag.contains("ns ") || ag.contains("dsb")
+        ) return 2
+        if (lbl.startsWith("OS ") || lbl.startsWith("SP ") || lbl.startsWith("R ") || lbl.startsWith("EX ")
+            || lbl.startsWith("IC ") || lbl.startsWith("EC ") || lbl.startsWith("SC ") || lbl.startsWith("RJ ")
+            || lbl.startsWith("LE ") || lbl.startsWith("EN ") || lbl.startsWith("NJ ") || lbl.startsWith("TL ")
+            || lbl.startsWith("METRO") || Regex("^S\\d+$").matches(lbl)
+        ) return 2
+        return 3
+    }
+
+    private fun submitRouteShapeSegmentAsync(
+        payload: TrackedTripPayload,
+        fromStop: TrackedStop,
+        toStop: TrackedStop,
+        points: List<Pair<Double, Double>>
+    ) {
+        if (fromStop.lat == 0.0 && fromStop.lon == 0.0) return
+        if (toStop.lat == 0.0 && toStop.lon == 0.0) return
+        val rt = inferRouteType(payload)
+        serviceScope.launch {
+            val accepted = api.postRouteShapeSegment(
+                routeType = rt,
+                fromLat = fromStop.lat,
+                fromLon = fromStop.lon,
+                toLat = toStop.lat,
+                toLon = toStop.lon,
+                points = points
+            )
+            if (accepted) {
+                val p = getPrefs()
+                val nextCount = p.getInt("mapped_segments_count", 0) + 1
+                p.edit().putInt("mapped_segments_count", nextCount).apply()
+                Log.i(TAG, "[shape] Mapped segment ${fromStop.name} -> ${toStop.name} (${points.size} raw pts, total=$nextCount)")
+            }
         }
     }
 

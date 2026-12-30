@@ -2934,19 +2934,45 @@ async function openJourneyMap(data, journey) {
             }
         }
 
-        const pts = segStops
-            .filter(s => s.latitude && s.longitude)
-            .map(s => [s.latitude, s.longitude]);
+        const validSegStops = segStops.filter(s => s.latitude && s.longitude);
+        const shapeMap = new Map();
+        if (Array.isArray(tripData?.segmentShapes)) {
+            for (const sh of tripData.segmentShapes) {
+                if (Array.isArray(sh.points) && sh.points.length >= 2) {
+                    shapeMap.set(`${sh.fromIndex}->${sh.toIndex}`, sh.points);
+                }
+            }
+        }
+        let usedCommunityShape = false;
+        const pts = [];
+        for (let i = 0; i < validSegStops.length; i++) {
+            const cur = validSegStops[i];
+            if (i === 0) {
+                pts.push([cur.latitude, cur.longitude]);
+            } else {
+                const prev = validSegStops[i - 1];
+                const segPts = shapeMap.get(`${prev.index}->${cur.index}`);
+                if (segPts && segPts.length >= 2) {
+                    usedCommunityShape = true;
+                    for (let k = 1; k < segPts.length; k++) pts.push(segPts[k]);
+                } else {
+                    pts.push([cur.latitude, cur.longitude]);
+                }
+            }
+        }
 
         const legColor = getPragueMetroColor(leg.trip) || '#0044FF';
         const legMidColor = getPragueMetroColor(leg.trip) || '#008CFF';
 
         if (pts.length >= 2) {
+            const commTag = usedCommunityShape
+                ? `<br><span style="color:#38bdf8;font-size:11px;font-weight:600">${currentLang === 'en' ? 'Exact route (community)' : 'Přesná trasa (komunita)'}</span>`
+                : '';
             L.polyline(pts, {
                 color: legColor,
                 weight: 4,
                 opacity: 0.95
-            }).bindPopup(`<strong>${escapeHtml(badge.label)}</strong><br>${escapeHtml(leg.trip?.headsign || '')}`).addTo(routeLayerGroup);
+            }).bindPopup(`<strong>${escapeHtml(badge.label)}</strong><br>${escapeHtml(leg.trip?.headsign || '')}${commTag}`).addTo(routeLayerGroup);
             bounds.push(...pts);
         }
 

@@ -345,6 +345,25 @@ fun SettingsScreen(
                     onCheckedChange = vm::setShareLiveDelays
                 )
                 HorizontalDivider(color = WebColors.Border)
+                androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshMappedSegmentsCount() }
+                SettingsToggleRow(
+                    icon = CoolIcons.Route,
+                    title = tr("Mapovat trasy spojů (GPS)", "Map transit routes (GPS)"),
+                    subtitle = if (state.mappedSegmentsCount > 0) {
+                        tr(
+                            "Při sledované jízdě anonymně mapuje silnici/trať mezi zastávkami • Zmapováno úseků: ${state.mappedSegmentsCount}",
+                            "Anonymously maps road/rail geometry between stops during tracked rides • Mapped segments: ${state.mappedSegmentsCount}"
+                        )
+                    } else {
+                        tr(
+                            "Při sledované jízdě anonymně mapuje silnici/trať mezi zastávkami pro ostatní uživatele",
+                            "Anonymously maps road/rail geometry between stops during tracked rides for other riders"
+                        )
+                    },
+                    checked = state.contributeRouteShapes,
+                    onCheckedChange = vm::setContributeRouteShapes
+                )
+                HorizontalDivider(color = WebColors.Border)
                 SettingsToggleRow(
                     icon = CoolIcons.Gauge,
                     title = tr("Kompenzace výjezdu z geofencu", "Geofence exit compensation"),

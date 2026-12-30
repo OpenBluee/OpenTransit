@@ -94,6 +94,7 @@ fun JourneyMapDialog(
         createDarkEsriMapView(context)
     }
     var walkRoutes by remember(journey) { mutableStateOf<Map<String, Pair<Int, List<GeoPoint>>>>(emptyMap()) }
+    var segmentShapesByTripId by remember(journey) { mutableStateOf<Map<Long, Map<Pair<Long, Long>, List<GeoPoint>>>>(emptyMap()) }
 
     LaunchedEffect(journey) {
         val api = OpenTransitApi()
@@ -116,6 +117,18 @@ fun JourneyMapDialog(
         }
         if (fetched.isNotEmpty()) {
             walkRoutes = fetched
+        }
+        val fetchedShapes = mutableMapOf<Long, Map<Pair<Long, Long>, List<GeoPoint>>>()
+        journey.legs.mapNotNull { if (!it.isTransfer) it.trip?.tripId else null }.filter { it >= 0L }.distinct().forEach { tid ->
+            runCatching {
+                val segs = api.getTripSegmentShapes(tid)
+                if (segs.isNotEmpty()) {
+                    fetchedShapes[tid] = segs.mapValues { (_, pts) -> pts.map { GeoPoint(it.first, it.second) } }
+                }
+            }
+        }
+        if (fetchedShapes.isNotEmpty()) {
+            segmentShapesByTripId = fetchedShapes
         }
     }
 
@@ -279,6 +292,7 @@ fun JourneyMapDialog(
                                 journey = journey,
                                 tripStopsCache = tripStopsCache,
                                 walkRoutes = walkRoutes,
+                                segmentShapesByTripId = segmentShapesByTripId,
                                 overlays = overlays,
                                 showIredo = showIredo && journey.hasIredo,
                                 showPid = showPid && journey.hasPid,
@@ -449,6 +463,7 @@ private fun renderMapOverlays(
     journey: JourneyItem,
     tripStopsCache: Map<Long, List<TripStopItem>>,
     walkRoutes: Map<String, Pair<Int, List<GeoPoint>>>,
+    segmentShapesByTripId: Map<Long, Map<Pair<Long, Long>, List<GeoPoint>>> = emptyMap(),
     overlays: MapOverlayData,
     showIredo: Boolean,
     showPid: Boolean,
@@ -643,12 +658,32 @@ private fun renderMapOverlays(
             createCircleMarkerDrawable(context, 4.5f, legLineColorInt, AndroidColor.WHITE, 1.2f)
         } else midIcon
 
-        val pts = segStops.filter { it.latitude != 0.0 && it.longitude != 0.0 }.map { GeoPoint(it.latitude, it.longitude) }
+        val tripShapes = if (tripId >= 0L) segmentShapesByTripId[tripId].orEmpty() else emptyMap()
+        var usedCommunityShape = false
+        val validStops = segStops.filter { it.latitude != 0.0 && it.longitude != 0.0 }
+        val pts = mutableListOf<GeoPoint>()
+        for (i in validStops.indices) {
+            val cur = validStops[i]
+            if (i == 0) {
+                pts.add(GeoPoint(cur.latitude, cur.longitude))
+            } else {
+                val prev = validStops[i - 1]
+                val segPts = tripShapes[prev.index to cur.index]
+                if (segPts != null && segPts.size >= 2) {
+                    usedCommunityShape = true
+                    for (k in 1 until segPts.size) pts.add(segPts[k])
+                } else {
+                    pts.add(GeoPoint(cur.latitude, cur.longitude))
+                }
+            }
+        }
         if (pts.size >= 2) {
+            val baseSnippet = leg.trip?.headsign ?: ""
+            val communityNote = if (usedCommunityShape) eu.openblue.transit.ui.theme.trStatic("Přesná trasa (komunita)", "Exact route (community)") else ""
             val routeLine = Polyline(mapView).apply {
                 setPoints(pts)
                 title = formatTripLabel(leg.trip)
-                snippet = leg.trip?.headsign ?: ""
+                snippet = listOf(baseSnippet, communityNote).filter { it.isNotBlank() }.joinToString(" • ")
                 outlinePaint.color = legLineColorInt
                 outlinePaint.strokeWidth = 4f * density
             }

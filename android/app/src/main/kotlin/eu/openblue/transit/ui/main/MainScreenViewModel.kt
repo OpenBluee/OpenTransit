@@ -125,6 +125,8 @@ data class MainUiState(
     val activeConnectionInfo: TripInfo? = null,
     val vibrateBeforeAlighting: Boolean = true,
     val shareLiveDelays: Boolean = false,
+    val contributeRouteShapes: Boolean = false,
+    val mappedSegmentsCount: Int = 0,
     val compensateExitTime: Boolean = true,
     val offlineEnabled: Boolean = false,
     val offlineInfo: OfflineLocalInfo = OfflineLocalInfo(false),
@@ -164,6 +166,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             ageProfile = loadDefaultAgeProfile(),
             vibrateBeforeAlighting = prefs.getBoolean("vibrate_before_alighting", true),
             shareLiveDelays = prefs.getBoolean("share_live_delays", false),
+            contributeRouteShapes = prefs.getBoolean("contribute_route_shapes", false),
+            mappedSegmentsCount = prefs.getInt("mapped_segments_count", 0),
             compensateExitTime = prefs.getBoolean("compensate_exit_time", true),
             offlineEnabled = prefs.getBoolean("offline_enabled", false) && OfflineTimetableEngine.isDownloaded(application),
             offlineInfo = OfflineTimetableEngine.getLocalInfo(application),
@@ -288,6 +292,16 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     fun setShareLiveDelays(enabled: Boolean) {
         prefs.edit().putBoolean("share_live_delays", enabled).apply()
         _uiState.update { it.copy(shareLiveDelays = enabled) }
+    }
+
+    fun setContributeRouteShapes(enabled: Boolean) {
+        prefs.edit().putBoolean("contribute_route_shapes", enabled).apply()
+        _uiState.update { it.copy(contributeRouteShapes = enabled) }
+    }
+
+    fun refreshMappedSegmentsCount() {
+        val count = prefs.getInt("mapped_segments_count", 0)
+        _uiState.update { it.copy(mappedSegmentsCount = count) }
     }
 
     fun setCompensateExitTime(enabled: Boolean) {

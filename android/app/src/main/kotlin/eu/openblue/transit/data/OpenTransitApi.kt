@@ -244,6 +244,75 @@ class OpenTransitApi(
         }
     }
 
+    suspend fun postRouteShapeSegment(
+        routeType: Int,
+        fromLat: Double,
+        fromLon: Double,
+        toLat: Double,
+        toLon: Double,
+        points: List<Pair<Double, Double>>
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (points.size < 3) return@withContext false
+        val url = URL("$baseUrl/api/route-shapes/segment")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 12000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            val ptsArr = JSONArray()
+            for ((lat, lon) in points) {
+                ptsArr.put(JSONArray().apply {
+                    put(lat)
+                    put(lon)
+                })
+            }
+            val body = JSONObject().apply {
+                put("country", countryCode)
+                put("routeType", routeType)
+                put("fromLat", fromLat)
+                put("fromLon", fromLon)
+                put("toLat", toLat)
+                put("toLon", toLon)
+                put("points", ptsArr)
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) return@withContext false
+            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            JSONObject(text).optBoolean("accepted", false)
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun getTripSegmentShapes(tripId: Long): Map<Pair<Long, Long>, List<Pair<Double, Double>>> {
+        val obj = JSONObject(getString("/api/trips/$tripId/stops?country=${encode(countryCode)}"))
+        val arr = obj.optJSONArray("segmentShapes") ?: return emptyMap()
+        val result = mutableMapOf<Pair<Long, Long>, List<Pair<Double, Double>>>()
+        for (i in 0 until arr.length()) {
+            val seg = arr.getJSONObject(i)
+            val fromIdx = seg.optLong("fromIndex", -1L)
+            val toIdx = seg.optLong("toIndex", -1L)
+            val ptsArr = seg.optJSONArray("points") ?: continue
+            if (fromIdx < 0 || toIdx < 0 || ptsArr.length() < 2) continue
+            val pts = ArrayList<Pair<Double, Double>>(ptsArr.length())
+            for (j in 0 until ptsArr.length()) {
+                val p = ptsArr.optJSONArray(j) ?: continue
+                if (p.length() >= 2) {
+                    pts.add(p.getDouble(0) to p.getDouble(1))
+                }
+            }
+            if (pts.size >= 2) {
+                result[fromIdx to toIdx] = pts
+            }
+        }
+        return result
+    }
+
     suspend fun getHealth(): HealthInfo {
         val obj = JSONObject(getString("/api/health"))
         return HealthInfo(
