@@ -3362,7 +3362,120 @@ function getBaseCarFeatures(car) {
     return feats;
 }
 
+function renderExactSvgFloorplan(car) {
+    const plan = car.exactPlan;
+    const accent = car.accent || '#38BDF8';
+    const vw = Number(plan.viewW) || 240;
+    const vh = Number(plan.viewH) || 720;
+
+    // Rotate 90° CCW from vertical (vw x vh, front at top y=0) to horizontal (vh x vw, front on right x=vh)
+    const svgW = vh;
+    const svgH = vw;
+    const padX = 10;
+    const padY = 8;
+    const hullX = padX;
+    const hullY = padY;
+    const hullW = svgW - padX * 2;
+    const hullH = svgH - padY * 2;
+    const inL = hullX + 4;
+    const inR = hullX + hullW - 4;
+    const inT = hullY + 4;
+    const inB = hullY + hullH - 4;
+
+    const toHRect = (x, y, w, h) => {
+        const rx = vh - (y + h);
+        const ry = x;
+        const rw = h;
+        const rh = w;
+        const x1 = Math.max(inL, Math.min(inR, rx));
+        const y1 = Math.max(inT, Math.min(inB, ry));
+        const x2 = Math.max(inL, Math.min(inR, rx + rw));
+        const y2 = Math.max(inT, Math.min(inB, ry + rh));
+        if (x2 - x1 < 2 || y2 - y1 < 2) return null;
+        return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+    };
+
+    const parts = [];
+    // Gangway bellows (rear left, front right)
+    parts.push(`<rect x="2" y="${(svgH / 2 - 22).toFixed(1)}" width="8" height="44" rx="2" fill="#252932" stroke="#3f4554" stroke-width="1"/>`);
+    parts.push(`<rect x="${(svgW - 10).toFixed(1)}" y="${(svgH / 2 - 22).toFixed(1)}" width="8" height="44" rx="2" fill="#252932" stroke="#3f4554" stroke-width="1"/>`);
+    // Main hull
+    parts.push(`<rect x="${hullX}" y="${hullY}" width="${hullW}" height="${hullH}" rx="12" fill="#171a21" stroke="#475063" stroke-width="1.8"/>`);
+    // Top & bottom accent stripes
+    parts.push(`<line x1="${hullX + 36}" y1="${hullY + 2}" x2="${hullX + hullW - 36}" y2="${hullY + 2}" stroke="${escapeHtml(accent)}" stroke-width="2.2" stroke-opacity="0.75"/>`);
+    parts.push(`<line x1="${hullX + 36}" y1="${hullY + hullH - 2}" x2="${hullX + hullW - 36}" y2="${hullY + hullH - 2}" stroke="${escapeHtml(accent)}" stroke-width="2.2" stroke-opacity="0.75"/>`);
+
+    const facilities = Array.isArray(plan.facilities) ? plan.facilities : [];
+    // Zones, WCs, racks, doors
+    for (const f of facilities) {
+        if (f.type === 'table') continue;
+        if (f.type === 'door_step') {
+            const isTop = (f.x + f.w / 2) < vw / 2;
+            const wallY = isTop ? hullY : (hullY + hullH);
+            const dx1 = Math.max(inL, Math.min(inR, vh - (f.y + f.h)));
+            const dx2 = Math.max(inL, Math.min(inR, vh - f.y));
+            parts.push(`<line x1="${dx1.toFixed(1)}" y1="${wallY}" x2="${dx2.toFixed(1)}" y2="${wallY}" stroke="#008CFF" stroke-width="2.8" stroke-dasharray="4 3"/>`);
+            continue;
+        }
+        const r = toHRect(f.x, f.y, f.w, f.h);
+        if (!r) continue;
+        let fill = '#1f242e', stroke = '#3e4656', dash = '', label = '';
+        if (f.type === 'quiet') { fill = 'rgba(250,204,21,0.12)'; stroke = 'rgba(250,204,21,0.45)'; }
+        else if (f.type === 'kids') { fill = 'rgba(251,146,60,0.14)'; stroke = 'rgba(251,146,60,0.5)'; }
+        else if (f.type === 'luggage_zone') { fill = '#1f242e'; stroke = '#3e4656'; dash = ' stroke-dasharray="4 3"'; }
+        else if (f.type === 'service') { fill = '#131d30'; stroke = '#2b3c59'; }
+        else if (f.type === 'wc') { fill = '#1e293b'; stroke = '#475569'; label = 'WC'; }
+        else if (f.type === 'rack') { fill = '#162724'; stroke = 'rgba(52,211,153,0.6)'; }
+        else if (f.type === 'wheelchair') { fill = 'rgba(56,189,248,0.12)'; stroke = 'rgba(56,189,248,0.5)'; }
+        parts.push(`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1"${dash}/>`);
+        if (label) {
+            parts.push(`<text x="${(r.x + r.w / 2).toFixed(1)}" y="${(r.y + r.h / 2 + 3.5).toFixed(1)}" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700">${label}</text>`);
+        }
+    }
+    // Tables on top of zone fills
+    for (const f of facilities) {
+        if (f.type !== 'table') continue;
+        const r = toHRect(f.x, f.y, f.w, f.h);
+        if (!r) continue;
+        parts.push(`<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" rx="3" fill="#4b3726" stroke="#8b6745" stroke-width="1"/>`);
+    }
+    // Dividers / compartment walls
+    const dividers = Array.isArray(plan.dividers) ? plan.dividers : [];
+    for (const dv of dividers) {
+        const x1 = Math.max(inL, Math.min(inR, vh - dv.y1));
+        const y1 = Math.max(inT, Math.min(inB, dv.x1));
+        const x2 = Math.max(inL, Math.min(inR, vh - dv.y2));
+        const y2 = Math.max(inT, Math.min(inB, dv.x2));
+        const stroke = dv.dashed ? '#64748b' : '#4b5568';
+        const dash = dv.dashed ? ' stroke-dasharray="4 3"' : '';
+        parts.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${stroke}" stroke-width="1.5"${dash}/>`);
+    }
+    // Exact clickable seats with live free/occupied status
+    for (const s of plan.seats) {
+        const rx = vh - (s.y + s.h);
+        const ry = s.x;
+        const rw = s.h;
+        const rh = s.w;
+        const fill = s.isFree ? '#1e3228' : '#232732';
+        const stroke = s.isFree ? '#22c55e' : '#3b4354';
+        const txtCol = s.isFree ? '#e2fbe8' : '#8b95a8';
+        const fs = Math.max(8, Math.min(11, Math.min(rw, rh) * 0.44));
+        const posAttr = s.isFree ? 'free' : 'occupied';
+        parts.push(`
+            <g class="seat-node" tabindex="0" role="button" data-seat="${s.num}" data-pos="${posAttr}" data-dir="forward" data-feats="${escapeHtml(car.classLabel || '')}">
+                <rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1.1"/>
+                <text x="${(rx + rw / 2).toFixed(1)}" y="${(ry + rh / 2 + fs * 0.35).toFixed(1)}" text-anchor="middle" fill="${txtCol}" font-size="${fs.toFixed(1)}" font-weight="700" pointer-events="none">${s.num}</text>
+            </g>
+        `);
+    }
+
+    return `<svg class="comp-floorplan-svg" viewBox="0 0 ${svgW.toFixed(1)} ${svgH.toFixed(1)}" role="img" aria-label="${escapeHtml(t('comp_car_label', { num: car.number }))}">${parts.join('')}</svg>`;
+}
+
 function renderCarriageFloorplanSvg(car) {
+    if (car.exactPlan && Array.isArray(car.exactPlan.seats) && car.exactPlan.seats.length > 0) {
+        return renderExactSvgFloorplan(car);
+    }
     const accent = car.accent || '#38BDF8';
     const layout = car.layoutType || 'open_2plus2';
     const baseFeats = getBaseCarFeatures(car);
@@ -3779,6 +3892,18 @@ function renderZoneHighlightPill(zone) {
 function formatSeatInspectorHtml(seatEl) {
     const num = seatEl.dataset.seat;
     const pos = seatEl.dataset.pos || 'window';
+    if (pos === 'free' || pos === 'occupied') {
+        const availTxt = pos === 'free'
+            ? (currentLang === 'en' ? 'Available seat' : 'Volné sedadlo')
+            : (currentLang === 'en' ? 'Occupied seat' : 'Obsazené sedadlo');
+        const cls = seatEl.dataset.feats || '';
+        const chips = [
+            `<span class="comp-seat-badge">${escapeHtml(t('comp_seat_selected', { num }))}</span>`,
+            `<span class="comp-seat-detail" style="color:${pos === 'free' ? '#4ade80' : '#94a3b8'}">${escapeHtml(availTxt)}</span>`
+        ];
+        if (cls) chips.push(`<span class="comp-seat-detail muted">${escapeHtml(cls)}</span>`);
+        return chips.join('<span class="comp-seat-sep">•</span>');
+    }
     const facing = seatEl.dataset.facing || 'forward';
     const feats = (seatEl.dataset.features || '').split(',').filter(Boolean);
     const facingKey = (facing === 'down' || facing === 'up')
