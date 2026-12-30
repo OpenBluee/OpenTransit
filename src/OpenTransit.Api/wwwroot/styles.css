@@ -1723,6 +1723,7 @@ input[type="datetime-local"] {
 .pager-wrap {
     display: flex;
     justify-content: center;
+    margin: 12px 0;
 }
 
 .pager-btn {
