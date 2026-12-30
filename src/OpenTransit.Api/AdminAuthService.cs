@@ -47,6 +47,25 @@ public sealed class AdminAuthService {
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
+        // Also support local cacheDir/admin_config.json (no root/systemd edit required)
+        string cfgPath = Path.Combine(cacheDir, "admin_config.json");
+        if (File.Exists(cfgPath)) {
+            try {
+                using var doc = JsonDocument.Parse(File.ReadAllText(cfgPath));
+                var root = doc.RootElement;
+                if (_googleClientIds.Count == 0 && root.TryGetProperty("googleClientId", out var cidEl)) {
+                    string cid = cidEl.GetString()?.Trim() ?? "";
+                    if (!string.IsNullOrWhiteSpace(cid)) _googleClientIds.Add(cid);
+                }
+                if (root.TryGetProperty("adminEmails", out var emArr) && emArr.ValueKind == JsonValueKind.Array) {
+                    foreach (var em in emArr.EnumerateArray()) {
+                        string? e = em.GetString()?.Trim().ToLowerInvariant();
+                        if (!string.IsNullOrWhiteSpace(e)) _allowedEmails.Add(e);
+                    }
+                }
+            } catch { /* ignore malformed config */ }
+        }
+
         string? envSecret = Environment.GetEnvironmentVariable("OPENTRANSIT_ADMIN_SECRET");
         if (!string.IsNullOrWhiteSpace(envSecret) && envSecret.Length >= 32) {
             _hmacSecret = SHA256.HashData(Encoding.UTF8.GetBytes(envSecret));
