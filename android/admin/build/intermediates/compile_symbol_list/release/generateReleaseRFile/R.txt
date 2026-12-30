@@ -1,3 +1,0 @@
-int drawable ic_admin_launcher 0x0
-int string app_name 0x0
-int style Theme_OpenTransitAdmin 0x0
