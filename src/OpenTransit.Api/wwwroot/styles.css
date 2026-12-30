@@ -841,6 +841,16 @@ input[type="datetime-local"] {
     font-weight: 400;
 }
 
+.leg-endpoints,
+.leg-full-stops {
+    --stop-time-col: 52px;
+}
+
+.leg-endpoints:has(.time-delayed),
+.leg-full-stops:has(.time-delayed) {
+    --stop-time-col: 94px;
+}
+
 .leg-endpoints {
     display: flex;
     flex-direction: column;
@@ -849,7 +859,7 @@ input[type="datetime-local"] {
 
 .leg-stop-row {
     display: grid;
-    grid-template-columns: 52px 14px 1fr;
+    grid-template-columns: var(--stop-time-col, 52px) 14px 1fr;
     gap: 10px;
     align-items: center;
     padding: 3px 0;
@@ -859,7 +869,7 @@ input[type="datetime-local"] {
 .leg-stop-row::before {
     content: '';
     position: absolute;
-    left: 69px;
+    left: calc(var(--stop-time-col, 52px) + 17px);
     transform: translateX(-50%);
     top: 0;
     bottom: 0;
@@ -896,6 +906,7 @@ input[type="datetime-local"] {
     font-size: 14px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .leg-stop-row.arrival .leg-stop-time {
