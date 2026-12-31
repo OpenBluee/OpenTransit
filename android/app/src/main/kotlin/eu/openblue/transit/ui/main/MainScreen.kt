@@ -1190,6 +1190,34 @@ private fun WebNavbar(
                 }
 
                 var showLastTripHomeDialog by remember { mutableStateOf(false) }
+                var showTopWrappedDialog by remember { mutableStateOf(false) }
+                val topCtx = LocalContext.current
+
+                Surface(
+                    color = WebColors.Surface2,
+                    border = BorderStroke(1.dp, WebColors.Border),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .size(36.dp)
+                        .applePressable(pressedScale = 0.88f) { showTopWrappedDialog = true }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(CoolIcons.Gauge),
+                            contentDescription = tr("Statistiky cest", "Travel stats"),
+                            tint = WebColors.ObSky,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                if (showTopWrappedDialog) {
+                    val topWrappedStats = remember { eu.openblue.transit.data.TravelStatsStore.computeStats(topCtx) }
+                    TravelStatsDialog(
+                        stats = topWrappedStats,
+                        onDismiss = { showTopWrappedDialog = false }
+                    )
+                }
 
                 Surface(
                     color = WebColors.Surface2,
@@ -3463,6 +3491,7 @@ internal fun JourneyCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -4176,6 +4205,7 @@ internal fun LegRow(
             ) {
                 if (onOpenMap == null) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -4242,6 +4272,7 @@ internal fun LegRow(
                 }
 
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -4298,9 +4329,24 @@ internal fun LegRow(
                     }
 
                     if (!trip?.agencyName.isNullOrBlank()) {
-                        Text(trip.agencyName, fontSize = 12.sp, color = WebColors.TextTertiary, maxLines = 1)
+                        Text(
+                            trip.agencyName,
+                            fontSize = 12.sp,
+                            color = WebColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
                     }
-                    Text(formatDuration(leg.durationMinutes), fontSize = 12.sp, color = WebColors.TextTertiary)
+                    Text(
+                        formatDuration(leg.durationMinutes),
+                        fontSize = 12.sp,
+                        color = WebColors.TextTertiary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                     Surface(
                         color = Color.Transparent,
                         border = BorderStroke(1.dp, WebColors.Border),
@@ -4311,7 +4357,7 @@ internal fun LegRow(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text("Detail", fontSize = 12.sp, color = WebColors.TextSecondary)
+                            Text("Detail", fontSize = 12.sp, color = WebColors.TextSecondary, maxLines = 1, softWrap = false)
                             Icon(
                                 painter = painterResource(CoolIcons.ChevronRight),
                                 contentDescription = null,

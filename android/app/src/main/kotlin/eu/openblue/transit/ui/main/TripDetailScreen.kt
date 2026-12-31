@@ -533,7 +533,7 @@ fun TripDetailScreen(
                             tint = Color(0xFF34D399),
                             modifier = Modifier.size(18.dp)
                         )
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = tr("Jedu za tebou (živý odkaz)", "Share live arrival"),
                                 fontSize = 13.sp,
@@ -543,8 +543,9 @@ fun TripDetailScreen(
                             Text(
                                 text = tr("Pošli odkaz se živým příjezdem a zpožděním", "Send a web link with live ETA & delay"),
                                 fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
                                 color = WebColors.TextSecondary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -596,11 +597,18 @@ fun TripDetailScreen(
                 }
             }
 
-            // Alighting sleep alarm card (GPS wake-up 1.2 km before target stop)
+            // Alighting sleep alarm card (configurable GPS wake-up: 2.5 km / 1.2 km / 500 m before target stop)
             val alarmState by AlightingAlarmController.state.collectAsState()
             val thisTripId = trip?.tripId ?: -1L
             val isAlarmActiveHere = alarmState != null && alarmState?.tripId == thisTripId && alarmState?.stopName == effectiveArrStop.name
             val hasValidTargetCoords = effectiveArrStop.latitude != 0.0 || effectiveArrStop.longitude != 0.0
+            val alarmPrefs = remember { context.getSharedPreferences("opentransit_prefs", Context.MODE_PRIVATE) }
+            var alarmRadiusM by remember { mutableStateOf(alarmPrefs.getInt("alighting_alarm_distance_m", 1200)) }
+            val radiusLabel = when {
+                alarmRadiusM >= 2000 -> tr("2,5 km", "2.5 km")
+                alarmRadiusM >= 1000 -> tr("1,2 km", "1.2 km")
+                else -> "500 m"
+            }
             if (hasValidTargetCoords) {
                 Surface(
                     color = if (isAlarmActiveHere) Color(0xFF14291E) else WebColors.Surface1,
@@ -608,17 +616,16 @@ fun TripDetailScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
                                 painter = painterResource(if (isAlarmActiveHere) CoolIcons.BellRing else CoolIcons.MobileVibrate),
@@ -626,7 +633,7 @@ fun TripDetailScreen(
                                 tint = if (isAlarmActiveHere) Color(0xFF34D399) else WebColors.AccentLight,
                                 modifier = Modifier.size(19.dp)
                             )
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (isAlarmActiveHere) {
                                         tr("Hlídání výstupu zapnuto", "Alighting alarm active")
@@ -642,45 +649,111 @@ fun TripDetailScreen(
                                     val dStr = if (dm != null) {
                                         if (dm >= 1000) String.format(Locale.US, "%.1f km", dm / 1000.0) else "$dm m"
                                     } else tr("čekám na GPS…", "waiting for GPS…")
-                                    "${effectiveArrStop.name} | ${tr("Zbývá", "Left")}: $dStr"
+                                    "${effectiveArrStop.name} • ${tr("Zbývá", "Left")}: $dStr"
                                 } else {
-                                    tr("Probudí tě 1,2 km před ${effectiveArrStop.name}", "Wakes you 1.2 km before ${effectiveArrStop.name}")
+                                    tr("Probudí tě $radiusLabel před ${effectiveArrStop.name}", "Wakes you $radiusLabel before ${effectiveArrStop.name}")
                                 }
-                                Text(sub, fontSize = 11.5.sp, color = WebColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    sub,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                    color = WebColors.TextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                color = if (isAlarmActiveHere) Color(0xFFDC2626) else WebColors.Accent,
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier.clickable {
+                                    if (isAlarmActiveHere) {
+                                        AlightingAlarmController.stop(context)
+                                    } else {
+                                        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                        if (!hasFine) {
+                                            fgLocationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                        } else {
+                                            val lineLbl = trip?.routeShortName?.ifBlank { trip.shortName } ?: "Spoj"
+                                            AlightingAlarmController.start(
+                                                context = context,
+                                                tripId = thisTripId,
+                                                lineName = lineLbl,
+                                                stopName = effectiveArrStop.name,
+                                                targetLat = effectiveArrStop.latitude,
+                                                targetLon = effectiveArrStop.longitude,
+                                                radiusMeters = alarmRadiusM
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    text = if (isAlarmActiveHere) tr("Vypnout", "Stop") else tr("Zapnout", "Enable"),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
                             }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            color = if (isAlarmActiveHere) Color(0xFFDC2626) else WebColors.Accent,
-                            shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.clickable {
-                                if (isAlarmActiveHere) {
-                                    AlightingAlarmController.stop(context)
-                                } else {
-                                    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                    if (!hasFine) {
-                                        fgLocationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                                    } else {
-                                        val lineLbl = trip?.routeShortName?.ifBlank { trip.shortName } ?: "Spoj"
-                                        AlightingAlarmController.start(
-                                            context = context,
-                                            tripId = thisTripId,
-                                            lineName = lineLbl,
-                                            stopName = effectiveArrStop.name,
-                                            targetLat = effectiveArrStop.latitude,
-                                            targetLon = effectiveArrStop.longitude
+
+                        // 3-step distance selector: Dřív (2.5 km) / Středně (1.2 km) / Později (500 m)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val presets = listOf(
+                                Triple(2500, tr("Dřív", "Earlier"), tr("2,5 km", "2.5 km")),
+                                Triple(1200, tr("Středně", "Medium"), tr("1,2 km", "1.2 km")),
+                                Triple(500, tr("Později", "Later"), "500 m")
+                            )
+                            presets.forEach { (meters, lbl, distTxt) ->
+                                val selected = alarmRadiusM == meters
+                                Surface(
+                                    color = if (selected) WebColors.Accent.copy(alpha = 0.22f) else WebColors.Surface2,
+                                    border = BorderStroke(1.dp, if (selected) WebColors.Accent else WebColors.Border),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            alarmRadiusM = meters
+                                            alarmPrefs.edit().putInt("alighting_alarm_distance_m", meters).apply()
+                                            if (isAlarmActiveHere) {
+                                                val lineLbl = trip?.routeShortName?.ifBlank { trip.shortName } ?: "Spoj"
+                                                AlightingAlarmController.start(
+                                                    context = context,
+                                                    tripId = thisTripId,
+                                                    lineName = lineLbl,
+                                                    stopName = effectiveArrStop.name,
+                                                    targetLat = effectiveArrStop.latitude,
+                                                    targetLon = effectiveArrStop.longitude,
+                                                    radiusMeters = meters
+                                                )
+                                            }
+                                        }
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(vertical = 5.dp, horizontal = 4.dp)
+                                    ) {
+                                        Text(
+                                            lbl,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) WebColors.AccentLight else WebColors.TextPrimary,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            distTxt,
+                                            fontSize = 10.sp,
+                                            color = WebColors.TextTertiary,
+                                            maxLines = 1
                                         )
                                     }
                                 }
                             }
-                        ) {
-                            Text(
-                                text = if (isAlarmActiveHere) tr("Vypnout", "Stop") else tr("Zapnout", "Enable"),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
                         }
                     }
                 }

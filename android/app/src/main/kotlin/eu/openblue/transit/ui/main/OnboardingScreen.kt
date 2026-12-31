@@ -295,7 +295,9 @@ fun OnboardingScreen(
                 )
                 4 -> StepGpsSharing(
                     shareLiveDelays = state.shareLiveDelays,
-                    onSelectShare = vm::setShareLiveDelays
+                    shareAnonStats = state.shareAnonStats,
+                    onSelectShare = vm::setShareLiveDelays,
+                    onToggleAnonStats = vm::setShareAnonStats
                 )
                 5 -> StepOfflineData(
                     selectedCountry = state.selectedCountry,
@@ -523,23 +525,24 @@ private fun StepCountryAndTariff(
     Spacer(Modifier.height(4.dp))
     Text(
         tr(
-            "Zemi můžeš kdykoli přepnout v Nastavení nebo je kombinovat v Plánovači cest.",
-            "You can switch countries anytime in Settings or combine them in the Trip Planner."
+            "Aplikace je hlavně pro Česko. Ostatní země (SK, NL, CH, LU, DK, EE, IE) jsou experimentální – fungovat můžou, ale nemusí.",
+            "Built primarily for Czechia. Other countries (SK, NL, CH, LU, DK, EE, IE) are experimental and may not always work reliably."
         ),
         fontSize = 13.sp,
+        lineHeight = 18.sp,
         color = WebColors.TextSecondary
     )
 
     Spacer(Modifier.height(14.dp))
     val countries = listOf(
-        Triple("cz", tr("Česko", "Czechia"), false),
-        Triple("sk", tr("Slovensko", "Slovakia"), true),
-        Triple("nl", tr("Nizozemsko", "Netherlands"), true),
-        Triple("ch", tr("Švýcarsko", "Switzerland"), true),
-        Triple("lu", tr("Lucembursko", "Luxembourg"), true),
-        Triple("dk", tr("Dánsko", "Denmark"), true),
-        Triple("ee", tr("Estonsko", "Estonia"), true),
-        Triple("ie", tr("Irsko", "Ireland"), true)
+        "cz" to tr("Česko", "Czechia"),
+        "sk" to tr("Slovensko", "Slovakia"),
+        "nl" to tr("Nizozemsko", "Netherlands"),
+        "ch" to tr("Švýcarsko", "Switzerland"),
+        "lu" to tr("Lucembursko", "Luxembourg"),
+        "dk" to tr("Dánsko", "Denmark"),
+        "ee" to tr("Estonsko", "Estonia"),
+        "ie" to tr("Irsko", "Ireland")
     )
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -548,7 +551,7 @@ private fun StepCountryAndTariff(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-            countries.forEachIndexed { idx, (code, label, beta) ->
+            countries.forEachIndexed { idx, (code, label) ->
                 if (idx > 0) HorizontalDivider(color = WebColors.Border)
                 val sel = selectedCountry == code
                 Row(
@@ -567,20 +570,6 @@ private fun StepCountryAndTariff(
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                         color = WebColors.TextPrimary
                     )
-                    if (beta) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = WebColors.Accent
-                        ) {
-                            Text(
-                                "BETA",
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
                     Spacer(Modifier.weight(1f))
                     SelectionRadio(selected = sel)
                 }
@@ -1098,7 +1087,9 @@ private fun PreviewStopDotRow(name: String, time: String, isCurrent: Boolean, is
 @Composable
 private fun StepGpsSharing(
     shareLiveDelays: Boolean,
-    onSelectShare: (Boolean) -> Unit
+    shareAnonStats: Boolean,
+    onSelectShare: (Boolean) -> Unit,
+    onToggleAnonStats: (Boolean) -> Unit
 ) {
     Text(
         tr("Sdílet anonymně zpoždění?", "Share live delays anonymously?"),
@@ -1236,6 +1227,17 @@ private fun StepGpsSharing(
         selected = !shareLiveDelays,
         accentColor = WebColors.Accent,
         onClick = { onSelectShare(false) }
+    )
+    Spacer(Modifier.height(10.dp))
+    SettingToggleCard(
+        icon = CoolIcons.CircleInfo,
+        title = tr("Anonymní denní statistika (ping)", "Anonymous daily stats (ping)"),
+        subtitle = tr(
+            "1× denně pošle jen verzi aplikace, zemi a rotující hash (bez ID zařízení či polohy).",
+            "Sends app version, country, and a rotating daily hash once a day (no device ID or location)."
+        ),
+        checked = shareAnonStats,
+        onCheckedChange = onToggleAnonStats
     )
 }
 
@@ -1551,9 +1553,17 @@ private fun ChoiceCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = WebColors.TextPrimary)
+                    Text(
+                        title,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WebColors.TextPrimary,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     if (badgeText != null) {
                         Surface(shape = RoundedCornerShape(5.dp), color = WebColors.ObOrange) {
                             Text(
@@ -1561,7 +1571,9 @@ private fun ChoiceCard(
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }

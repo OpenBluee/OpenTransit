@@ -220,7 +220,7 @@ fun SettingsScreen(
                 CountryOptionRow(
                     countryCode = "sk",
                     title = tr("Slovensko", "Slovakia"),
-                    isBeta = true,
+                    isBeta = false,
                     selected = state.selectedCountry == "sk",
                     onClick = { vm.setCountry("sk") }
                 )
@@ -228,7 +228,7 @@ fun SettingsScreen(
                 CountryOptionRow(
                     countryCode = "nl",
                     title = tr("Nizozemsko", "Netherlands"),
-                    isBeta = true,
+                    isBeta = false,
                     selected = state.selectedCountry == "nl",
                     onClick = { vm.setCountry("nl") }
                 )
@@ -236,7 +236,7 @@ fun SettingsScreen(
                 CountryOptionRow(
                     countryCode = "ch",
                     title = tr("Švýcarsko", "Switzerland"),
-                    isBeta = true,
+                    isBeta = false,
                     selected = state.selectedCountry == "ch",
                     onClick = { vm.setCountry("ch") }
                 )
@@ -244,7 +244,7 @@ fun SettingsScreen(
                 CountryOptionRow(
                     countryCode = "lu",
                     title = tr("Lucembursko", "Luxembourg"),
-                    isBeta = true,
+                    isBeta = false,
                     selected = state.selectedCountry == "lu",
                     onClick = { vm.setCountry("lu") }
                 )
@@ -252,7 +252,7 @@ fun SettingsScreen(
                 CountryOptionRow(
                     countryCode = "dk",
                     title = tr("Dánsko", "Denmark"),
-                    isBeta = true,
+                    isBeta = false,
                     selected = state.selectedCountry == "dk",
                     onClick = { vm.setCountry("dk") }
                 )
@@ -260,7 +260,7 @@ fun SettingsScreen(
                 CountryOptionRow(
                     countryCode = "ee",
                     title = tr("Estonsko", "Estonia"),
-                    isBeta = true,
+                    isBeta = false,
                     selected = state.selectedCountry == "ee",
                     onClick = { vm.setCountry("ee") }
                 )
@@ -268,9 +268,20 @@ fun SettingsScreen(
                 CountryOptionRow(
                     countryCode = "ie",
                     title = tr("Irsko", "Ireland"),
-                    isBeta = true,
+                    isBeta = false,
                     selected = state.selectedCountry == "ie",
                     onClick = { vm.setCountry("ie") }
+                )
+                HorizontalDivider(color = WebColors.Border)
+                Text(
+                    tr(
+                        "Aplikace je hlavně pro Česko. Ostatní země (SK, NL, CH, LU, DK, EE, IE) jsou experimentální – fungovat můžou, ale nemusí.",
+                        "Built primarily for Czechia. Other countries (SK, NL, CH, LU, DK, EE, IE) are experimental and may not always work reliably."
+                    ),
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = WebColors.TextTertiary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
 

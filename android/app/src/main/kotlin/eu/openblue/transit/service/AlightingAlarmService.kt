@@ -40,6 +40,7 @@ data class AlightingAlarmState(
     val stopName: String,
     val targetLat: Double,
     val targetLon: Double,
+    val radiusMeters: Int = 1200,
     val distanceMeters: Int? = null,
     val triggered: Boolean = false
 )
@@ -58,7 +59,8 @@ object AlightingAlarmController {
         lineName: String,
         stopName: String,
         targetLat: Double,
-        targetLon: Double
+        targetLon: Double,
+        radiusMeters: Int = 1200
     ) {
         val intent = Intent(context, AlightingAlarmService::class.java).apply {
             action = AlightingAlarmService.ACTION_START
@@ -67,6 +69,7 @@ object AlightingAlarmController {
             putExtra("stopName", stopName)
             putExtra("targetLat", targetLat)
             putExtra("targetLon", targetLon)
+            putExtra("radiusMeters", radiusMeters.coerceIn(300, 5000))
         }
         ContextCompat.startForegroundService(context, intent)
     }
@@ -113,12 +116,13 @@ class AlightingAlarmService : Service() {
         val stopName = intent?.getStringExtra("stopName") ?: "Cíl"
         val lat = intent?.getDoubleExtra("targetLat", 0.0) ?: 0.0
         val lon = intent?.getDoubleExtra("targetLon", 0.0) ?: 0.0
+        val radiusM = intent?.getIntExtra("radiusMeters", 1200)?.coerceIn(300, 5000) ?: 1200
         if (lat == 0.0 && lon == 0.0) {
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val st = AlightingAlarmState(tripId, lineName, stopName, lat, lon, null, false)
+        val st = AlightingAlarmState(tripId, lineName, stopName, lat, lon, radiusM, null, false)
         currentState = st
         AlightingAlarmController.update(st)
         startForeground(NOTIF_ID, buildStatusNotification(st))
@@ -144,7 +148,7 @@ class AlightingAlarmService : Service() {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(NOTIF_ID, buildStatusNotification(updated))
 
-                if (!updated.triggered && dist <= WAKE_RADIUS_METERS) {
+                if (!updated.triggered && dist <= updated.radiusMeters.toDouble()) {
                     val fired = updated.copy(triggered = true)
                     currentState = fired
                     AlightingAlarmController.update(fired)
@@ -267,3 +271,4 @@ class AlightingAlarmService : Service() {
         return 2.0 * r * atan2(sqrt(a), sqrt(1.0 - a))
     }
 }
+
