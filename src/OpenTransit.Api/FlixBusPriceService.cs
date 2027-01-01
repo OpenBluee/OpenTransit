@@ -33,7 +33,7 @@ public sealed class FlixBusPriceService {
     readonly ConcurrentDictionary<string, SearchCacheEntry> _searchCache = new(StringComparer.OrdinalIgnoreCase);
 
     public FlixBusPriceService() {
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     }

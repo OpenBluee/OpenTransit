@@ -2588,8 +2588,22 @@ app.MapGet("/api/routes", async (
                 string fDate = refDate.Date.AddDays(tl.DepartureTime / 1440).ToString("yyyy-MM-dd");
                 string fDepStr = FormatMinutes((ushort)(tl.DepartureTime % 1440));
                 using CancellationTokenSource flixCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                flixCts.CancelAfter(TimeSpan.FromMilliseconds(2800));
-                return await flixBus.LookupAsync(fDep.Name, fArr.Name, fDate, fDepStr, dsCode, flixCts.Token);
+                flixCts.CancelAfter(TimeSpan.FromMilliseconds(5000));
+                FlixBusTariffResult? live = await flixBus.LookupAsync(fDep.Name, fArr.Name, fDate, fDepStr, dsCode, flixCts.Token);
+                if (live is not null) return live;
+                return new FlixBusTariffResult(
+                    FromCity:      fDep.Name,
+                    ToCity:        fArr.Name,
+                    DepartureDate: fDate,
+                    DepartureTime: fDepStr,
+                    ArrivalTime:   FormatMinutes((ushort)(tl.ArrivalTime % 1440)),
+                    Price:         0m,
+                    PriceWithFee:  0m,
+                    Currency:      dsCode == "cz" ? "CZK" : "EUR",
+                    DisplayPrice:  "flixbus.cz",
+                    Status:        "check_price",
+                    BookingUrl:    "https://shop.flixbus.cz/"
+                );
             }
         }
         return null;
@@ -2658,9 +2672,10 @@ app.MapGet("/api/routes", async (
         FlixBusTariffResult? flixBusTariff = await LookupFlixForLegsAsync(tripLegs, searchTime);
         MhdTrutnovTariffResult? mhdTrutnovTariff = isCz ? MhdTrutnovTariffCalculator.Calculate(tripLegs, ctx, meta) : null;
 
+        int searchDayDeltaMin = Math.Max(0, (searchTime.Date - initialSearchTime.Date).Days) * 1440;
         object journeyObj = new {
-            departureTime = FormatMinutes(depMinutes),
-            arrivalTime = FormatMinutes(arrMinutes),
+            departureTime = FormatMinutes((ushort)(depMinutes + searchDayDeltaMin)),
+            arrivalTime = FormatMinutes((ushort)(arrMinutes + searchDayDeltaMin)),
             durationMinutes = arrMinutes - depMinutes,
             transfers,
             requiresRunning = false,
