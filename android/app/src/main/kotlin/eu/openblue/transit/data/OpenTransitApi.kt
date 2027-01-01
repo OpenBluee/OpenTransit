@@ -667,8 +667,8 @@ class OpenTransitApi(
                                     w = so.optDouble("w", 20.0).toFloat(),
                                     h = so.optDouble("h", 20.0).toFloat(),
                                     isFree = so.optBoolean("isFree", true),
-                                    facing = so.optString("facing", "up").ifBlank { "up" },
-                                    label = so.optString("label", "").ifBlank { null }
+                                    facing = if (so.isNull("facing")) "up" else so.optString("facing", "up").ifBlank { "up" },
+                                    label = if (so.isNull("label")) null else so.optString("label", "").ifBlank { null }
                                 )
                             }.filter { it.num > 0 }
                         } else emptyList()
@@ -682,7 +682,7 @@ class OpenTransitApi(
                                     y = fo.optDouble("y", 0.0).toFloat(),
                                     w = fo.optDouble("w", 20.0).toFloat(),
                                     h = fo.optDouble("h", 20.0).toFloat(),
-                                    label = fo.optString("label", "").ifBlank { null }
+                                    label = if (fo.isNull("label")) null else fo.optString("label", "").ifBlank { null }
                                 )
                             }.filter { it.type.isNotBlank() }
                         } else emptyList()
